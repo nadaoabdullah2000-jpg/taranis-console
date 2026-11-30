@@ -23,9 +23,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Publish ONLY the app (30 Nov 2026). The site is built in _site from this
+      # allowlist; nothing else in the repository (SQL, spreadsheets, n8n code,
+      # docs, tests, drafts, newsletters) is ever uploaded. To publish a new app
+      # file, add it here on purpose. A missing file fails the build.
+      - name: Copy the app files only
+        run: |
+          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js
+                     manifest.json manifest.webmanifest
+                     apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
+                     brand-pattern.svg brand-pattern-light.svg taranis-logo.svg"
+          mkdir _site
+          for f in $APP_FILES; do
+            [ -f "$f" ] || { echo "::error::App file $f is missing. Stopping."; exit 1; }
+            cp "$f" "_site/$f"
+          done
+
       # Config is written at build time from repository secrets, so no
       # URL or key is ever committed to the repository itself.
       - name: Write config
+        working-directory: _site
         env:
           GATEWAY_URL:   ${{ secrets.GATEWAY_URL }}
           SUPABASE_URL:  ${{ secrets.SUPABASE_URL }}
@@ -54,13 +71,26 @@ jobs:
       - name: Refuse to ship secrets
         run: |
           if grep -rInE '(BEGIN [A-Z ]*PRIVATE KEY|[0-9]{8,10}:AA[A-Za-z0-9_-]{30,})' \
-             --include='*.html' --include='*.js' . ; then
+             --include='*.html' --include='*.js' _site ; then
             echo "::error::A private key or Telegram bot token is in the source. Stopping."
             exit 1
           fi
 
+      # Belt and braces: the upload may hold only the allowlist plus the two
+      # generated files. Anything else (a data file, a draft) stops the deploy.
+      - name: Check what will be published
+        run: |
+          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js
+                   manifest.json manifest.webmanifest
+                   apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
+                   brand-pattern.svg brand-pattern-light.svg taranis-logo.svg config.js build.txt"
+          echo "Publishing:"; (cd _site && find . -type f | sort)
+          for f in $(cd _site && find . -type f | sed 's|^\./||'); do
+            case " $(echo $ALLOWED) " in *" $f "*) ;; *) echo "::error::$f is not an app file. Stopping."; exit 1;; esac
+          done
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
-        with: { path: '.' }
+        with: { path: '_site' }
       - id: deploy
         uses: actions/deploy-pages@v4
