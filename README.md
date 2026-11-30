@@ -1,5 +1,98 @@
 # Taranis Console
 
+## What this app is
+
+The Taranis console is Taranis's private fundraising web app. It finds allocators (pension funds, endowments,
+foundations, family offices, wealth managers, funds of hedge funds) who are likely to invest in a
+**long-biased long/short equity hedge fund with a technology focus**. It also gives the team one place to
+review those investors, approve them, contact them and track the follow-up.
+
+It is a signed-in web page (hosted on GitHub Pages, installable on a phone) over a Supabase database. A set
+of n8n workflows does the reading and scoring in the background. It replaces the old Telegram bots.
+
+## Goal
+
+Turn a daily flood of investor news into a short, ranked list of the allocators worth calling:
+
+- **Find** every allocator that is looking for hedge funds, from With Intelligence alerts, Hedge Fund Alert,
+  Family Office Confidential, iConnections, Preqin and Grok's research.
+- **Score** each one against the same written rules, so the same evidence always gets the same verdict.
+- **Show why** each investor got its verdict, with the source quote and link, so a person can check it.
+- **Let people decide.** A person's verdict or Tech choice is never overwritten by the machine.
+- **Keep the data clean:** no duplicates, no guessed values, every change logged and reversible.
+
+## Key points
+
+**Where investors come from**
+- *With Intelligence* daily alerts, read by workflow WI 01. Profiles are then enriched by WI 01b as alerts
+  arrive and by the daily WI 01c backfill (blanks only).
+- *Hedge Fund Alert / Family Office Confidential* PDFs, each filed with a written summary.
+- *iConnections* and *Preqin* allocator lists, matched to the same investors.
+- *Grok*: research and enriched files sent through a secured gateway (dry run first, then write).
+
+**How an investor is scored**
+
+The checks are: long/short or quant (L), technology (T), space (S) and open to emerging managers (E).
+
+| Evidence | Score | Verdict |
+|---|---|---|
+| L + T + S + E | 100% | Matched |
+| L + T with S or E | 95% | Matched |
+| L + T | 90% | Matched |
+| L without T | 60–74% | Review |
+| T without L | 55–70% | Review |
+| Only CTA, macro or market-neutral | 20% | Low fit |
+| Nothing stated | — | Needs data |
+| Not an allocator, or no hedge funds | 0% | Rejected |
+
+- Technology taken only from the alert text, with no quote from the With Intelligence profile, still matches.
+  It ranks at the bottom of Matched (89% at most).
+- The same rule lives in three places that must change together: the console, WI 01 and the database guard.
+  Tests cover each.
+
+**What you see (main tabs)**
+
+| Tab | What it shows |
+|---|---|
+| Opportunities | The live pipeline: Matched, Review, Low fit and Needs data, best match first |
+| Approved | The ones a person has approved (a subset of Opportunities) |
+| iConnections | Allocators on iConnections: purple cards with With Intelligence and Preqin match ticks, and the enriched-file upload |
+| Preqin | Investors from Preqin |
+| Rejected | What was screened out, and why |
+| Hedge funds | Managers in the news (they raise money, so they are kept out of Opportunities) |
+| HFA & FOC | Hedge Fund Alert and Family Office Confidential, with summaries |
+| To validate | Investors read from reports, waiting for a person to confirm them |
+| Meetings, Documents, Weekly report, Network | Booking, the deck library, the Friday dashboard, LinkedIn reach |
+| Search, Find an investor, Ask | Search everything, filter every mandate, or ask in plain English |
+
+Each investor card shows: name, type, location, AUM, the With Intelligence profile, tickets, fit score,
+strategies, intentions, contact persons (email, LinkedIn, phone) and the source of every value. Every link
+can be clicked.
+
+**Working rules (see `CLAUDE.md`)**
+- Dry run first. Nothing is written until the change has been shown and approved.
+- Every data change has a backup table, a log line per value (`wi_fill_log`) and an undo file (`repair-*.sql`).
+- Nothing is hard-deleted. Rows are hidden or soft-deleted instead.
+- Live workflows are changed only after the user approves, and the old version is kept.
+- Secrets never appear in code, commits or logs.
+
+**Where things live in this repository**
+
+| Path | What it holds |
+|---|---|
+| `index.html`, `app.js` | The console |
+| `enriched.js`, `iconnections.js` | File readers for uploads |
+| `n8n/` | Copies of the workflow code, with `before-<date>` versions |
+| `schema-*.sql`, `repair-*.sql` | Database changes and data repairs, each with its undo |
+| `tests/` | The test suite; run `npm test` before every commit |
+| `screenshots/` | UI screenshots shown before any merge |
+
+Merging to `main` deploys the console (GitHub Pages).
+
+---
+
+## Technical notes: the original migration from Telegram
+
 Replaces the Telegram bots with a signed-in web console over the same
 eighteen n8n workflows and the same Supabase database.
 
