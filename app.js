@@ -10898,7 +10898,7 @@ const ALIST_GROUPS = [
     (r, v) => v === 'all' || String(r.tier) === v],
   ['tech', 'Tech', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.tech) === v],
   ['em', 'Emerging', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.emerging) === v],
-  ['ls', 'Long/short', [['any', 'Any'], ['yes', 'In scope'], ['no', 'Not explicit'], ['other', 'Other wording']],
+  ['ls', 'Long/short', [['any', 'Any'], ['yes', 'In scope'], ['no', 'Not explicit'], ['other', 'Other or not stated']],
     (r, v) => v === 'any' || lsNote(r).k === v || (v === 'other' && lsNote(r).k === 'none')]
 ];
 const alistQ = (r, q) => !q || String(r.name || '').toLowerCase().includes(q.toLowerCase().trim());
