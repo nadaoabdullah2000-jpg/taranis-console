@@ -10813,18 +10813,25 @@ function ensureAllocCss() {
   + '.alc-reviewbox{margin-top:26px;border:1px solid var(--signal);border-radius:12px;padding:14px 16px;background:var(--signal-soft)}'
   + '.alc-reviewbox summary{cursor:pointer;font-weight:600;color:var(--ink)}'
   + '.alc-reviewbox li{margin:4px 0;font-size:13px;overflow-wrap:anywhere}'
-  // iConnections cards: purple, white text.
-  + '.icn-card{background:#5E3594;color:#fff;border-radius:12px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,35,58,.06),0 6px 16px rgba(16,35,58,.10)}'
-  + '.icn-card a{color:#fff;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}'
-  + '.icn-card h4{margin:0;font-family:var(--font-display);font-size:17px;font-weight:400;color:#fff;overflow-wrap:anywhere}'
+  // iConnections cards (30 Nov 2026): white card, black text, purple edge, ticks, links and accents.
+  // The card is white in both themes, so everything inside it uses --iconn-purple's light value (#6B3FA0);
+  // the dark theme's #C3A6EA would be unreadable on white. The outer edge and the selected filter chip sit
+  // on the page background, so they keep the theme's own --iconn-purple.
+  + '.icn-card{--icn:var(--iconn-purple);--icn-soft:var(--iconn-purple-soft);background:#fff;color:#111;border:2px solid var(--iconn-purple);border-radius:12px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,35,58,.06),0 6px 16px rgba(16,35,58,.10)}'
+  + '@media (prefers-color-scheme:dark){.icn-card{--icn:#6B3FA0;--icn-soft:#F1EBF9}}'
+  + '.icn-card a{color:var(--icn);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}'
+  + '.icn-card h4{margin:0;font-family:var(--font-display);font-size:17px;font-weight:400;color:#111;overflow-wrap:anywhere}'
+  + '.icn-card h4 a{color:#111;text-decoration-color:var(--icn)}'
+  + '.icn-card .icn-person b,.icn-card .icn-person b a{color:#111}.icn-card .icn-person b a{text-decoration-color:var(--icn)}'
   + '.icn-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}'
-  + '.icn-tag{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35)}'
-  + '.icn-tag.t1{background:var(--tier-strong);border-color:transparent}.icn-tag.t2{background:var(--tier-tech);border-color:transparent}.icn-tag.t3{background:var(--tier-em);border-color:transparent}'
+  + '.icn-tag{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--icn-soft);color:var(--icn);border:1px solid var(--icn)}'
+  + '.icn-tag.t1,.icn-tag.t2,.icn-tag.t3{color:#fff;border-color:transparent}.icn-tag.t1{background:var(--tier-strong)}.icn-tag.t2{background:var(--tier-tech)}.icn-tag.t3{background:var(--tier-em)}'
   + '.icn-checks{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;font-size:13px}'
-  + '.icn-check{display:inline-flex;align-items:center;gap:6px}.icn-check .mk{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}'
-  + '.icn-check.on .mk{background:#1E9E63;color:#fff}.icn-check.off .mk{background:rgba(255,255,255,.25);color:rgba(255,255,255,.8)}.icn-check.off{opacity:.85}'
-  + '.icn-people{display:flex;flex-direction:column;gap:6px;margin:8px 0}.icn-person{font-size:13.5px}.icn-person .role{opacity:.85;font-size:12.5px}'
-  + '.icn-notes{font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;opacity:.95}'
+  + '.icn-check{display:inline-flex;align-items:center;gap:6px}.icn-check .mk{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-sizing:border-box}'
+  + '.icn-check.on .mk{background:var(--icn);color:#fff}.icn-check.off .mk{background:#fff;border:1.5px solid #B9B9C3}.icn-check.off{color:#555}'
+  + '.icn-people{display:flex;flex-direction:column;gap:6px;margin:8px 0}.icn-person{font-size:13.5px}.icn-person .role{color:#444;font-size:12.5px}'
+  + '.icn-notes{font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;color:#222}'
+  + '.icn-tab .alc-chip.on{background:var(--iconn-purple);border-color:var(--iconn-purple);color:var(--paper)}'
   + '.icn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}@media (max-width:640px){.icn-grid{grid-template-columns:1fr}}';
   document.head.appendChild(s);
 }
@@ -10928,7 +10935,7 @@ function renderIconnAllocators(body) {
   if (ALLOC.error) { body.appendChild(empty('Could not load iConnections', ALLOC.error)); return; }
   const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocSort);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'iConnections allocators appear here once the enriched file is uploaded.')); return; }
-  const host = el('div');
+  const host = el('div', { class: 'icn-tab' });
   const draw = (keepFocus) => {
     clear(host);
     host.appendChild(allocFilterBar(rows, () => draw()));
