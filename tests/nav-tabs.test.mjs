@@ -45,38 +45,14 @@ test('Allocators tiers, purple iConnections cards with ticks, Preqin source card
     const order = await p.evaluate(() => [...document.querySelectorAll('.navbtn')].map(b => b.getAttribute('data-tab')));
     const at = id => order.indexOf(id);
     assert.ok(at('opps') >= 0 && at('oppsiconn') > at('approvals') && at('oppsiconnok') === -1
-      && at('preqin') === at('oppsiconn') + 1 && at('allocators') === at('preqin') + 1 && at('rejected') === at('allocators') + 1,
-      'iConnections, Preqin under Opportunities, then Allocators, then Rejected: ' + order.join(','));
+      && at('preqin') === at('oppsiconn') + 1 && at('allocators') === -1 && at('rejected') === at('preqin') + 1,
+      'iConnections, Preqin under Opportunities, then Rejected; no Allocators tab (30 Nov 2026): ' + order.join(','));
     assert.equal(at('iconn'), -1, 'the export matcher stays out of the nav');
     assert.equal(await p.evaluate(() => typeof RENDER.iconn), 'function', 'the export matcher is still registered');
 
     const pad = await p.evaluate(() => Object.fromEntries(['oppsiconn', 'preqin'].map(id =>
       [id, document.querySelector('.navbtn[data-tab="' + id + '"]').style.paddingLeft])));
     assert.deepEqual(pad, { oppsiconn: '42px', preqin: '42px' });
-
-    // 26 Nov 2026: Allocators in four tiers, in order, each card with the four sub-cards.
-    await p.click('.navbtn[data-tab="allocators"]');
-    await p.waitForFunction(() => current === 'allocators' && document.querySelector('#pg-body .alc-card'));
-    const al = await p.evaluate(() => ({
-      tiers: [...document.querySelectorAll('#pg-body .alc-tierh .alc-tier')].map(x => x.textContent),
-      names: [...document.querySelectorAll('#pg-body .alc-card .alc-name')].map(x => x.textContent),
-      subs: [...document.querySelectorAll('#pg-body .alc-card')][0].querySelectorAll('.alc-sub-h').length,
-      subTitles: [...[...document.querySelectorAll('#pg-body .alc-card')][0].querySelectorAll('.alc-sub-h')].map(x => x.textContent),
-      mail: !!document.querySelector('#pg-body .alc-card a[href^="mailto:"]'),
-      linkedin: !!document.querySelector('#pg-body .alc-card a[href*="linkedin.com"][target="_blank"]'),
-      inlineUrl: !!document.querySelector('#pg-body .alc-card .alc-text a[href="https://example.com/source"]'),
-      noContact: [...document.querySelectorAll('#pg-body .alc-card')].some(c => /No contact named in the alert/.test(c.textContent)),
-      fit: document.querySelector('#pg-body .alc-card .alc-fit').textContent,
-      date: /2026-11-12/.test(document.querySelector('#pg-body .alc-card').textContent),
-      reviewBox: !!document.querySelector('#pg-body .alc-reviewbox'),
-      strongColor: getComputedStyle(document.querySelector('#pg-body .alc-tier.t1')).backgroundColor
-    }));
-    assert.deepEqual(al.tiers, ['Strong', 'Tech', 'Emerging Managers', 'Opportunities']);
-    assert.deepEqual(al.names, ['Sample Endowment Fund', 'Sample Family Office', 'Sample Pension Plan', 'Sample Wealth Manager']);
-    assert.deepEqual(al.subTitles, ['Summary', 'Intentions', 'Contact persons', 'Other details']);
-    assert.ok(al.mail && al.linkedin && al.inlineUrl && al.noContact && al.date && al.reviewBox);
-    assert.equal(al.fit, '95%');
-    assert.notEqual(al.strongColor, 'rgba(0, 0, 0, 0)');
 
     // iConnections: purple cards, white text, ticks.
     await p.click('.navbtn[data-tab="oppsiconn"]');

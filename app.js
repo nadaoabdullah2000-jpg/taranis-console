@@ -1379,9 +1379,6 @@ const TABS = [
   // Empty for now (17 Nov 2026): directly under iConnections, at the same level.
   { id: 'preqin',   icon: '◈', label: 'Preqin',        title: 'Preqin', group: 'wi', sub2: true,
     sub: 'Investors from Preqin.' },
-  // 26 Nov 2026: the enriched allocator file, in four tiers (Strong, Tech, Emerging Managers, Opportunities).
-  { id: 'allocators', icon: '\u25A6', label: 'Allocators',   title: 'Allocators', group: 'wi',
-    sub: 'The enriched allocator file: Strong first, then Tech, Emerging Managers and the other opportunities.' },
   { id: 'rejected', icon: '\u25BD', label: 'Rejected',      title: 'Rejected', group: 'wi',
     sub: 'Screened out on two or more criteria. Kept so you can see what was turned away, and why.' },
   { id: 'hedgefunds', icon: '\u25C6', label: 'Hedge funds', title: 'Hedge funds in the alerts', group: 'wi',
@@ -10773,7 +10770,7 @@ async function loadAllocators() {
     ALLOC.error = e && e.message === 'NO_SUPABASE' ? 'Sign in to see the allocators.' : String((e && e.message) || e);
   } finally {
     ALLOC.loading = false;
-    if (current === 'allocators' || current === 'oppsiconn') go(current, { keepScroll: true });
+    if (current === 'oppsiconn') go(current, { keepScroll: true });
   }
 }
 function ensureAllocCss() {
@@ -10918,8 +10915,15 @@ function iconnAllocCard(a) {
   if (links.length) { const l = el('div', { class: 'icn-notes' }); links.forEach((x, i) => { if (i) l.appendChild(document.createTextNode('  ·  ')); l.appendChild(x); }); card.appendChild(l); }
   return card;
 }
+// 30 Nov 2026: no separate Allocators tab (the user's decision). The enriched file's allocators belong in
+// Opportunities like any other investor; this tab shows the ones on iConnections and takes the upload.
 function renderIconnAllocators(body) {
   clear(body); ensureAllocCss();
+  const top = el('div', { class: 'alc-bar' });
+  top.appendChild(el('button', { class: 'btn btn-sm', onclick: () => pickAllocatorFile() }, 'Upload enriched file'));
+  top.appendChild(el('span', { class: 'alc-muted', style: 'font-size:12.5px' }, 'Dry run first: nothing is written until you confirm.'));
+  body.appendChild(top);
+  if (ALLOC.upload) body.appendChild(allocUploadPanel());
   if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading iConnections…')); if (!ALLOC.loading) loadAllocators(); return; }
   if (ALLOC.error) { body.appendChild(empty('Could not load iConnections', ALLOC.error)); return; }
   const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocSort);
@@ -10957,7 +10961,7 @@ function pickAllocatorFile() {
     const f = inp.files && inp.files[0];
     if (!f) return;
     ALLOC.upload = { state: 'reading', file: f.name };
-    go('allocators', { keepScroll: true });
+    go('oppsiconn', { keepScroll: true });
     try {
       const R = await loadEnrichedReader();
       const parsed = R.readEnriched(new Uint8Array(await f.arrayBuffer()));
@@ -10968,7 +10972,7 @@ function pickAllocatorFile() {
     } catch (e) {
       ALLOC.upload = { state: 'error', file: f.name, error: String((e && e.message) || e) };
     }
-    go('allocators', { keepScroll: true });
+    go('oppsiconn', { keepScroll: true });
   });
   document.body.appendChild(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
 }
@@ -10977,11 +10981,11 @@ function allocUploadPanel() {
   const box = el('div', { class: 'alc-sub', style: 'margin-bottom:16px' });
   box.appendChild(el('h5', { class: 'alc-sub-h' }, 'Upload: ' + u.file));
   if (u.state === 'reading' || u.state === 'writing') { box.appendChild(el('p', null, u.state === 'reading' ? 'Reading the file and running a dry run…' : 'Writing…')); return box; }
-  if (u.state === 'error') { box.appendChild(el('p', { style: 'color:var(--bad)' }, u.error)); box.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('allocators'); } }, 'Close')); return box; }
+  if (u.state === 'error') { box.appendChild(el('p', { style: 'color:var(--bad)' }, u.error)); box.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('oppsiconn'); } }, 'Close')); return box; }
   const s = (u.dry && u.dry.summary) || {};
   if (u.state === 'done') {
     box.appendChild(el('p', null, 'Written: ' + (s.inserted || 0) + ' new, ' + (s.updated || 0) + ' updated, ' + (s.unchanged || 0) + ' unchanged. Every change is logged (' + (u.run || '') + ').'));
-    box.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('allocators'); } }, 'Close'));
+    box.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('oppsiconn'); } }, 'Close'));
     return box;
   }
   box.appendChild(el('p', null, 'Tab "' + u.parsed.sheet + '": ' + u.parsed.rows.length + ' allocators read'
@@ -10991,14 +10995,14 @@ function allocUploadPanel() {
   if (u.parsed.unmapped.length) box.appendChild(el('p', { class: 'alc-muted' }, 'Columns not used: ' + u.parsed.unmapped.join(', ')));
   const acts = el('div', { class: 'acts' });
   acts.appendChild(el('button', { class: 'btn btn-sm', onclick: async () => {
-    u.state = 'writing'; go('allocators', { keepScroll: true });
+    u.state = 'writing'; go('oppsiconn', { keepScroll: true });
     try {
       const w = DEMO ? { summary: s, run: 'demo' } : await supaRpc('console_ingest_allocators', { p_rows: u.parsed.rows, p_dry_run: false, p_plan: u.dry.plan_id, p_file: u.fileMeta });
       ALLOC.upload = { state: 'done', file: u.file, dry: w, run: w.run }; ALLOC.rows = null;
     } catch (e) { ALLOC.upload = { state: 'error', file: u.file, error: String((e && e.message) || e) }; }
-    go('allocators', { keepScroll: true });
+    go('oppsiconn', { keepScroll: true });
   } }, 'Write these changes'));
-  acts.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('allocators'); } }, 'Cancel'));
+  acts.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => { ALLOC.upload = null; go('oppsiconn'); } }, 'Cancel'));
   box.appendChild(acts);
   return box;
 }
