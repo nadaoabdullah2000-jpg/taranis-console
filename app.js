@@ -1372,9 +1372,6 @@ const TABS = [
     sub: 'The live pipeline. Filter by read and by approved rather than moving between queues.' },
   { id: 'approvals',icon: '\u2192', label: 'Approved',      title: 'Approved Opportunities', group: 'wi', sub2: true,
     sub: 'The ones a person has approved. A subset of Opportunities, not a separate list.' },
-  // 30 Nov 2026: every allocator in the enriched file, read live; read only.
-  { id: 'allocators', icon: '▦', label: 'Allocators', title: 'Allocators', group: 'wi', sub2: true,
-    sub: 'Every allocator in the enriched file, read live. Filter by tier, Tech, Emerging and long/short.' },
   // Empty for now (17 Nov 2026): the iConnections allocators under Opportunities, and their Approved subset.
   // Not the hidden 'iconn' export matcher further down, which stays as it is.
   { id: 'oppsiconn', icon: '⇄', label: 'iConnections', title: 'iConnections', group: 'wi', sub2: true,
@@ -1382,6 +1379,10 @@ const TABS = [
   // Empty for now (17 Nov 2026): directly under iConnections, at the same level.
   { id: 'preqin',   icon: '◈', label: 'Preqin',        title: 'Preqin', group: 'wi', sub2: true,
     sub: 'Allocators in the enriched file with an iConnections Preqin profile.' },
+  // 30 Nov 2026: every allocator in the enriched file, read live; read only. Its own entry right after the
+  // Opportunities group (Opportunities and its sub-tabs), at the same level: a holding place until scoring is decided.
+  { id: 'allocators', icon: '▦', label: 'Allocators', title: 'Allocators', group: 'wi',
+    sub: 'Every allocator in the enriched file, read live. Filter by tier, Tech, Emerging and long/short.' },
   { id: 'rejected', icon: '\u25BD', label: 'Rejected',      title: 'Rejected', group: 'wi',
     sub: 'Screened out on two or more criteria. Kept so you can see what was turned away, and why.' },
   { id: 'hedgefunds', icon: '\u25C6', label: 'Hedge funds', title: 'Hedge funds in the alerts', group: 'wi',

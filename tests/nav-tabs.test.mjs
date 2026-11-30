@@ -44,15 +44,17 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
 
     const order = await p.evaluate(() => [...document.querySelectorAll('.navbtn')].map(b => b.getAttribute('data-tab')));
     const at = id => order.indexOf(id);
-    assert.ok(at('opps') >= 0 && at('allocators') === at('approvals') + 1 && at('oppsiconn') === at('allocators') + 1
-      && at('oppsiconnok') === -1 && at('preqin') === at('oppsiconn') + 1 && at('rejected') === at('preqin') + 1,
-      'Approved, Allocators, iConnections, Preqin under Opportunities, then Rejected (30 Nov 2026): ' + order.join(','));
+    assert.ok(at('opps') >= 0 && at('approvals') === at('opps') + 1 && at('oppsiconn') === at('approvals') + 1
+      && at('oppsiconnok') === -1 && at('preqin') === at('oppsiconn') + 1
+      && at('allocators') === at('preqin') + 1 && at('rejected') === at('allocators') + 1,
+      'Opportunities > Approved, iConnections, Preqin; then Allocators on its own, then Rejected (30 Nov 2026): ' + order.join(','));
     assert.equal(at('iconn'), -1, 'the export matcher stays out of the nav');
     assert.equal(await p.evaluate(() => typeof RENDER.iconn), 'function', 'the export matcher is still registered');
 
-    const pad = await p.evaluate(() => Object.fromEntries(['allocators', 'oppsiconn', 'preqin'].map(id =>
+    const pad = await p.evaluate(() => Object.fromEntries(['opps', 'allocators', 'oppsiconn', 'preqin', 'rejected'].map(id =>
       [id, document.querySelector('.navbtn[data-tab="' + id + '"]').style.paddingLeft])));
-    assert.deepEqual(pad, { allocators: '42px', oppsiconn: '42px', preqin: '42px' });
+    assert.deepEqual(pad, { opps: '26px', allocators: '26px', oppsiconn: '42px', preqin: '42px', rejected: '26px' },
+      'Allocators sits at the level of Opportunities, not under it');
 
     // Allocators: every allocator, read only; filters narrow it, Tech = Yes + long/short in two clicks.
     await p.click('.navbtn[data-tab="allocators"]');
