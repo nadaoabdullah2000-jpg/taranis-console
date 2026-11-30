@@ -1372,13 +1372,16 @@ const TABS = [
     sub: 'The live pipeline. Filter by read and by approved rather than moving between queues.' },
   { id: 'approvals',icon: '\u2192', label: 'Approved',      title: 'Approved Opportunities', group: 'wi', sub2: true,
     sub: 'The ones a person has approved. A subset of Opportunities, not a separate list.' },
+  // 30 Nov 2026: every allocator in the enriched file, read live; read only.
+  { id: 'allocators', icon: '▦', label: 'Allocators', title: 'Allocators', group: 'wi', sub2: true,
+    sub: 'Every allocator in the enriched file, read live. Filter by tier, Tech, Emerging and long/short.' },
   // Empty for now (17 Nov 2026): the iConnections allocators under Opportunities, and their Approved subset.
   // Not the hidden 'iconn' export matcher further down, which stays as it is.
   { id: 'oppsiconn', icon: '⇄', label: 'iConnections', title: 'iConnections', group: 'wi', sub2: true,
     sub: 'Allocators from iConnections.' },
   // Empty for now (17 Nov 2026): directly under iConnections, at the same level.
   { id: 'preqin',   icon: '◈', label: 'Preqin',        title: 'Preqin', group: 'wi', sub2: true,
-    sub: 'Investors from Preqin.' },
+    sub: 'Allocators in the enriched file with an iConnections Preqin profile.' },
   { id: 'rejected', icon: '\u25BD', label: 'Rejected',      title: 'Rejected', group: 'wi',
     sub: 'Screened out on two or more criteria. Kept so you can see what was turned away, and why.' },
   { id: 'hedgefunds', icon: '\u25C6', label: 'Hedge funds', title: 'Hedge funds in the alerts', group: 'wi',
@@ -10600,7 +10603,8 @@ function renderSource(tab, body) {
   };
   drawGrid();
 }
-RENDER.preqin = function (body) { renderSource('preqin', body); };
+// 30 Nov 2026: the Preqin tab reads the enriched file's allocators (renderPreqinAllocators), not preqin_import_rows.
+RENDER.preqin = function (body) { renderPreqinAllocators(body); };
 // 26 Nov 2026: the iConnections tab shows the enriched allocator file's iConnections records (renderIconnAllocators).
 RENDER.oppsiconn = function (body) { renderIconnAllocators(body); };
 
@@ -10770,7 +10774,7 @@ async function loadAllocators() {
     ALLOC.error = e && e.message === 'NO_SUPABASE' ? 'Sign in to see the allocators.' : String((e && e.message) || e);
   } finally {
     ALLOC.loading = false;
-    if (current === 'oppsiconn') go(current, { keepScroll: true });
+    if (current === 'oppsiconn' || current === 'allocators' || current === 'preqin') go(current, { keepScroll: true });
   }
 }
 function ensureAllocCss() {
@@ -10832,6 +10836,29 @@ function ensureAllocCss() {
   + '.icn-people{display:flex;flex-direction:column;gap:6px;margin:8px 0}.icn-person{font-size:13.5px}.icn-person .role{color:#444;font-size:12.5px}'
   + '.icn-notes{font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;color:#222}'
   + '.icn-tab .alc-chip.on{background:var(--iconn-purple);border-color:var(--iconn-purple);color:var(--paper)}'
+  // Preqin cards (30 Nov 2026): the iConnections card in Preqin green (--preqin; its light value inside the white card).
+  + '.icn-card.pq{--icn:var(--preqin);--icn-soft:var(--preqin-soft);border-color:var(--preqin)}'
+  + '@media (prefers-color-scheme:dark){.icn-card.pq{--icn:#2F7A3E;--icn-soft:#E6F3E9}}'
+  + '.pq-k{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--icn);font-weight:600;margin-top:6px}'
+  + '.pq-none{color:#666}'
+  + '.pq-tab .alc-chip.on{background:var(--preqin);border-color:var(--preqin);color:var(--paper)}'
+  // Allocators list (30 Nov 2026).
+  + '.alst-filters{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}'
+  + '.alst-frow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}'
+  + '.alst-flabel{min-width:84px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);font-weight:600}'
+  + '.alst-count{margin:4px 0 12px;font-size:13px;color:var(--ink-3)}'
+  + '.alst-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}@media (max-width:640px){.alst-grid{grid-template-columns:1fr}}'
+  + '.alst-card{padding:16px 18px}'
+  + '.alst-facts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 6px;font-size:13px;color:var(--ink-2)}'
+  + '.alst-fact{display:inline-flex;align-items:center;gap:5px}'
+  + '.alst-ls{padding:1px 8px;border-radius:6px;font-size:12.5px;font-weight:600}'
+  + '.alst-ls.yes{background:var(--good-soft);color:var(--good)}.alst-ls.no{background:var(--rule-2);color:var(--ink-3)}'
+  + '.alst-ls.other,.alst-ls.none{background:var(--signal-soft);color:var(--signal)}'
+  + '.alst-people{display:flex;flex-direction:column;gap:4px;margin:10px 0 8px;font-size:13.5px}'
+  + '.alst-person{overflow-wrap:anywhere}.alst-plinks{display:block;font-size:12.5px}'
+  + '.alst-links{font-size:13px;overflow-wrap:anywhere}'
+  + '.alst-more{margin-top:10px;font-size:13px}.alst-more summary{cursor:pointer;color:var(--ink-2)}'
+  + '.alst-more .alc-pre{margin:8px 0;display:block}'
   + '.icn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}@media (max-width:640px){.icn-grid{grid-template-columns:1fr}}';
   document.head.appendChild(s);
 }
@@ -10851,47 +10878,199 @@ function allocFilterBar(rows, render) {
 const allocPass = (r) => (ALLOC.filter === 'all' || (ALLOC.filter === 'review' ? r.needs_review : r.tier === Number(ALLOC.filter.slice(1))))
   && (!ALLOC.q || String(r.name).toLowerCase().includes(ALLOC.q.toLowerCase().trim()));
 
+/* Allocators tab (30 Nov 2026): every allocator in the enriched file, one compact card each, read live from
+   allocators_view. Read only: no upload here, no Opportunity is opened (opening one marks it seen), nothing is
+   written. Filters: tier, Tech, Emerging, and the file's long/short assessment, the first clause of the
+   intention ("Equity / long-short in scope" or "Equity exposure not explicit"). Default: all of them. */
+const ALIST = { tier: 'all', tech: 'any', em: 'any', ls: 'any', q: '' };
+// The file's long/short assessment: the clause about equity / long-short in the intention's first line.
+function lsNote(a) {
+  const first = String((a && a.intention) || '').split(/\r?\n/)[0];
+  const i = first.indexOf(': ');
+  const parts = (i >= 0 ? first.slice(i + 2) : first).split(';').map(s => s.trim().replace(/\.$/, '')).filter(Boolean);
+  const text = parts.find(s => /long[- ]?short|equity/i.test(s)) || null;
+  const k = !text ? 'none' : /long[- ]?short in scope/i.test(text) ? 'yes' : /not explicit/i.test(text) ? 'no' : 'other';
+  return { k, text };
+}
+const yn = (v) => v === 'Yes' || v === true ? 'yes' : v === 'No' || v === false ? 'no' : 'unk';
+const ALIST_GROUPS = [
+  ['tier', 'Tier', [['all', 'All'], ['1', 'Strong'], ['2', 'Tech'], ['3', 'Emerging Managers'], ['4', 'Opportunities']],
+    (r, v) => v === 'all' || String(r.tier) === v],
+  ['tech', 'Tech', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.tech) === v],
+  ['em', 'Emerging', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.emerging) === v],
+  ['ls', 'Long/short', [['any', 'Any'], ['yes', 'In scope'], ['no', 'Not explicit'], ['other', 'Other wording']],
+    (r, v) => v === 'any' || lsNote(r).k === v || (v === 'other' && lsNote(r).k === 'none')]
+];
+const alistQ = (r, q) => !q || String(r.name || '').toLowerCase().includes(q.toLowerCase().trim());
+function alistPass(r, except) {
+  return ALIST_GROUPS.every(([k, , , fn]) => k === except || fn(r, ALIST[k])) && alistQ(r, ALIST.q);
+}
+function alistBar(rows, redraw) {
+  const box = el('div', { class: 'alst-filters' });
+  for (const [k, label, opts, fn] of ALIST_GROUPS) {
+    const row = el('div', { class: 'alst-frow' }, el('span', { class: 'alst-flabel' }, label));
+    // Each chip counts the rows it would show with the other filters as they are.
+    const base = rows.filter(r => alistPass(r, k));
+    for (const [v, text] of opts) {
+      const n = base.filter(r => fn(r, v)).length;
+      if (n === 0 && v !== 'any' && v !== 'all' && ALIST[k] !== v) continue;
+      row.appendChild(el('button', { class: 'alc-chip' + (ALIST[k] === v ? ' on' : ''), 'data-f': k + ':' + v,
+        onclick: () => { ALIST[k] = v; redraw(); } }, text + ' · ' + n));
+    }
+    box.appendChild(row);
+  }
+  const tail = el('div', { class: 'alst-frow' });
+  const q = el('input', { class: 'alc-q', type: 'search', placeholder: 'Find an allocator', value: ALIST.q || '' });
+  q.addEventListener('input', () => { ALIST.q = q.value; redraw(true); });
+  tail.appendChild(q);
+  if (ALIST_GROUPS.some(([k, , opts]) => ALIST[k] !== opts[0][0]) || ALIST.q)
+    tail.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => {
+      for (const [k, , opts] of ALIST_GROUPS) ALIST[k] = opts[0][0]; ALIST.q = ''; redraw(); } }, 'Clear filters'));
+  box.appendChild(tail);
+  return box;
+}
+// One contact as a line: name, title, and its links.
+function contactLine(c) {
+  const line = el('div', { class: 'alst-person' }, el('b', null, c.name || 'Unnamed'), c.title ? el('span', { class: 'alc-role' }, ' — ' + c.title) : null);
+  const links = [c.email ? el('a', { href: 'mailto:' + c.email }, c.email) : null, c.linkedin ? extLink(c.linkedin, 'LinkedIn') : null,
+                 c.iconnections ? extLink(c.iconnections, 'iConnections') : null].filter(Boolean);
+  if (links.length) { const s = el('span', { class: 'alst-plinks' }); links.forEach((x, i) => { if (i) s.appendChild(document.createTextNode(' · ')); s.appendChild(x); }); line.appendChild(s); }
+  return line;
+}
+function allocListCard(a) {
+  const card = el('article', { class: 'alc-card alst-card', 'data-alloc': String(a.id) });
+  const head = el('div', { class: 'alc-head' });
+  head.appendChild(el('h4', { class: 'alc-name' }, a.name));
+  head.appendChild(tierBadge(a.tier));
+  card.appendChild(head);
+  const ls = lsNote(a);
+  const facts = el('div', { class: 'alst-facts' });
+  facts.appendChild(el('span', { class: 'alst-fact' }, 'Tech ', yesNoBadge(a.tech)));
+  facts.appendChild(el('span', { class: 'alst-fact' }, 'Emerging ', yesNoBadge(a.emerging)));
+  facts.appendChild(el('span', { class: 'alst-ls ' + ls.k }, ls.text || 'Long/short not stated in the file'));
+  card.appendChild(facts);
+  const loc = [a.investor_city, a.investor_country ? countryName(a.investor_country) : null].filter(Boolean).join(', ');
+  const aum = a.aum_usd ? 'AUM ' + money(a.aum_usd) : (a.aum_band ? 'AUM ' + a.aum_band : null);
+  const meta = [a.investor_type ? typeLabel(a.investor_type) : null, loc || null, aum].filter(Boolean);
+  card.appendChild(el('div', { class: 'alc-meta' }, meta.length ? meta.join('  ·  ')
+    : el('span', { class: 'alc-muted' }, 'Type, country and AUM not in the file')));
+  const people = (Array.isArray(a.contacts) ? a.contacts : []);
+  const iconnPeople = (Array.isArray(a.iconn_contacts) ? a.iconn_contacts : []).filter(c => !people.some(p => p.name === c.name));
+  const all = people.concat(iconnPeople);
+  const pl = el('div', { class: 'alst-people' });
+  if (!all.length) pl.appendChild(el('span', { class: 'alc-muted' }, 'No contacts in the file'));
+  for (const c of all.slice(0, 3)) pl.appendChild(contactLine(c));
+  card.appendChild(pl);
+  const links = [a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null,
+                 a.preqin_url ? extLink(a.preqin_url, 'Preqin profile') : null,
+                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(Boolean);
+  const lk = el('div', { class: 'alst-links' });
+  links.forEach((x, i) => { if (i) lk.appendChild(document.createTextNode('  ·  ')); lk.appendChild(x); });
+  if (!a.iconn_url) lk.appendChild(el('span', { class: 'alc-muted' }, (links.length ? '  ·  ' : '') + 'No iConnections profile'));
+  if (!a.preqin_url) lk.appendChild(el('span', { class: 'alc-muted' }, '  ·  No Preqin profile'));
+  card.appendChild(lk);
+  if (a.mandate_id) card.appendChild(el('div', { class: 'alc-src' }, 'In Opportunities as #' + a.mandate_id + (a.verdict ? ' (' + a.verdict + ')' : '')));
+  // Everything else, folded: the full intention, every contact, the iConnections notes and data.
+  const more = el('details', { class: 'alst-more' });
+  more.appendChild(el('summary', null, 'Full intention and all ' + all.length + ' contact' + (all.length === 1 ? '' : 's')));
+  if (a.intention) more.appendChild(linkText(a.intention, { cls: 'alc-pre' }));
+  for (const c of all.slice(3)) more.appendChild(contactLine(c));
+  if (a.iconn_notes) more.appendChild(el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections notes: '), linkText(a.iconn_notes)));
+  if (a.iconn_bot_data) more.appendChild(el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections data: '), linkText(a.iconn_bot_data, { cls: 'alc-pre' })));
+  card.appendChild(more);
+  return card;
+}
 RENDER.allocators = function (body) {
   clear(body); ensureAllocCss();
-  const top = el('div', { class: 'alc-bar' });
-  top.appendChild(el('button', { class: 'btn btn-sm', onclick: () => pickAllocatorFile() }, 'Upload enriched file'));
-  top.appendChild(el('span', { class: 'alc-muted', style: 'font-size:12.5px' },
-    'Dry run first: nothing is written until you confirm. Grok can also send the file (n8n "Grok Allocators → Web App").'));
-  body.appendChild(top);
-  if (ALLOC.upload) body.appendChild(allocUploadPanel());
   if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading allocators…')); if (!ALLOC.loading) loadAllocators(); return; }
   if (ALLOC.error) { body.appendChild(empty('Could not load the allocators', ALLOC.error)); return; }
-  if (!ALLOC.rows.length) { body.appendChild(empty('No allocators yet', 'Upload the enriched allocator file (tab "Enriched") to list them here.')); return; }
-  const rows = ALLOC.rows.slice().sort(allocSort);
+  if (!ALLOC.rows.length) { body.appendChild(empty('No allocators yet', 'They appear here once the enriched allocator file is loaded.')); return; }
+  const rows = ALLOC.rows.slice().sort((a, b) => (a.tier - b.tier) || String(a.name).localeCompare(String(b.name)));
   const host = el('div');
   const draw = (keepFocus) => {
     clear(host);
-    host.appendChild(allocFilterBar(rows, () => draw()));
-    const shown = rows.filter(allocPass);
-    for (const t of [1, 2, 3, 4]) {
-      const inTier = shown.filter(r => r.tier === t);
-      if (!inTier.length) continue;
-      host.appendChild(el('h3', { class: 'alc-tierh' }, tierBadge(t), el('span', null, 'Tier ' + t + ' · ' + inTier.length)));
-      const list = el('div', { class: 'alc-cards' });
-      for (const r of inTier) list.appendChild(allocatorCard(r));
-      host.appendChild(list);
-    }
-    if (!shown.length) host.appendChild(el('p', { class: 'muted' }, 'No allocator matches.'));
-    // Needs Review: names and reasons only (the cards themselves stay in their tier, never repeated).
-    const rev = rows.filter(r => r.needs_review);
-    if (rev.length) {
-      const box = el('details', { class: 'alc-reviewbox' });
-      box.appendChild(el('summary', null, 'Needs review · ' + rev.length + ' (With Intelligence match not Correct, or Preqin not confirmed)'));
-      const ul = el('ul');
-      for (const r of rev) ul.appendChild(el('li', null, el('b', null, r.name), ' — ', (r.review_reasons || []).join('; ')));
-      box.appendChild(ul);
-      host.appendChild(box);
-    }
+    host.appendChild(alistBar(rows, (k) => draw(k)));
+    const shown = rows.filter(r => alistPass(r));
+    host.appendChild(el('p', { class: 'alst-count' }, 'Showing ' + shown.length + ' of ' + rows.length + ' allocators'));
+    const list = el('div', { class: 'alst-grid' });
+    for (const r of shown) list.appendChild(allocListCard(r));
+    host.appendChild(list);
+    if (!shown.length) host.appendChild(el('p', { class: 'muted' }, 'No allocator matches these filters.'));
     if (keepFocus) { const q = host.querySelector('.alc-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
   };
   draw();
   body.appendChild(host);
 };
+
+/* Preqin tab (30 Nov 2026): the allocators in the enriched file that have an iConnections Preqin profile
+   (preqin_url), with the profile text the file carries (iconn_bot_data). Read from allocators_view, the same
+   live rows as the Allocators and iConnections tabs: nothing is re-loaded or copied. preqin_import_rows (filled
+   only by the Grok Preqin workflow) is no longer read here. Green cards, the iConnections card layout. */
+const PQ = { tier: 'all', prof: 'any', q: '' };
+const hasPreqinProfile = (a) => /^iConnections Preqin:/i.test(String(a.iconn_bot_data || ''));
+function preqinCard(a) {
+  const card = el('article', { class: 'icn-card pq', 'data-alloc': String(a.id) });
+  const head = el('div', { class: 'icn-head' });
+  head.appendChild(el('h4', null, extLink(a.preqin_url, a.name)));
+  const tags = [];
+  if (a.tier === 1) tags.push(['t1', 'Strong']);
+  if (a.tech === 'Yes') tags.push(['t2', 'Tech']);
+  if (a.emerging === 'Yes') tags.push(['t3', 'Emerging Managers']);
+  for (const [c, l] of tags) head.appendChild(el('span', { class: 'icn-tag ' + c }, l));
+  card.appendChild(head);
+  if (a.iconn_bot_data) {
+    card.appendChild(el('div', { class: 'pq-k' }, hasPreqinProfile(a) ? 'Preqin profile (from the file)' : 'iConnections data (from the file)'));
+    card.appendChild(el('div', { class: 'icn-notes' }, linkText(a.iconn_bot_data)));
+  } else card.appendChild(el('div', { class: 'icn-notes pq-none' }, 'No Preqin profile text in the file; the link above opens it.'));
+  const people = Array.isArray(a.iconn_contacts) ? a.iconn_contacts : [];
+  if (people.length) {
+    const pl = el('div', { class: 'icn-people' });
+    for (const c of people) pl.appendChild(el('div', { class: 'icn-person' },
+      el('b', null, c.iconnections ? extLink(c.iconnections, c.name) : c.name), c.title ? el('div', { class: 'role' }, c.title) : null));
+    card.appendChild(pl);
+  }
+  const links = [extLink(a.preqin_url, 'Preqin profile'), a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null,
+                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(Boolean);
+  const l = el('div', { class: 'icn-notes' });
+  links.forEach((x, i) => { if (i) l.appendChild(document.createTextNode('  ·  ')); l.appendChild(x); });
+  card.appendChild(l);
+  return card;
+}
+function renderPreqinAllocators(body) {
+  clear(body); ensureAllocCss();
+  if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading Preqin…')); if (!ALLOC.loading) loadAllocators(); return; }
+  if (ALLOC.error) { body.appendChild(empty('Could not load Preqin', ALLOC.error)); return; }
+  const rows = (ALLOC.rows || []).filter(r => r.preqin_url).sort((a, b) => (a.tier - b.tier) || String(a.name).localeCompare(String(b.name)));
+  if (!rows.length) { body.appendChild(empty('Nothing here yet', 'Allocators with an iConnections Preqin profile appear here once the enriched file is loaded.')); return; }
+  const host = el('div', { class: 'pq-tab' });
+  const pass = (r, except) => (except === 'tier' || PQ.tier === 'all' || String(r.tier) === PQ.tier)
+    && (except === 'prof' || PQ.prof === 'any' || (PQ.prof === 'yes' ? hasPreqinProfile(r) : !hasPreqinProfile(r)))
+    && alistQ(r, PQ.q);
+  const draw = (keepFocus) => {
+    clear(host);
+    const bar = el('div', { class: 'alc-bar' });
+    const chip = (k, v, text, n) => bar.appendChild(el('button', { class: 'alc-chip' + (PQ[k] === v ? ' on' : ''),
+      onclick: () => { PQ[k] = v; draw(); } }, text + ' · ' + n));
+    const bt = rows.filter(r => pass(r, 'tier'));
+    chip('tier', 'all', 'All', bt.length);
+    for (const t of [1, 2, 3, 4]) { const n = bt.filter(r => r.tier === t).length; if (n) chip('tier', String(t), TIER_META[t].label, n); }
+    const bp = rows.filter(r => pass(r, 'prof'));
+    chip('prof', 'yes', 'With Preqin profile text', bp.filter(hasPreqinProfile).length);
+    if (PQ.prof !== 'any') chip('prof', 'any', 'Any', bp.length);
+    const q = el('input', { class: 'alc-q', type: 'search', placeholder: 'Find an allocator', value: PQ.q || '' });
+    q.addEventListener('input', () => { PQ.q = q.value; draw(true); });
+    bar.appendChild(q);
+    host.appendChild(bar);
+    const shown = rows.filter(r => pass(r));
+    host.appendChild(el('p', { class: 'alst-count' }, 'Showing ' + shown.length + ' of ' + rows.length + ' allocators with a Preqin profile'));
+    const grid = el('div', { class: 'icn-grid' });
+    for (const r of shown) grid.appendChild(preqinCard(r));
+    host.appendChild(grid);
+    if (keepFocus) { const qq = host.querySelector('.alc-q'); if (qq) { qq.focus(); qq.setSelectionRange(qq.value.length, qq.value.length); } }
+  };
+  draw();
+  body.appendChild(host);
+}
 
 // The iConnections tab: allocators that have an iConnections profile in the enriched file. Purple cards.
 function iconnAllocCard(a) {

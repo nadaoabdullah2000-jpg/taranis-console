@@ -1,5 +1,5 @@
 /* Run with: npm test
-   Placeholder tabs (17 Nov 2026), in a real browser on demo data:
+   Tabs under Opportunities (17 Nov 2026; Allocators and Preqin reworked 30 Nov 2026), in a real browser on demo data:
    - Opportunities > iConnections > Approved and Preqin are in the nav, in that order and at those depths;
    - each opens its own empty panel and marks itself as the current tab;
    - the hidden iConnections export matcher ('iconn') is still registered and still kept out of the nav.
@@ -32,7 +32,7 @@ function serve() {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok(server)));
 }
 
-test('Allocators tiers, purple iConnections cards with ticks, Preqin source cards; Opportunities keeps its colours', { skip: !chromium && 'Playwright not available' }, async () => {
+test('Allocators list with filters, white iConnections cards with purple ticks, green Preqin cards; Opportunities keeps its colours', { skip: !chromium && 'Playwright not available' }, async () => {
   const server = await serve();
   const browser = await chromium.launch();
   try {
@@ -44,17 +44,29 @@ test('Allocators tiers, purple iConnections cards with ticks, Preqin source card
 
     const order = await p.evaluate(() => [...document.querySelectorAll('.navbtn')].map(b => b.getAttribute('data-tab')));
     const at = id => order.indexOf(id);
-    assert.ok(at('opps') >= 0 && at('oppsiconn') > at('approvals') && at('oppsiconnok') === -1
-      && at('preqin') === at('oppsiconn') + 1 && at('allocators') === -1 && at('rejected') === at('preqin') + 1,
-      'iConnections, Preqin under Opportunities, then Rejected; no Allocators tab (30 Nov 2026): ' + order.join(','));
+    assert.ok(at('opps') >= 0 && at('allocators') === at('approvals') + 1 && at('oppsiconn') === at('allocators') + 1
+      && at('oppsiconnok') === -1 && at('preqin') === at('oppsiconn') + 1 && at('rejected') === at('preqin') + 1,
+      'Approved, Allocators, iConnections, Preqin under Opportunities, then Rejected (30 Nov 2026): ' + order.join(','));
     assert.equal(at('iconn'), -1, 'the export matcher stays out of the nav');
     assert.equal(await p.evaluate(() => typeof RENDER.iconn), 'function', 'the export matcher is still registered');
 
-    const pad = await p.evaluate(() => Object.fromEntries(['oppsiconn', 'preqin'].map(id =>
+    const pad = await p.evaluate(() => Object.fromEntries(['allocators', 'oppsiconn', 'preqin'].map(id =>
       [id, document.querySelector('.navbtn[data-tab="' + id + '"]').style.paddingLeft])));
-    assert.deepEqual(pad, { oppsiconn: '42px', preqin: '42px' });
+    assert.deepEqual(pad, { allocators: '42px', oppsiconn: '42px', preqin: '42px' });
 
-    // iConnections: purple cards, white text, ticks.
+    // Allocators: every allocator, read only; filters narrow it, Tech = Yes + long/short in two clicks.
+    await p.click('.navbtn[data-tab="allocators"]');
+    await p.waitForFunction(() => current === 'allocators' && document.querySelector('#pg-body .alst-card'));
+    assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .alst-card').length), 4, 'all allocators by default');
+    assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .alst-card .btn').length), 0, 'no action buttons: read only');
+    await p.click('#pg-body [data-f="tech:yes"]');
+    await p.click('#pg-body [data-f="ls:yes"]');
+    const picked = await p.evaluate(() => [...document.querySelectorAll('#pg-body .alst-card .alc-name')].map(h => h.textContent));
+    assert.deepEqual(picked, ['Sample Endowment Fund'], 'Tech = Yes and long/short in scope');
+    assert.match(await p.evaluate(() => document.querySelector('#pg-body .alst-count').textContent), /Showing 1 of 4/);
+    await p.evaluate(() => { for (const [k, , o] of ALIST_GROUPS) ALIST[k] = o[0][0]; });
+
+    // iConnections: white cards, black text, purple edge and ticks (30 Nov 2026).
     await p.click('.navbtn[data-tab="oppsiconn"]');
     await p.waitForFunction(() => current === 'oppsiconn' && document.querySelector('#pg-body .icn-card'));
     const ic = await p.evaluate(() => {
@@ -65,16 +77,20 @@ test('Allocators tiers, purple iConnections cards with ticks, Preqin source card
         tags: [...cards[0].querySelectorAll('.icn-tag')].map(t => t.textContent) };
     });
     assert.equal(ic.n, 2, 'only allocators with an iConnections profile');
-    assert.equal(ic.color, 'rgb(255, 255, 255)');
-    assert.notEqual(ic.bg, 'rgba(0, 0, 0, 0)');
+    assert.equal(ic.color, 'rgb(17, 17, 17)');
+    assert.equal(ic.bg, 'rgb(255, 255, 255)');
     assert.deepEqual(ic.ticksFirst, ['icn-check on', 'icn-check on']);
     assert.deepEqual(ic.ticksSecond, ['icn-check off', 'icn-check off']);
     assert.deepEqual(ic.tags, ['Strong', 'Tech', 'Emerging Managers']);
 
-    // Preqin keeps its source cards (25 Nov).
+    // Preqin (30 Nov 2026): the enriched file's allocators with a Preqin profile, green cards, profile text shown.
     await p.click('.navbtn[data-tab="preqin"]');
-    await p.waitForFunction(() => current === 'preqin' && document.querySelector('#pg-body .mcard.v-preqin'));
-    assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .mcard.v-preqin').length), 2);
+    await p.waitForFunction(() => current === 'preqin' && document.querySelector('#pg-body .icn-card.pq'));
+    const pq = await p.evaluate(() => [...document.querySelectorAll('#pg-body .icn-card.pq')].map(c => ({
+      name: c.querySelector('h4').textContent, text: c.querySelector('.icn-notes').textContent })));
+    assert.equal(pq.length, 1, 'only allocators with a Preqin profile link');
+    assert.equal(pq[0].name, 'Sample Endowment Fund');
+    assert.match(pq[0].text, /iConnections Preqin: Endowment Plan/);
     // The Opportunities card (no variant) keeps its own colours and has no source badge.
     const opp = await p.evaluate(() => {
       const c = matchCard({ id: 1, investor_name: 'Sample', qualification: 'uncertain', strategies: '["equity_long_short"]',
