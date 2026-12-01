@@ -14,8 +14,7 @@ import { createRequire } from 'node:module';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
-let chromium = null;
-try { ({ chromium } = require('playwright')); } catch (_) { chromium = null; }
+import { launchBrowser, browserAvailable, PAGE_OPTIONS } from './helpers/browser.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 function serve() {
@@ -32,11 +31,11 @@ function serve() {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok(server)));
 }
 
-test('opening a card starts at the top; Back returns to the same place in the list', { skip: !chromium && 'Playwright not available' }, async () => {
+test('opening a card starts at the top; Back returns to the same place in the list', { skip: !browserAvailable && 'No browser available (Playwright, Chrome or Edge)' }, async () => {
   const server = await serve();
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
-    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const p = await browser.newPage({ ...PAGE_OPTIONS, viewport: { width: 1280, height: 800 } });
     const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto('http://127.0.0.1:' + server.address().port + '/index.html');
     await p.click('#gate-demo');

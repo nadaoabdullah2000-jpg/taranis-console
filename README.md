@@ -56,8 +56,9 @@ The checks are: long/short or quant (L), technology (T), space (S) and open to e
 |---|---|
 | Opportunities | The live pipeline: Matched, Review, Low fit and Needs data, best match first |
 | Approved | The ones a person has approved (a subset of Opportunities) |
-| iConnections | Allocators on iConnections: purple cards with With Intelligence and Preqin match ticks, and the enriched-file upload |
-| Preqin | Investors from Preqin |
+| iConnections | The enriched file's allocators that have an iConnections profile (86): white cards with a purple edge, With Intelligence and Preqin match ticks, and the enriched-file upload |
+| Preqin | The enriched file's allocators with an iConnections Preqin profile (109), green cards with the Preqin profile text (read from `allocators_view`, not `preqin_import_rows`) |
+| Allocators | Every allocator in the enriched file (351), read only, filterable by tier, Tech, Emerging and long/short |
 | Rejected | What was screened out, and why |
 | Hedge funds | Managers in the news (they raise money, so they are kept out of Opportunities) |
 | HFA & FOC | Hedge Fund Alert and Family Office Confidential, with summaries |
@@ -72,6 +73,8 @@ can be clicked.
 **Working rules (see `CLAUDE.md`)**
 - Dry run first. Nothing is written until the change has been shown and approved.
 - Every data change has a backup table, a log line per value (`wi_fill_log`) and an undo file (`repair-*.sql`).
+  Those files hold investor data, so they are kept in the private `taranis-private` Supabase bucket or on local disk,
+  never in this public repository.
 - Nothing is hard-deleted. Rows are hidden or soft-deleted instead.
 - Live workflows are changed only after the user approves, and the old version is kept.
 - Secrets never appear in code, commits or logs.
@@ -81,13 +84,29 @@ can be clicked.
 | Path | What it holds |
 |---|---|
 | `index.html`, `app.js` | The console |
-| `enriched.js`, `iconnections.js` | File readers for uploads |
+| `enriched.js`, `iconnections.js` | File readers for uploads (the enriched allocator file, iConnections exports) |
 | `n8n/` | Copies of the workflow code, with `before-<date>` versions |
-| `schema-*.sql`, `repair-*.sql` | Database changes and data repairs, each with its undo |
-| `tests/` | The test suite; run `npm test` before every commit |
+| `schema-*.sql` | Database changes (tables, views, functions, triggers) |
+| `tests/` | The test suite; run `npm install` once, then `npm test` before every commit (the browser tests use Playwright with Chrome or Edge) |
 | `screenshots/` | UI screenshots shown before any merge |
 
-Merging to `main` deploys the console (GitHub Pages).
+Merging to `main` deploys the console (GitHub Pages). The deploy publishes **only the app**: an allowlist of
+17 files in `.github/workflows/deploy.yml` plus the generated `config.js` and `build.txt`, and it stops if
+anything else would be uploaded. A new app file must be added to that list on purpose.
+
+**This repository is public.** It holds no data files: no spreadsheets, no repair SQL with investor names, no
+webhook URLs, no newsletters. Its history was rewritten on 1 Dec 2026 to remove the ones it had; their copies are
+in the private `taranis-private` bucket.
+
+**Enriched allocators (30 Nov 2026)**
+
+The enriched allocator file (`allocators_enriched_<date>.xlsm`, tab "Enriched") is read in the browser by
+`enriched.js` and loaded through `grok_fn.ingest_allocators` (the console calls it as
+`console_ingest_allocators`): a dry run returns the plan and a `plan_id`, and the write only runs with that
+`plan_id`. Rows land in `allocators` (one per file row, logged in `ingest_log`) and are read through
+`allocators_view`, which joins each allocator to its best `wi_mandates` row by With Intelligence investor id
+(one pass over `wi_mandates`, 30 Nov 2026; the earlier per-allocator join timed out). The Allocators,
+iConnections and Preqin tabs read that view. Loading the file does not create Opportunities.
 
 ---
 

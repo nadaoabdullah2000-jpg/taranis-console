@@ -1,1 +1,4 @@
 .claude/worktrees/
+
+# dependencies (1 Dec 2026: Playwright is a dev dependency for the browser tests)
+node_modules/
