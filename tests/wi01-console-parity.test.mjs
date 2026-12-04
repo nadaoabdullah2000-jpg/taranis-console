@@ -18,7 +18,11 @@ vm.runInContext([grab('const jsonArr', '\n};') + '\n};', grab('function scoreTex
 const code = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.meta.url), 'utf8');
 const wi01 = (m) => new Function('$json', code)(Object.assign({}, m, { strategies: JSON.stringify(m.strategies || []), asset_classes: JSON.stringify(m.asset_classes || []) })).json;
 const norm = (b) => (b === 'strong_tech' || b === 'strong') ? 'strong' : b;
-const both = (m) => { const c = ctx.rescore(m); const w = wi01(m); return [norm(c.band), w.hard_status === 'fail' ? 'rejected' : norm(w.score_band)]; };
+// WI 01 end to end: Apply Taranis Hard Criteria, then Build Mandate SQL; the verdict and score read from the SQL.
+const build = readFileSync(new URL('../n8n/wi01-build-mandate-sql.js', import.meta.url), 'utf8');
+const verdictOf = (sql) => { const m = /'(matched|uncertain|low|needs_data|rejected)',\s*(NULL|[\d.]+),\s*(?:NULL|true|false),\s*(?:NULL|'(?:[^']|'')*'),\s*(?:NULL|NOW\(\)),\s*(?:NULL|true|false),\s*(?:NULL|'(?:[^']|'')*'),\s*(?:NULL|'[^']*')\)/.exec(sql); return m ? [m[1], m[2] === 'NULL' ? null : Number(m[2])] : null; };
+const wiVerdict = (m) => { const w = wi01(m); return verdictOf(new Function('$json', build)(Object.assign({ record_key: 'k' }, w)).json._query); };
+const both = (m) => { const c = ctx.rescore(m); return [[c.q, c.s === null ? null : Number(c.s)], wiVerdict(m)]; };
 
 const base = { investor_name: 'Some Pension', investor_type: 'Public D.B.', investor_country: 'US', asset_classes: ['Hedge Funds'],
   intention_summary: 'Plans new hedge fund commitments.', source_links: [{ label: 'View investor', url: '' }], evidence: { wi_investor_id: '1' } };
@@ -39,7 +43,47 @@ const cases = {
   'profile Space': { is_space: true }
 };
 for (const [name, c] of Object.entries(cases)) {
-  test('console and WI 01 agree: ' + name, () => { const [a, b] = both(Object.assign({}, base, c)); assert.equal(b, a); });
+  test('console and WI 01 agree: ' + name, () => { const [a, b] = both(Object.assign({}, base, c)); assert.deepEqual(b, a); });
+}
+
+// The additive score (2 Dec 2026): each case scored by the console and by WI 01 end to end, against the table.
+const LS = { strategies: ['long/short equity'] }, TECH = { is_tech_investor: true, tech_signal: 'With Intelligence profile (Grok): "AI."' };
+const SPACE = { is_space: true }, EM = { open_to_emerging_managers: true };
+const additive = {
+  'L only': [[LS], 'uncertain', 0.40],
+  'T only': [[TECH], 'uncertain', 0.45],
+  'S+E': [[SPACE, EM], 'low', 0.15],
+  'E only': [[EM], 'low', 0.10],
+  'S only': [[SPACE], 'low', 0.05],
+  'L+T': [[LS, TECH], 'matched', 0.85],
+  'L+T+S': [[LS, TECH, SPACE], 'matched', 0.90],
+  'L+T+E': [[LS, TECH, EM], 'matched', 0.95],
+  'all four': [[LS, TECH, SPACE, EM], 'matched', 1.00],
+  'T+E+S': [[TECH, SPACE, EM], 'uncertain', 0.60],
+  'L+E+S': [[LS, SPACE, EM], 'uncertain', 0.55],
+  'strategy mismatch + T + E': [[{ strategies: ['CTA', 'Global Macro'] }, TECH, EM], 'uncertain', 0.55],
+  'strategy mismatch only': [[{ strategies: ['CTA', 'Global Macro'] }], 'low', 0],
+  'strategy mismatch + S': [[{ strategies: ['CTA'] }, SPACE], 'low', 0.05],
+  'equity tag only (beside other asset classes) + T': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH], 'matched', 0.85],
+  'equity tag only (beside other asset classes)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }], 'uncertain', 0.40],
+  'equity tag + E (tag counts in full)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, EM], 'uncertain', 0.50],
+  'equity tag + T + E + S': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH, EM, SPACE], 'matched', 1.00],
+  'equity tag + mismatch strategies': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity', 'CTA', 'Global Macro'] }], 'uncertain', 0.40],
+  'alert-text tech + L': [[LS, { intention_summary: 'Plans new hedge fund commitments to technology-focused managers.' }], 'matched', 0.85],
+  'alert-text tech only': [[{ intention_summary: 'Plans new hedge fund commitments to technology-focused managers.' }], 'uncertain', 0.45],
+  'equity hedge in the profile + T': [[TECH, { evidence: { wi_investor_id: '1', wi_summary: 'Allocates to equity hedge and event driven funds.' } }], 'matched', 0.85],
+  'no signals': [[{}], 'needs_data', null],
+  'hf unconfirmed at 0.85': [[LS, TECH, { hf_evidence: 'unconfirmed' }], 'matched', 0.85],
+  'assets without hedge funds, hf confirmed (audited record)': [[{ asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'confirmed' }], 'needs_data', null],
+  'assets without hedge funds, hf confirmed, L+T': [[LS, TECH, { asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'confirmed' }], 'matched', 0.85],
+  'assets without hedge funds, nothing qualifies': [[LS, TECH, { asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'unconfirmed' }], 'rejected', 0]
+};
+for (const [name, [parts, q, s]] of Object.entries(additive)) {
+  test('additive score, console and WI 01 agree: ' + name, () => {
+    const [a, b] = both(Object.assign({}, base, ...parts));
+    assert.deepEqual(a, [q, s], 'console');
+    assert.deepEqual(b, [q, s], 'WI 01');
+  });
 }
 
 test('a new alert for an enriched investor inherits its stored evidence and gets the card verdict (13 Nov 2026)', () => {

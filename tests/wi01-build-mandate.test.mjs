@@ -9,11 +9,11 @@ const q = (m) => new Function('$json', code)(Object.assign({ investor_name: 'X',
 // new_qualification and new_fit_score are the last two-but-two values of the insert: read them from the SQL.
 const verdict = (sql) => { const m = /'(matched|uncertain|low|needs_data|rejected)',\s*(NULL|[\d.]+),\s*(?:NULL|true|false),\s*(?:NULL|'[^']*'),\s*(?:NULL|NOW\(\)),\s*(?:NULL|true|false),\s*(?:NULL|'(?:[^']|'')*'),\s*(?:NULL|'[^']*')\)/.exec(sql); return m ? [m[1], m[2]] : null; };
 
-test('long/short without technology is a review (17 Nov 2026 table: L+E 0.65, L+S+E 0.74)', () => {
+test('long/short without technology is a review (2 Dec 2026 additive: L+E 0.50, L+S+E 0.55)', () => {
   const v = verdict(q({ hard_status: 'uncertain', score_band: 'strong', sig_strong: true, sig_tech: false, in_market: true, open_to_emerging_managers: true }));
-  assert.deepEqual(v, ['uncertain', '0.65']);
+  assert.deepEqual(v, ['uncertain', '0.5']);
   const s = verdict(q({ hard_status: 'uncertain', score_band: 'strong_tech', sig_strong: true, sig_tech: false, sig_space: true, open_to_emerging_managers: true }));
-  assert.deepEqual(s, ['uncertain', '0.74']);
+  assert.deepEqual(s, ['uncertain', '0.55']);
 });
 test('long/short + space is not a match', () => {
   const v = verdict(q({ hard_status: 'uncertain', score_band: 'strong_tech', sig_strong: true, sig_tech: false, sig_space: true }));
@@ -21,8 +21,22 @@ test('long/short + space is not a match', () => {
 });
 test('long/short + technology is a match', () => {
   const v = verdict(q({ hard_status: 'pass', score_band: 'strong_tech', sig_strong: true, sig_tech: true }));
-  assert.equal(v[0], 'matched');
-  assert.ok(Number(v[1]) >= 0.9);
+  assert.deepEqual(v, ['matched', '0.85']);
+});
+test('the additive score in Build Mandate SQL (2 Dec 2026)', () => {
+  const v = (x) => verdict(q(Object.assign({ hard_status: 'uncertain' }, x)));
+  assert.deepEqual(v({ sig_strong: true, sig_tech: true, sig_space: true, open_to_emerging_managers: true }), ['matched', '1']);
+  assert.deepEqual(v({ sig_strong: true, sig_tech: true, open_to_emerging_managers: true }), ['matched', '0.95']);
+  assert.deepEqual(v({ sig_strong: true, sig_tech: true, sig_space: true }), ['matched', '0.9']);
+  assert.deepEqual(v({ sig_tech: true }), ['uncertain', '0.45']);
+  assert.deepEqual(v({ sig_strong: true }), ['uncertain', '0.4']);
+  assert.deepEqual(v({ sig_space: true, open_to_emerging_managers: true }), ['low', '0.15']);
+  assert.deepEqual(v({ sig_mismatch: true }), ['low', '0']);
+  assert.deepEqual(v({}), ['needs_data', 'NULL']);
+  // long/short from an equity tag beside other asset classes counts in full (2 Dec 2026): + T = 0.85 Matched
+  assert.deepEqual(v({ sig_strong: true, sig_tech: true, sig_ls_review_only: true }), ['matched', '0.85']);
+  assert.deepEqual(v({ sig_strong: true, sig_ls_review_only: true }), ['uncertain', '0.4']);
+  assert.deepEqual(v({ hard_status: 'fail', sig_strong: true, sig_tech: true }), ['rejected', '0']);
 });
 
 test('wi_enriched_at is set only when WI 01b enriched the alert (12 Nov 2026)', () => {
@@ -47,4 +61,14 @@ test('evidence inherited at intake is saved, logged per field, and never written
   assert.match(sql, /'is_tech_investor', NULL, 'true \(With Intelligence profile/);
   assert.match(sql, /is_tech_investor=COALESCE\(wi_mandates\.is_tech_investor,EXCLUDED\.is_tech_investor\)/);
   assert.match(sql, /hf_evidence=COALESCE\(wi_mandates\.hf_evidence,EXCLUDED\.hf_evidence\)/);
+});
+
+test('a manual verdict is never written over on conflict, and an asset-class reject stores the one sentence (2 Dec 2026)', () => {
+  const sql = q({ hard_status: 'uncertain', sig_strong: true, sig_tech: true });
+  for (const c of ['qualification', 'fit_score', 'new_qualification', 'new_fit_score', 'fit_reason', 'hard_fail_reasons'])
+    assert.match(sql, new RegExp(c + "=CASE WHEN wi_mandates\\.verdict_source = 'manual' THEN wi_mandates\\." + c + ' ELSE EXCLUDED\\.' + c + ' END'));
+  const REJ = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
+  const rej = q({ hard_status: 'fail', qualification: 'rejected', fit_reason: 'Hard criteria failure', hard_fail_reasons: JSON.stringify([REJ]) });
+  assert.ok(rej.indexOf("'" + REJ + "'") >= 0);
+  assert.ok(rej.indexOf('Hard criteria failure') < 0);
 });

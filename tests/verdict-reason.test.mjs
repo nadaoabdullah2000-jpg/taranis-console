@@ -17,7 +17,7 @@ vm.runInContext([
   grab('const KNOWN_MANAGERS', '\n'),
   grab('const REGION_NAMES', '// WI\'s tags and types as words'),
   grab('const MATCH_CRITERIA', 'function ensureMatchCss'),
-  'this.verdictReason = verdictReason; this.aiOpinion = aiOpinion;'
+  'this.verdictReason = verdictReason; this.aiOpinion = aiOpinion; this.rescore = rescore; this.critOf = critOf; this.critStatus = critStatus;'
 ].join('\n'), ctx);
 const why = (m) => ctx.verdictReason(m);
 
@@ -40,17 +40,18 @@ test('a matched row reads from the rule, not the model', () => {
   assert.doesNotMatch(why(kgi), /failure/);
 });
 
-test('rejected, low, review and needs data each say why in the rule\'s terms', () => {
+test('rejected, low, review and no signals each say why in the rule\'s terms', () => {
   assert.equal(why({ strategies: ['high_yield'], asset_classes: ['Fixed Income'], investor_type: 'pension fund',
     hard_fail_reasons: ['Asset class excludes hedge funds', 'Investor outside GB/CH/US: NL', 'No eligible strategy: high yield'],
-    new_qualification: 'rejected', fit_reason: 'Hard criteria failure' }), 'Does not buy hedge funds; no long/short or quant.');
+    new_qualification: 'rejected', fit_reason: 'Hard criteria failure' }),
+    'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.');
   assert.match(why({ strategies: ['multi_strategy'], asset_classes: ['hedge funds'],
     appetite_raw: 'equity market-neutral and trend-following', new_qualification: 'low', fit_reason: 'Hard criteria failure' }),
     /^Only market-neutral stated/);
   assert.match(why({ intention_summary: 'Primary investment themes focus on artificial intelligence, financial technology.',
     new_qualification: 'uncertain', fit_reason: 'Hard criteria failure' }), /^Technology interest, but no long\/short or quant stated/);
   assert.match(why({ strategies: ['government_bonds'], asset_classes: [], new_qualification: 'needs_data',
-    fit_reason: 'hedge-fund allocator, strategy not stated - needs data' }), /^Hedge-fund appetite not stated; .*needs data/);
+    fit_reason: 'hedge-fund allocator, strategy not stated - needs data' }), /^Hedge-fund appetite not stated; .*no signals yet/);
 });
 
 test('a person\'s own reason is kept; a hand verdict without one is marked', () => {
@@ -66,4 +67,26 @@ test('a person\'s own reason is kept; a hand verdict without one is marked', () 
 test('the model\'s text survives only as the folded AI opinion', () => {
   assert.notEqual(ctx.aiOpinion(NYU), null);
   assert.equal(ctx.aiOpinion({ fit_reason: 'Hard criteria failure' }), null);
+});
+
+// 2 Dec 2026: hedge-fund eligibility exceptions, one rejection sentence, Equity Hedge from the profile shown as L.
+const REJ = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
+test('a confirmed hf_evidence (audited record) or hedge-fund wording makes a row eligible whatever its asset classes', () => {
+  const nhrs = { investor_type: 'Public D.B.', asset_classes: ['Private Equity', 'Fixed Income', 'Equity'], strategies: ['Co-investment'],
+    intention_summary: 'Aiming to scale its private markets exposure.', hf_evidence: 'confirmed', hf_evidence_source: 'audit 5 Nov 2026' };
+  assert.notEqual(ctx.rescore(nhrs).q, 'rejected');
+  assert.equal(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed' }).q, 'rejected');
+  assert.notEqual(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed', intention_summary: 'Plans new hedge fund commitments.' }).q, 'rejected');
+  assert.equal(why({ ...nhrs, hf_evidence: 'unconfirmed', new_qualification: 'rejected', hard_fail_reasons: [REJ] }), REJ);
+  assert.match(why({ ...nhrs, new_qualification: 'needs_data', new_fit_score: null }), /^Buys hedge funds \(confirmed by an audited record; the asset classes do not list hedge funds\)/);
+});
+test('equity hedge in the With Intelligence profile shows as long/short on the card and in the reason', () => {
+  const m = { investor_type: 'Foundation', asset_classes: ['Hedge Funds'], intention_summary: 'Plans new hedge fund commitments.',
+    is_tech_investor: true, tech_signal: 'With Intelligence profile (Grok): "AI."', evidence: { wi_summary: 'Allocates to equity hedge funds.' } };
+  const r = ctx.rescore(m);
+  assert.equal(r.q, 'matched');
+  assert.equal(ctx.critOf(m)[0], true); assert.equal(ctx.critStatus(m)[0], 'yes');
+  assert.match(why({ ...m, new_qualification: r.q, new_fit_score: r.s }), /^Equity hedge \(With Intelligence profile\) stated/);
+  const flag = { ...m, evidence: { wi_summary_equity_hedge: true } };   // the list row's form
+  assert.equal(ctx.critOf(flag)[0], true);
 });

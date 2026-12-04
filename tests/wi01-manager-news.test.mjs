@@ -49,12 +49,13 @@ test('equity in a hedge-fund context counts toward long/short (11 Nov 2026)', ()
   // an equity tag, hedge funds the only asset class: long/short (a match with technology)
   const onlyHf = run({ ...base, investor_name: 'F2', asset_classes: '["Hedge Funds"]', strategies: '["macro","equity","multi_strategy","credit"]', intention_summary: 'Focus on technology.' });
   assert.equal(onlyHf.sig_strong, true); assert.equal(onlyHf.hard_status, 'pass');
-  // an equity tag beside other asset classes: long/short for review only, never a match
+  // an equity tag beside other asset classes
   const mixed = run({ ...base, investor_name: 'F3', asset_classes: '["Hedge Funds","Equity","Private Equity"]', strategies: '["macro","equity","multi_strategy","credit"]', intention_summary: 'Focus on technology.' });
-  assert.equal(mixed.sig_strong, true); assert.equal(mixed.hard_status, 'uncertain'); assert.equal(mixed.score_band, 'strong');
-  // long-only beside it: review only
+  // (2 Dec 2026: the tag counts as full long/short; with technology a match)
+  assert.equal(mixed.sig_strong, true); assert.equal(mixed.sig_ls_review_only, true); assert.equal(mixed.hard_status, 'pass'); assert.equal(mixed.score_band, 'strong_tech');
+  // long-only beside it: counts in full as well
   const lo = run({ ...base, investor_name: 'F4', asset_classes: '["Hedge Funds"]', strategies: '["equity","long_only","macro","credit"]', intention_summary: 'Focus on technology.' });
-  assert.equal(lo.hard_status, 'uncertain');
+  assert.equal(lo.hard_status, 'pass'); assert.equal(lo.sig_strong, true);
   // private equity / long-only equity in a hedge-fund sentence: not long/short
   const pe = run({ ...base, investor_name: 'F5', intention_summary: 'New private equity and hedge fund commitments; hedge funds alongside long-only equity.' });
   assert.equal(pe.sig_strong, false);

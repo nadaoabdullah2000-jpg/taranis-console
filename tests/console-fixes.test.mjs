@@ -112,12 +112,12 @@ test('"Equities" is listed equity, not private equity; other asset keys match as
 
 test('a row a person marks Matched scores at the matched line or above, never 0', () => {
   const ctx = sandbox(grab('function verdictPatch', '\n// A verdict a person chose') + '\nthis.verdictPatch = verdictPatch;', {
-    rescore: (m) => m._r
+    rescore: (m) => m._r, MATCH_LINE: 0.85
   });
-  assert.equal(ctx.verdictPatch({ new_fit_score: 0, _r: { q: 'needs_data', s: null } }, 'matched').new_fit_score, 0.75);
+  assert.equal(ctx.verdictPatch({ new_fit_score: 0, _r: { q: 'needs_data', s: null } }, 'matched').new_fit_score, 0.85);
   assert.equal(ctx.verdictPatch({ new_fit_score: 0, _r: { q: 'matched', s: 0.9 } }, 'matched').new_fit_score, 0.9);
   assert.equal(ctx.verdictPatch({ new_fit_score: 0.95, _r: { q: 'low', s: 0.2 } }, 'matched').new_fit_score, 0.95);
-  assert.equal(ctx.verdictPatch({ new_fit_score: null, _r: { q: 'tech', s: 0.6 } }, 'matched').new_fit_score, 0.75);
+  assert.equal(ctx.verdictPatch({ new_fit_score: null, _r: { q: 'tech', s: 0.6 } }, 'matched').new_fit_score, 0.85);
 });
 
 test('a malformed LinkedIn address does not throw; handles compare exactly', () => {

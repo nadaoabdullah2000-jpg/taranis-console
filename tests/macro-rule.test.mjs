@@ -36,29 +36,28 @@ const NYCF = { ...base, id: 1353, investor_type: 'Pension Fund', hf_evidence: 'u
 
 test('a CTA or macro tag in a long strategy menu does not make the row low fit', () => {
   const r = ctx.rescore(SURS);
-  assert.notEqual(r.q, 'low');
-  assert.equal(r.q, 'needs_data');
+  // 2 Dec 2026: no L; only the emerging-manager signal (0.10), so Low fit on that signal, not as a mismatch.
+  assert.equal(r.band, 'low'); assert.equal(r.s, 0.1);
 });
 
 test('equity_long_short reads as long/short', () => {
   const r = ctx.rescore(NYCF);
   assert.equal(r.band, 'strong');
   assert.equal(r.q, 'uncertain');           // long/short without technology waits for a decision
-  assert.equal(r.s, 0.65);                  // L+E (17 Nov 2026 table)
-  // Matched requires long/short AND technology (11 Nov 2026): long/short alone waits for a decision.
+  assert.equal(r.s, 0.5);                   // L+E (2 Dec 2026 additive)
+  // long/short alone waits for a decision.
   const one = ctx.rescore({ ...base, investor_type: 'Insurance', strategies: ['equity_long_short'] });
   assert.equal(one.q, 'uncertain');
-  assert.ok(one.s <= 0.74);
-  // Technology from the alert text alone is a low match (11 Nov 2026): matched, but capped at 89%,
-  // below every quoted match; a With Intelligence quote makes a full match.
+  assert.ok(one.s < 0.85);
+  // Technology from the alert text counts in full (2 Dec 2026): no low match, no cap.
   const textOnly = ctx.rescore({ ...base, investor_type: 'Insurance', strategies: ['equity_long_short'], intention_summary: 'Wants technology managers.' });
   assert.equal(textOnly.q, 'matched');
-  assert.equal(textOnly.low, true);
-  assert.ok(textOnly.s <= 0.89);
+  assert.equal(textOnly.low, false);
+  assert.ok(textOnly.s >= 0.85);
   const both = ctx.rescore({ ...base, investor_type: 'Insurance', strategies: ['equity_long_short'], is_tech_investor: true,
     tech_signal: 'With Intelligence profile (Grok): "Favours technology-focused long/short managers."' });
   assert.equal(both.q, 'matched');
-  assert.ok(both.s >= 0.90);
+  assert.ok(both.s >= 0.85);
   const person = ctx.rescore({ ...base, investor_type: 'Insurance', strategies: ['equity_long_short'], is_tech_investor: true,
     tech_signal: 'Set by a person: someone, 2026-11-11' });
   assert.equal(person.q, 'matched');
@@ -79,7 +78,7 @@ test('checked, no matching strategy: short hedge-fund strategy list with no long
   const marked = { ...base, asset_classes: ['Hedge Funds'], strategies: ['Coinvestment'], evidence: { no_matching_strategy: 'Checked 13 Nov 2026' } };
   assert.equal(ctx.rescore(marked).q, 'low');
   const none = { ...base, asset_classes: ['Hedge Funds', 'Private Equity'], strategies: ['Corporate Bonds', 'Growth Capital'] };
-  assert.equal(ctx.rescore(none).q, 'needs_data');
+  assert.equal(ctx.rescore({ ...none, open_to_emerging_managers: null }).q, 'needs_data');
 });
 
 test('a long/short tag in a long strategy list counts unless the newest hedge fund intention contradicts it (13 Nov 2026)', () => {
@@ -103,17 +102,18 @@ test('a People alert is scored on its evidence, with no flat hire cap (17 Nov 20
   const r = ctx.rescore(hire);
   assert.equal(r.q, 'matched'); assert.equal(r.s, 0.95);              // L+T+E
   const noTech = ctx.rescore({ ...hire, is_tech_investor: null, tech_signal: null });
-  assert.equal(noTech.q, 'uncertain'); assert.equal(noTech.s, 0.65);   // L+E
+  assert.equal(noTech.q, 'uncertain'); assert.equal(noTech.s, 0.5);    // L+E
 });
 
-test('the 17 Nov 2026 score table', () => {
+test('the 2 Dec 2026 additive score', () => {
   const L = { strategies: ['long/short equity'] }, T = { is_tech_investor: true, tech_signal: 'With Intelligence profile (Grok): "AI."' };
   const S = { is_space: true }, noE = { open_to_emerging_managers: null }, E = { open_to_emerging_managers: true };
   const sc = (...parts) => ctx.rescore(Object.assign({}, base, ...parts)).s;
-  assert.equal(sc(L, noE), 0.60); assert.equal(sc(L, E), 0.65); assert.equal(sc(L, S, noE), 0.70); assert.equal(sc(L, S, E), 0.74);
-  assert.equal(sc(L, T, noE), 0.90); assert.equal(sc(L, T, E), 0.95); assert.equal(sc(L, T, S, noE), 0.95); assert.equal(sc(L, T, S, E), 1);
-  assert.equal(sc(T, noE), 0.55); assert.equal(sc(T, E), 0.60); assert.equal(sc(T, S, noE), 0.65); assert.equal(sc(T, S, E), 0.70);
-  assert.equal(sc(S, noE), 0.40); assert.equal(sc(S, E), 0.45);
+  assert.equal(sc(L, noE), 0.40); assert.equal(sc(L, E), 0.50); assert.equal(sc(L, S, noE), 0.45); assert.equal(sc(L, S, E), 0.55);
+  assert.equal(sc(L, T, noE), 0.85); assert.equal(sc(L, T, E), 0.95); assert.equal(sc(L, T, S, noE), 0.90); assert.equal(sc(L, T, S, E), 1);
+  assert.equal(sc(T, noE), 0.45); assert.equal(sc(T, E), 0.55); assert.equal(sc(T, S, noE), 0.50); assert.equal(sc(T, S, E), 0.60);
+  assert.equal(sc(S, noE), 0.05); assert.equal(sc(S, E), 0.15); assert.equal(sc(E), 0.10);
+  assert.equal(ctx.rescore(Object.assign({}, base, S, noE)).q, 'low');
   assert.equal(ctx.rescore(Object.assign({}, base, L, T, noE)).q, 'matched');
   assert.equal(ctx.rescore(Object.assign({}, base, L, S, E)).q, 'uncertain');
 });
