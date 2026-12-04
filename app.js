@@ -1789,19 +1789,17 @@ const TECH_QUOTE = /^With Intelligence profile \((Grok|theme line|Central Bot)\)
 // 2 Dec 2026: technology from the alert text counts in full, so there is no "low match" any more.
 function lowMatch(m) { return false; }
 // Technology confirmed on the With Intelligence profile itself (4 Dec 2026), the fourth step of techOf():
-//   - the database's list flag evidence.wi_profile_tech (schema-37: the profile's industries name technology, or
-//     the stored tech quote is found word for word in the stored profile summary / intentions / themes line), or,
-//     on a full row, the same check made here;
-//   - a verified profile quote stored without the "With Intelligence profile (...)" prefix (the Central Bot's
-//     stage-3 enrichment of 4 Dec 2026) counts once it is found in the stored profile.
-const RE_WI_TECH_INDUSTRY = /^(technology|information technology|software|artificial intelligence|internet|telecommunications? ?(and|&)? ?technology|semiconductors?|fintech|cyber ?security)$/i;
+//   - the database's list flag evidence.wi_profile_tech (schema-37: the stored tech quote is found word for word in
+//     the stored profile summary / intentions / themes line), or, on a full row, the same check made here.
+// It only confirms technology already stated (is_tech_investor true): it never adds Technology to a score.
+// Industry tags are not a technology focus (EVIDENCE_NOT_SCORED).
 function techFromProfile(m) {
   if (!m) return false;
   const ev = evidenceObj(m);
   if (ev.wi_profile_tech === true) return true;
-  const inds = Array.isArray(ev.wi_industries) ? ev.wi_industries : [];
-  if (inds.some((x) => RE_WI_TECH_INDUSTRY.test(String(x).trim()))) return true;
-  const prof = [ev.wi_summary, ev.wi_themes_line, JSON.stringify(ev.wi_intentions || '')].filter(Boolean).join(' ');
+  // 4 Dec 2026 (audit): the profile's industry tags are NOT a technology focus (EVIDENCE_NOT_SCORED, decided
+  // 11 Nov 2026), so they never confirm or add Technology; only a quote that is the profile's own does.
+  const prof =[ev.wi_summary, ev.wi_themes_line, JSON.stringify(ev.wi_intentions || '')].filter(Boolean).join(' ');
   if (!prof || m.is_tech_investor !== true) return false;
   const q = String(m.tech_signal || '').replace(TECH_QUOTE, '').replace(/^\([^)]*\)\s*\|?\s*/, '').replace(/["“”]$/, '').trim();
   const norm = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
@@ -2321,7 +2319,8 @@ function verdictGroup(m) {
 }
 
 // Display label + tone for the fine-grained verdict.
-const BAND_LABEL = { matched: 'matched', uncertain: 'review', low: 'low fit', needs_data: 'no data available on the platform', rejected: 'rejected' };
+// 4 Dec 2026 (audit): one name per verdict everywhere: Matched, Under review, Low fit, No data available on the platform, Rejected.
+const BAND_LABEL = { matched: 'matched', uncertain: 'under review', low: 'low fit', needs_data: 'no data available on the platform', rejected: 'rejected' };
 function bandOf(m) {
   return String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase();
 }
@@ -2522,7 +2521,7 @@ function critMeter(m, opts) {
   // calculation is a separate, labelled line (staleLine), never mixed into this one.
   const manualRow = !!m && m.verdict_source === 'manual' && !m._alloc;
   const qLabel = manualRow ? 'Decision: ' + ql.charAt(0).toUpperCase() + ql.slice(1)
-    : ql.charAt(0).toUpperCase() + ql.slice(1) + (q === 'uncertain' ? ', needs confirmation' : lowMatch(m) ? ', low match' : '');
+    : ql.charAt(0).toUpperCase() + ql.slice(1) + (lowMatch(m) ? ', low match' : '');
   const seg = el('div', { class: 'mcard-seg' });
   for (let i = 0; i < crit.length; i++) seg.appendChild(el('div', { class: 'seg' + (i < score ? ' on' : '') }));
   // The score the lists sort on, so "best match first" can be read off the cards.
@@ -2552,7 +2551,7 @@ function critMeter(m, opts) {
 // enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
 // stored verdicts change only through the approved, logged re-score. A person's verdict, Andrew Carnegie (1358),
 // rows waiting in To validate and merged rows are never flagged.
-const STALE_GROUP = { matched: 'Matched', uncertain: 'Review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
+const STALE_GROUP = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
 function staleOf(m) {
   if (!m || m._alloc || Number(m.id) === 1358 || ['pending', 'merged'].includes(String(m.validation_status || ''))) return null;
   let r; try { r = rescore(m); } catch (_) { return null; }
@@ -5196,19 +5195,16 @@ function recordHeaderCard(row, opts) {
   const fit = row._alloc ? (row.new_fit_score ?? null) : sortFit(row);
   const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[band] || 'Under review';
   card.appendChild(el('div', { class: 'alst-score q-' + band },
-    el('b', null, label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
+    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Decision: ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
     '  ·  ' + crit3Count(row) + ' of 3 criteria met'));
-  const yn3 = (i) => {
-    const v = crit3Of(row)[i];
-    if (v) return yesNoBadge(true);
-    if (row._alloc) { const raw = i === 0 ? lsNote(row._alloc).k : yn(i === 1 ? row._alloc.tech : row._alloc.emerging); return yesNoBadge(raw === 'no' ? false : null); }
-    const st = i === 2 ? emergingOf(row) : (critStatus(row)[i] || 'unknown');
-    return yesNoBadge(st === 'no' ? false : null);
-  };
-  card.appendChild(el('div', { class: 'alst-facts' },
-    el('span', { class: 'alst-fact' }, 'Strong ', yn3(0)),
-    el('span', { class: 'alst-fact' }, 'Tech ', yn3(1)),
-    el('span', { class: 'alst-fact' }, 'Emerging ', yn3(2))));
+  card.appendChild(criteriaFacts(row));
+  // 4 Dec 2026 (audit): the same criteria-with-evidence block as the Opportunities card (critRows: long/short,
+  // Technology and its source, Space; then the context lines), so a record reads the same on its card and here.
+  const crit = row._alloc ? allocCritRows(row) : critRows(row);
+  contextRows(crit, row);
+  card.appendChild(crit);
+  const sl = staleLine(row);
+  if (sl) card.appendChild(sl);
   const loc = [row.investor_city, row.investor_country ? countryName(row.investor_country) : null].filter(Boolean).join(', ');
   const aum = aumText(row) ? 'AUM ' + aumText(row) : (row.aum_band ? 'AUM ' + cleanText(row.aum_band) : null);
   const tick = numOrNull(row.ticket_min_usd) > 0 || numOrNull(row.ticket_max_usd) > 0
@@ -11184,6 +11180,7 @@ async function loadAllocators() {
     await null;
     if (DEMO) { ALLOC.rows = demoAllocators(); return; }
     ALLOC.rows = await selectAll('allocators_view', 'select=*&order=tier.asc,name.asc', 20000);
+    try { await loadAllocPipe(ALLOC.rows); } catch (_) { /* the view's stored verdict is shown instead */ }
   } catch (e) {
     ALLOC.error = e && e.message === 'NO_SUPABASE' ? 'Sign in to see the allocators.' : String((e && e.message) || e);
   } finally {
@@ -11327,11 +11324,32 @@ const yn = (v) => v === 'Yes' || v === true ? 'yes' : v === 'No' || v === false 
 // enriched file states (its "Equity / long-short in scope" line, its Tech and Emerging columns) and, where the
 // allocator is already an Opportunities card, that card's own verdict when a person set it. The file's Tech column
 // is the enrichment's reading, not a With Intelligence quote: shown as such. Display only: nothing is written.
+// 4 Dec 2026 (audit): one source of truth. An allocator that is already a pipeline record (allocators_view.mandate_id,
+// joined by With Intelligence id) is shown with THAT record's stored verdict and score and its criteria, exactly as
+// its Opportunities card shows them (ALLOC_PIPE holds those rows). Only an allocator with no pipeline record is
+// scored from the file's own columns.
+const ALLOC_PIPE = new Map();
+async function loadAllocPipe(rows) {
+  if (DEMO || !Array.isArray(rows)) return;
+  const ids = [...new Set(rows.map(r => r && r.mandate_id).filter(x => x != null).map(String))].filter(id => !ALLOC_PIPE.has(id));
+  for (let i = 0; i < ids.length; i += 150) {
+    const chunk = ids.slice(i, i + 150);
+    const got = await supaSelect('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&id=in.(' + chunk.join(',') + ')');
+    for (const m of (got || [])) ALLOC_PIPE.set(String(m.id), m);
+  }
+}
 function allocScore(a) {
   if (!a) return null;
-  if (a.verdict_source === 'manual' && a.verdict) {
-    const s = a.fit_score === null || a.fit_score === undefined || a.fit_score === '' ? null : Number(a.fit_score);
-    return { q: String(a.verdict).toLowerCase(), s, L: null, T: null, E: null, S: null, person: true };
+  const pipe = a.mandate_id != null ? ALLOC_PIPE.get(String(a.mandate_id)) : null;
+  if (pipe) {
+    const c = crit3Of(pipe), cr = critOf(pipe);
+    return { q: bandOf(pipe), s: sortFit(pipe), L: c[0], T: c[1], E: c[2], S: !!cr[2], techProfile: techQuoted(pipe),
+      person: pipe.verdict_source === 'manual', pipe };
+  }
+  if (a.mandate_id != null && a.verdict) {   // the pipeline row is not loaded yet: its stored verdict and score (the view)
+    const v = String(a.verdict).toLowerCase();
+    const s = v === 'needs_data' || a.fit_score === null || a.fit_score === undefined || a.fit_score === '' ? null : Number(a.fit_score);
+    return { q: v, s, L: null, T: null, E: null, S: null, person: a.verdict_source === 'manual', fromPipeline: true };
   }
   if (a.hf_evidence === 'no' || a.hf_evidence === 'not_allocator') return { q: 'rejected', s: 0, L: false, T: false, E: false, S: false };
   const L = lsNote(a).k === 'yes';
@@ -11342,7 +11360,14 @@ function allocScore(a) {
   const q = qualOfScore(s, false);
   return { q, s: q === 'needs_data' ? null : s, L, T, E, S, techProfile: TECH_QUOTE.test(String(a.tech_signal || '')) };
 }
-const ALLOC_Q_ORDER = { matched: 0, uncertain: 1, low: 2, needs_data: 3, rejected: 4 };
+// The criteria pills of an allocator: its pipeline record's when it has one, else the file's own columns.
+function allocPills(a) {
+  const r = allocScore(a);
+  if (r.pipe) return criteriaPills(r.pipe);
+  const fileR = r.L === null ? allocScore(Object.assign({}, a, { mandate_id: null, verdict: null })) : r;
+  return criteriaPills({ _alloc: a, _allocScore: fileR });
+}
+const ALLOC_Q_ORDER ={ matched: 0, uncertain: 1, low: 2, needs_data: 3, rejected: 4 };
 // Best first: verdict, then score, then name.
 const allocBest = (a, b) => {
   const x = allocScore(a), y = allocScore(b);
@@ -11350,10 +11375,11 @@ const allocBest = (a, b) => {
 };
 function allocScoreLine(a) {
   const r = allocScore(a);
-  const label = { matched: 'Matched', uncertain: 'Review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[r.q] || r.q;
+  const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[r.q] || r.q;
   const line = el('div', { class: 'alst-score q-' + r.q, title: 'Taranis score: long/short 40, Technology 45, emerging managers 10, Space 5. Matched from 85%, Review from 40%.' },
-    el('b', null, label + (r.s === null || r.s === undefined ? '' : ' · ' + Math.round(r.s * 100) + '%')));
-  if (r.person) line.appendChild(el('span', null, ' — set by a person on the Opportunities card'));
+    el('b', null, (r.person ? 'Decision: ' : '') + label + (r.s === null || r.s === undefined ? '' : ' · ' + Math.round(r.s * 100) + '%')));
+  if (r.pipe || r.fromPipeline) line.appendChild(el('span', { class: 'alc-muted' }, '  from its Opportunities record' + (r.person ? ' (set by a person)' : '')));
+  if (r.L === null) { /* pipeline verdict only (row not loaded yet) */ }
   else {
     const bits = [['Long/short', r.L], ['Tech', r.T], ['Emerging', r.E], ['Space', r.S]].map(([k, v]) => (v ? '✓ ' : '– ') + k);
     line.appendChild(el('span', null, '  ' + bits.join('  ')));
@@ -11411,6 +11437,7 @@ function allocListCard(a) {
   head.appendChild(el('h4', { class: 'alc-name' }, a.name));
   head.appendChild(tierBadge(a.tier));
   card.appendChild(head);
+  card.appendChild(allocPills(a));   // 4 Dec 2026 (audit): the same criteria pills as every other card
   card.appendChild(allocScoreLine(a));
   const ls = lsNote(a);
   const facts = el('div', { class: 'alst-facts' });
@@ -11481,12 +11508,10 @@ function preqinCard(a) {
   const card = el('article', { class: 'icn-card pq', 'data-alloc': String(a.id) });
   const head = el('div', { class: 'icn-head' });
   head.appendChild(el('h4', null, extLink(a.preqin_url, a.name)));
-  const tags = [];
-  if (a.tier === 1) tags.push(['t1', 'Strong']);
-  if (a.tech === 'Yes') tags.push(['t2', 'Tech']);
-  if (a.emerging === 'Yes') tags.push(['t3', 'Emerging Managers']);
-  for (const [c, l] of tags) head.appendChild(el('span', { class: 'icn-tag ' + c }, l));
+  // 4 Dec 2026 (audit): the three criteria from the same source as the score line (allocPills), not the file's tier
+  // ("Strong" there meant tier 1, a different thing from the Strong criterion everywhere else).
   card.appendChild(head);
+  card.appendChild(allocPills(a));
   card.appendChild(allocScoreLine(a));
   if (a.iconn_bot_data) {
     card.appendChild(el('div', { class: 'pq-k' }, hasPreqinProfile(a) ? 'Preqin profile (from the file)' : 'iConnections data (from the file)'));
@@ -11548,12 +11573,10 @@ function iconnAllocCard(a) {
   const card = el('article', { class: 'icn-card', 'data-alloc': String(a.id) });
   const head = el('div', { class: 'icn-head' });
   head.appendChild(el('h4', null, a.iconn_url ? extLink(a.iconn_url, a.name) : a.name));
-  const tags = [];
-  if (a.tier === 1) tags.push(['t1', 'Strong']);
-  if (a.tech === 'Yes') tags.push(['t2', 'Tech']);
-  if (a.emerging === 'Yes') tags.push(['t3', 'Emerging Managers']);
-  for (const [c, l] of tags) head.appendChild(el('span', { class: 'icn-tag ' + c }, l));
+  // 4 Dec 2026 (audit): the three criteria from the same source as the score line (allocPills), not the file's tier
+  // ("Strong" there meant tier 1, a different thing from the Strong criterion everywhere else).
   card.appendChild(head);
+  card.appendChild(allocPills(a));
   card.appendChild(allocScoreLine(a));
   const checks = el('div', { class: 'icn-checks' });
   const check = (on, label, title) => el('span', { class: 'icn-check ' + (on ? 'on' : 'off'), title }, el('span', { class: 'mk' }, on ? '✓' : ''), label);
@@ -12255,7 +12278,7 @@ function iconnRep(f) {
 }
 // Verdict words on this page, the same as the filters: "Review" for
 // uncertain (the name-match states now live under Checks, 11 Nov 2026).
-const ICONN_VERDICT = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'],
+const ICONN_VERDICT = [['matched', 'Matched'], ['uncertain', 'Under review'], ['low', 'Low fit'],
                        ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected']];
 const iconnVerdictLabel = (v) => ((ICONN_VERDICT.find(x => x[0] === v) || [])[1] || String(v || '').replace(/_/g, ' '));
 const ICONN_TIER = { matched: 0, review: 1, none: 2 };
@@ -12563,7 +12586,7 @@ function iconnResults(body) {
   const wiCertain = (f) => { const w = iconnWiOf(f) || {}; return !!w.wi_id && w.certain !== false; };
   const onWi = (f) => !inList(f) && wiCertain(f);
   const notFound = (f) => !inList(f) && !wiCertain(f);
-  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'], ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected']];
+  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Under review'], ['low', 'Low fit'], ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected']];
   const keepBy = { all: () => true, list: inList, wi: onWi, notfound: notFound,
     'chk:dup': ICONN_DUP, 'chk:conflict': (f) => !!f.conflicts, 'chk:review': (f) => f.bucket === 'review' };
   for (const [v] of VERDICTS) keepBy['list:' + v] = (f) => inList(f) && verdictOf(f) === v;

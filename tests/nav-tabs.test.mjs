@@ -76,7 +76,7 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
       return { n: cards.length, color: getComputedStyle(cards[0]).color, bg: getComputedStyle(cards[0]).backgroundColor,
         ticksFirst: [...cards[0].querySelectorAll('.icn-check')].map(c => c.className),
         ticksSecond: [...cards[1].querySelectorAll('.icn-check')].map(c => c.className),
-        tags: [...cards[0].querySelectorAll('.icn-tag')].map(t => t.textContent) };
+        tags: [...cards[0].querySelectorAll('.crit3 .alc-tier')].map(t => t.textContent.replace(/^✓ /, '')) };
     });
     assert.equal(ic.n, 2, 'only allocators with an iConnections profile');
     assert.equal(ic.color, 'rgb(17, 17, 17)');

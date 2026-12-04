@@ -31,12 +31,11 @@ test('the scoring table: L 40, T 45, L+T 85, L+T+E 95, all four 100; Matched fro
   assert.equal(ctx.qualOfScore(0), 'needs_data');
 });
 
-test('techOf step 4: a technology industry on the With Intelligence profile counts, and counts as confirmed', () => {
+test('industry tags on the With Intelligence profile are not a technology focus: they neither add nor confirm Technology (audit 4 Dec 2026)', () => {
   const m = { ...base, intention_summary: 'Seeking long/short equity managers.', evidence: { wi_investor_id: '1', wi_industries: ['Technology', 'Healthcare'] } };
-  assert.equal(ctx.techFromProfile(m), true);
-  assert.equal(ctx.techOf(m), true);
-  assert.equal(ctx.techQuoted(m), true);
-  assert.equal(ctx.techAlertOnly(m), false);
+  assert.equal(ctx.techFromProfile(m), false);
+  assert.equal(ctx.techOf(m), false);
+  assert.equal(ctx.rescore(m).s, 0.40);
 });
 
 test('techOf step 4: the list flag wi_profile_tech (schema-37) confirms a verified quote stored without the prefix', () => {
@@ -103,8 +102,9 @@ test('WI 01 has the same fourth technology step as the console', () => {
   const wi = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.meta.url), 'utf8');
   assert.ok(wi.includes('evObj.wi_profile_tech === true'));
   assert.ok(wi.includes('m.is_tech_investor === true || techProfile'));
-  const re = (s, name) => (s.match(new RegExp(name + ' = (\\/[^\\n]+\\/i);')) || [])[1];
-  assert.equal(re(wi, 'const WI_TECH_INDUSTRY'), re(src, 'const RE_WI_TECH_INDUSTRY'));
+  assert.ok(!/WI_TECH_INDUSTRY/.test(wi) && !/RE_WI_TECH_INDUSTRY/.test(src), 'no industry-tag technology rule in either');
+  const sql = readFileSync(new URL('../schema-37-scoring-completion.sql', import.meta.url), 'utf8');
+  assert.ok(!/wi_industries'\) = 'array'/.test(sql), 'nor in the database function');
 });
 
 test('schema-37: the hold is 0.84 (below the 0.85 Matched line), never 0.74, and the guard skips manual and merged rows', () => {

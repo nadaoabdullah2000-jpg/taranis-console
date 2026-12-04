@@ -219,3 +219,15 @@ main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdic
 - Published as version **721f0438-f880-4c85-a417-7e3bf0ef8182** (node code byte-identical to the repo copy; every other
   node and connection identical to 963a7ebc). Undo: publish **963a7ebc-d907-4614-8519-074452ba5eb4** again.
 - Database the same day: schema-37 (hf_hard_rule hold 0.84, wi_profile_tech, link_labels, evidence_scored).
+
+## 4 Dec 2026 (evening): application-wide scoring audit - PUBLISHED
+- WI 01 "Apply Taranis Hard Criteria": the profile's industry tags no longer count as technology (the console's
+  documented rule, EVIDENCE_NOT_SCORED); only a stored quote found in the stored profile confirms technology already
+  stated. Published **6a8f1c91-fc17-416e-a3e1-5a2b0ea5fd6e** (node byte-identical to the repo copy; every other node and
+  connection identical to 721f0438). Undo: publish **721f0438-f880-4c85-a417-7e3bf0ef8182**.
+- HFN 02 (7bO6HG25SP2JE6dv) "Shape And Screen" (code copies kept outside this public repository, they quote names from reports): report opportunities were scored with the pre-2 Dec band table
+  (strong 0.90, tech 0.60, a hire band, +0.05 country bonus); now the approved additive table (L 40, T 45, E 10, S 5;
+  Matched 85+, Review 40-84, Low fit above 0, else no data). Its detection functions are an older, simpler copy of the
+  console's (no profile, Space or link rules); its rows land in To validate. Published
+  **2bc9eb1b-3f6e-4588-b9b7-b472cb182e67**; undo: publish **accd91a8-46bf-4409-95ac-1c788a33749b**.
+- Database: wi_profile_tech without the industry clause (schema-37 file updated).

@@ -242,12 +242,10 @@ const techText = TECH.test(techTxt.replace(TECH_NAME, ' ').replace(TECH_PLURAL, 
 // quote already on the row (is_tech_investor true). A quote or a person's yes is "quoted" (techQuoted).
 const TECH_BY_PERSON = /^Set by a person/.test(String(m.tech_signal || ''));
 // 4 Dec 2026, fourth step (same as the console's techFromProfile): technology confirmed on the With Intelligence
-// profile itself: the list flag wi_profile_tech, a tech industry on the profile, or the stored quote found in the
-// stored profile text.
-const WI_TECH_INDUSTRY = /^(technology|information technology|software|artificial intelligence|internet|telecommunications? ?(and|&)? ?technology|semiconductors?|fintech|cyber ?security)$/i;
+// profile itself: the list flag wi_profile_tech or the stored quote found in the stored profile text. It only confirms
+// technology already stated; industry tags are not a technology focus (4 Dec 2026 audit; console EVIDENCE_NOT_SCORED).
 const techProfile = (() => {
   if (evObj.wi_profile_tech === true) return true;
-  if ((Array.isArray(evObj.wi_industries) ? evObj.wi_industries : []).some(x => WI_TECH_INDUSTRY.test(String(x).trim()))) return true;
   const prof = [evObj.wi_summary, evObj.wi_themes_line, JSON.stringify(evObj.wi_intentions || '')].filter(Boolean).join(' ');
   if (!prof || m.is_tech_investor !== true) return false;
   const q = String(m.tech_signal || '').replace(/^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, '').replace(/^\([^)]*\)\s*\|?\s*/, '').replace(/["“”]$/, '').trim();

@@ -6,7 +6,6 @@
 --     rechecking"); the hf_held_* restore path is unchanged.
 --   evidence_scored: the list rows' evidence also carries wi_profile_tech = true when technology is confirmed on the
 --     With Intelligence profile itself (the fourth step of the console's techOf(), techFromProfile, and WI 01):
---       a technology industry on the profile (wi_industries), or
 --       is_tech_investor true and the stored tech quote (first 60 characters, prefix stripped) found word for word in
 --       the stored profile summary, themes line or intentions.
 --     (The Central Bot's 28 verified quotes are not matched here: they carry the standard prefix instead, below.)
@@ -76,10 +75,9 @@ end $function$;
 create or replace function public.wi_profile_tech(w wi_mandates)
 returns boolean language sql stable as $function$
   select jsonb_typeof(w.evidence) = 'object' and (
-    exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(w.evidence -> 'wi_industries') = 'array'
-                                                         then w.evidence -> 'wi_industries' else '[]'::jsonb end) i
-             where btrim(i) ~* '^(technology|information technology|software|artificial intelligence|internet|telecommunications? ?(and|&)? ?technology|semiconductors?|fintech|cyber ?security)$')
-    or (w.is_tech_investor is true and coalesce(w.tech_signal, '') !~ '^Set by a person' and (
+    -- 4 Dec 2026 audit: industry tags are not a technology focus (console EVIDENCE_NOT_SCORED); only the stored
+    -- quote found in the stored profile confirms technology already stated.
+    (w.is_tech_investor is true and coalesce(w.tech_signal, '') !~ '^Set by a person' and (
       with q as (
         select btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(w.tech_signal, ''),
                  '^With Intelligence profile \((Grok|theme line|Central Bot)\): "', ''), '^\([^)]*\)\s*\|?\s*', ''), '["“”]$', '')) as quote),
