@@ -115,3 +115,25 @@ test('schema-37: the hold is 0.84 (below the 0.85 Matched line), never 0.74, and
   assert.ok(/coalesce\(new\.validation_status, ''\) = 'merged' then return new/.test(sql));
   assert.ok(sql.includes('wi_profile_tech'));
 });
+
+test('a person’s "Waiting for decision" / "Send to review" is stored as Review with today’s score, never as No data or Low fit', () => {
+  const ctx2 = { Intl, el: () => ({}), htmlToText: (s) => String(s || ''), cleanText: String, session: { email: 'x' }, DEMO: true };
+  vm.createContext(ctx2);
+  vm.runInContext([
+    grab('const jsonArr', '\n};') + '\n};', grab('function scoreText', '\n}') + '\n}', grab('const KNOWN_MANAGERS', '\n'),
+    grab('const REGION_NAMES', '// WI\'s tags and types as words'), grab('const TARANIS_CRITERIA', '/* Whether the allocator'),
+    grab('function taranisScorecard', 'const MARK'), grab('const MATCH_CRITERIA', 'function ensureMatchCss'),
+    'this.verdictPatch = verdictPatch;'].join('\n'), ctx2);
+  const noData = { investor_tag: 'Intentions', investor_type: 'Foundation', hf_evidence: 'confirmed', asset_classes: ['Hedge Funds'], evidence: {} };
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx2.verdictPatch(noData, 'uncertain'))), { new_qualification: 'uncertain', new_fit_score: null });
+  const lowOnly = { ...noData, open_to_emerging_managers: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx2.verdictPatch(lowOnly, 'uncertain'))), { new_qualification: 'uncertain', new_fit_score: 0.1 });
+  const m = { ...noData, intention_summary: 'Seeks long/short equity and technology managers.', open_to_emerging_managers: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx2.verdictPatch(m, 'matched'))), { new_qualification: 'matched', new_fit_score: 0.95 });
+});
+
+test('a manual card reads "Decision: ..." and gives today’s calculation on its own labelled line, also when only the score differs', () => {
+  assert.ok(src.includes("const qLabel = manualRow ? 'Decision: '"));
+  assert.ok(src.includes("'Calculated today: '"));
+  assert.ok(/if \(manual && cur === now && .*=== calc\) return null;/.test(src));
+});

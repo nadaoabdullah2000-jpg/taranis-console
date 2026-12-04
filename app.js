@@ -2299,10 +2299,10 @@ function verdictPatch(m, to) {
     const s = isFinite(cur) && cur >= MATCH_LINE ? cur : Math.max(MATCH_LINE, Number(r.s) || 0);
     return { new_qualification: 'matched', new_fit_score: s };
   }
-  // Any other choice is "a person should look": keep the rule's own band below a match, and its score
-  // (2 Dec 2026: no 0.74 cap; the person's verdict decides the list).
-  const nq = (r.q === 'low' || r.q === 'needs_data') ? r.q : 'uncertain';
-  return { new_qualification: nq, new_fit_score: r.s === null ? null : r.s };
+  // Any other choice ("Waiting for decision", "Send to review") is the person's Review, stored as Review with
+  // today's calculated score. 4 Dec 2026: it used to store the rule's own band instead (needs_data / low), so a
+  // person's "send to review" was saved as "No data" (The Rotary Foundation, McKnight, Textron on 4 Nov).
+  return { new_qualification: 'uncertain', new_fit_score: r.q === 'rejected' || r.s === null || r.s === undefined ? null : r.s };
 }
 
 // A verdict a person chose. The database keeps it from then on: a workflow
@@ -2472,6 +2472,8 @@ function ensureMatchCss() {
   + ".mcard-technote .mcard-techbtn{padding:2px 8px;font-size:11.5px}"
   + ".mcard-nodata{font-size:11.5px;color:var(--ink-3);margin:6px 0 2px}"
   + ".mcard-stale{font-size:11.5px;color:var(--signal);margin:6px 0 2px;font-style:italic}"
+  + ".mcard-stale.mcard-manual{font-style:normal;color:var(--ink-2);background:var(--signal-soft,#fdf3e1);border-radius:8px;padding:8px 10px;line-height:1.45}"
+  + ".mcard-stale.mcard-manual b{color:var(--ink)}.mcard-why{color:var(--ink-3);margin:3px 0}"
   // Risks and next step (all cards).
   + ".mcard-intel{margin-top:12px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;line-height:1.45;color:var(--ink-2)}"
   + ".mcard-intel-l{display:flex;gap:8px}.mcard-intel-l .k{flex:none;width:68px;color:var(--ink-3);font-size:12px}"
@@ -2516,8 +2518,11 @@ function critMeter(m, opts) {
   const ql = (q === 'rejected') ? 'reclaimed' : (BAND_LABEL[q] || q.replace(/_/g, ' '));
   // Review reads "Review, needs confirmation": promising, not a confirmed match yet. A low
   // match reads "Matched, low match" in the same form.
-  const qLabel = ql.charAt(0).toUpperCase() + ql.slice(1)
-    + (q === 'uncertain' ? ', needs confirmation' : lowMatch(m) ? ', low match' : '');
+  // 4 Dec 2026: a person's verdict reads as a decision, with the score stored when it was made; the current
+  // calculation is a separate, labelled line (staleLine), never mixed into this one.
+  const manualRow = !!m && m.verdict_source === 'manual' && !m._alloc;
+  const qLabel = manualRow ? 'Decision: ' + ql.charAt(0).toUpperCase() + ql.slice(1)
+    : ql.charAt(0).toUpperCase() + ql.slice(1) + (q === 'uncertain' ? ', needs confirmation' : lowMatch(m) ? ', low match' : '');
   const seg = el('div', { class: 'mcard-seg' });
   for (let i = 0; i < crit.length; i++) seg.appendChild(el('div', { class: 'seg' + (i < score ? ' on' : '') }));
   // The score the lists sort on, so "best match first" can be read off the cards.
@@ -2528,7 +2533,9 @@ function critMeter(m, opts) {
   const fitTxt = fit === null ? 'no score' : Math.round(fit * 100) + '%';
   return [el('div', { class: 'mcard-score' },
     el('span', null, qLabel + ' \u00B7 ',
-      el('span', { class: 'mcard-fit', title: lowMatch(m)
+      el('span', { class: 'mcard-fit', title: manualRow
+        ? 'The score stored with the person’s decision' + (m.verdict_set_at ? ' of ' + ymd(m.verdict_set_at) : '') + '. A person’s decision and its score are kept; the line below gives today’s calculation.'
+        : lowMatch(m)
         ? 'Technology comes from the alert text only, not a With Intelligence profile quote. Order of "Score: best match first": verdict, score, then criteria met.'
         : capped
         ? 'Looks promising, but hedge fund investing is not confirmed yet, so it stays in Review until it is. Order of "Score: best match first": verdict, score, then criteria met.'
@@ -2550,7 +2557,18 @@ function staleOf(m) {
   if (!m || m._alloc || Number(m.id) === 1358 || ['pending', 'merged'].includes(String(m.validation_status || ''))) return null;
   let r; try { r = rescore(m); } catch (_) { return null; }
   const cur = STALE_GROUP[bandOf(m)] || 'Review', now = STALE_GROUP[r.q] || 'Review';
-  return cur === now ? null : { now, s: r.s, manual: m.verdict_source === 'manual' };
+  const manual = m.verdict_source === 'manual';
+  // A person's decision: shown whenever today's calculation differs from it, in verdict or in score (4 Dec 2026).
+  const stored = sortFit(m), calc = r.s === null || r.s === undefined ? null : Math.round(r.s * 100) / 100;
+  if (manual && cur === now && (stored === null ? null : Math.round(stored * 100) / 100) === calc) return null;
+  if (!manual && cur === now) return null;
+  return { now, s: r.s, manual, sameVerdict: cur === now };
+}
+// The weighted parts of today's calculation, so a card can show how a score is made (L 40, T 45, E 10, S 5).
+function scoreParts(m) {
+  const c = critOf(m), em = emergingOf(m) === 'yes';
+  const parts = [['long/short', 40, c[0]], ['Technology', 45, c[1]], ['emerging managers', 10, em], ['Space', 5, c[2]]].filter(p => p[2]);
+  return parts.length ? parts.map(p => p[0] + ' ' + p[1]).join(' + ') : '';
 }
 function staleLine(m) {
   const st = staleOf(m);
@@ -2558,9 +2576,16 @@ function staleLine(m) {
   // A person's verdict is never changed by the rule (wi_keep_manual_verdict): the card says where the current data
   // points, and the Qualification control below is how a person changes it (4 Dec 2026: The Rotary Foundation, set to
   // No data by hand on 4 Nov while the data now meets 3 of 3).
-  if (st.manual) return el('div', { class: 'mcard-stale', title: 'A verdict a person set is kept as it is; change it with Qualification if you agree.' },
-    'Verdict set by a person' + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + '. The current data gives ' + st.now
-    + (st.s === null || st.s === undefined ? '' : ' ' + Math.round(st.s * 100) + '%') + ' — change it with Qualification if you agree.');
+  if (st.manual) {
+    const parts = scoreParts(m);
+    const why = String(m.fit_reason || '').replace(/^(Hedge fund investing not confirmed\. )+/, '').split(/(?<=\.)\s/)[0];
+    return el('div', { class: 'mcard-stale mcard-manual', title: 'A verdict a person set is kept as it is, with the score stored when it was set. Change it with Qualification if you agree with the calculation.' },
+      el('div', null, el('b', null, 'Calculated today: ' + st.now + (st.s === null || st.s === undefined ? ' (no score)' : ' ' + Math.round(st.s * 100) + '%')),
+        parts ? ' = ' + parts : '', '. Not applied: the decision above was set by a person'
+        + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + (st.sameVerdict ? ' (same verdict, different score).' : '.')),
+      why && why.length > 12 ? el('div', { class: 'mcard-why' }, 'Their reason: “' + (why.length > 180 ? why.slice(0, 178) + '…' : why) + '”') : null,
+      el('div', null, 'To apply the calculation, change it with Qualification.'));
+  }
   return el('div', { class: 'mcard-stale', title: 'The stored verdict predates the latest data on this row. It changes only through the approved re-score (backed up and logged).' },
     'Out of date: the current data gives ' + st.now + (st.s === null || st.s === undefined ? '' : ' ' + Math.round(st.s * 100) + '%') + ' — re-score pending approval');
 }
