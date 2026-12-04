@@ -172,3 +172,39 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026 
   field_sources stamped; uploads never create Opportunities.
 - Tested 25 Nov (dry runs only, nothing written): JSON rows, a real .xlsx, a write with a wrong plan_id (refused).
   Tests: `tests/grok-ingest.test.mjs`.
+
+## 2 Dec 2026: WI 01 uses the additive Taranis score (approved by the user) - DRAFT SAVED, NOT YET PUBLISHED
+- Saved as draft version **963a7ebc-d907-4614-8519-074452ba5eb4** (replaces draft e48981ac); the live version is still **7e204dd6**
+  (undo after publishing: publish 7e204dd6 again). Schema-35 and schema-36 were already applied to the live database on 2 December 2026.
+  The remaining deployment steps are to deploy app.js and publish this updated WI 01 workflow together, never one without the other.
+- "Apply Taranis Hard Criteria" <- `wi01-apply-hard-criteria.js`: "equity hedge" in the With Intelligence profile summary
+  or a stored intention counts as long/short; outputs `sig_ls_review_only` (informational since 2 Dec 2026: long/short only from an equity tag beside
+  other asset classes, which now counts in full) and `sig_mismatch` (checked strategy mismatch). Previous code:
+  `wi01-apply-hard-criteria.before-2026-12-02.js` (= 7e204dd6).
+- "Build Mandate SQL" <- `wi01-build-mandate-sql.js`: additive score L 0.40 + T 0.45 + E 0.10 + S 0.05; Matched 0.85 and
+  up, Review 0.40 to 0.84, Low fit above 0 (or a mismatch with nothing else, at 0), no signals -> needs_data with no
+  score; no 0.74 cap; technology from the alert text counts in full. Previous code:
+  `wi01-build-mandate-sql.before-2026-12-02.js` (= 7e204dd6).
+- Draft 963a7ebc also includes: a confirmed hf_evidence (an audited record) or hedge-fund wording in the alert makes a row
+  eligible even when its asset classes leave hedge funds out; a row rejected on asset classes stores
+  "Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found." in
+  hard_fail_reasons and fit_reason; ON CONFLICT keeps qualification, fit_score, new_qualification, new_fit_score,
+  fit_reason and hard_fail_reasons of a row whose verdict_source is 'manual'.
+- Draft (2 Dec evening, replaces the "equity tag contributes 0" draft e48981ac): an "equity" tag beside other asset classes
+  (or a long-only tag) counts as full long/short, 0.40 (sig_strong true; sig_ls_review_only true is informational only).
+  Equity tag + T = 0.85 Matched; equity tag alone = 0.40 Review; such a row is never a strategy mismatch.
+- "Merge Score + Mandate" unchanged (it passes every Apply field through; its 0.75 check sets only the legacy
+  `qualification` from the language model's score).
+- Tests: `tests/wi01-console-parity.test.mjs` (console and WI 01 end to end on every combination),
+  `tests/wi01-build-mandate.test.mjs`.
+
+## Manual verdict protection (3 Dec 2026)
+A row with `verdict_source = 'manual'` is a person's decision. WI 01 never overwrites its `qualification`, `fit_score`,
+`new_qualification`, `new_fit_score`, `fit_reason` or `hard_fail_reasons`: "Build Mandate SQL" assigns each of the six
+`CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.<field> ELSE EXCLUDED.<field> END` in its `ON CONFLICT ... DO UPDATE`
+(from the 2 Dec 2026 draft, see above), and the trigger `wi_keep_manual_verdict` (schema-11) restores them if anything else tries.
+The rest of the investor record (country, city, type, AUM, tickets, strategies, asset classes, links, timing, summaries) still
+refreshes under the normal upsert rules, and any other `verdict_source` is rescored as usual. Do not add a new column to
+`DO UPDATE SET` without deciding whether a manual row may change it. How a person changes or releases a manual verdict is in the
+main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdict-protection.test.mjs`,
+`tests/manual-verdict-sql-guard.test.mjs`.

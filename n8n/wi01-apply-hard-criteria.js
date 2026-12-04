@@ -141,7 +141,11 @@ const acText = assets.join(' ');
 const HEDGE = /(hedge|alternative|absolute return|liquid alt)/;
 const itype = norm(m.investor_type);
 const INELIGIBLE_T = /(private equity|venture capital|service provider|placement agent|law firm|real estate|infrastructure|data provider)/;
-const notHedge = (assets.length > 0 && !HEDGE.test(acText) && !HEDGE.test(txt));
+// A confirmed hf_evidence (an audited record, e.g. the 5 Nov 2026 audit; inherited above when the investor is
+// stored) or hedge-fund wording in the alert establishes eligibility even when the asset classes leave hedge funds
+// out (2 Dec 2026; same rule as the console's assetsExcludeHf).
+const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
+const notHedge = (assets.length > 0 && !HEDGE.test(acText) && !HEDGE.test(txt) && String(m.hf_evidence || '') !== 'confirmed');
 if (INELIGIBLE_T.test(itype)) {
   return { json: { ...m, hard_status: 'fail', us_review: false,
     hard_fail_reasons: JSON.stringify(['Type not a hedge-fund allocator: ' + m.investor_type]),
@@ -150,7 +154,7 @@ if (INELIGIBLE_T.test(itype)) {
 }
 if (notHedge) {
   return { json: { ...m, hard_status: 'fail', us_review: false,
-    hard_fail_reasons: JSON.stringify(['Asset class excludes hedge funds: ' + (arr(m.asset_classes).join(', ') || '?')]),
+    hard_fail_reasons: JSON.stringify([REJ_ASSET]),
     missing_hard_fields: JSON.stringify([]), soft_flags: JSON.stringify([]),
     hard_notes: JSON.stringify([]), needs_data_reason: null } };
 }
@@ -207,6 +211,14 @@ if (!evObj.equity_not_long_short) {
 }
 const strong = !newestNoLS && (strongCore || !!eqHow);
 const eqReviewOnly = !newestNoLS && !strongCore && eqHow === 'review';
+// "Equity hedge" in the With Intelligence profile summary or a stored intention counts as long/short (2 Dec 2026;
+// same as the console's lsFromProfile).
+const lsProfile = !newestNoLS && (evObj.wi_summary_equity_hedge === true
+  || /\bequity hedge\b/i.test(String(evObj.wi_summary || '') + ' ' + JSON.stringify(evObj.wi_intentions || '')));
+// An "equity" tag beside other asset classes (or a long-only tag) counts as full long/short, 0.40 (decided 2 Dec 2026,
+// replacing the earlier "contributes 0"). lsReviewOnly only flags that case so the row can say so; it no longer lowers L.
+const lsReviewOnly = strong && eqReviewOnly && !lsProfile;
+const L = strong || lsProfile;
 // Technology as whole words: not biotech, techniques or technician. Clauses
 // that turn tech away ("avoid funds overly exposed to software and
 // technology") and plan or firm names ("Information Technology Industry",
@@ -265,22 +277,25 @@ if (/^(no|not_allocator)$/.test(String(m.hf_evidence || ''))) {
     hard_fail_reasons: JSON.stringify(['Not a hedge fund investor (hf_evidence: ' + m.hf_evidence + ')']),
     missing_hard_fields: JSON.stringify([]), soft_flags: JSON.stringify([]), hard_notes: JSON.stringify([]), needs_data_reason: null } };
 }
-// A People alert (an allocator's hire) is scored on its evidence like any other row (17 Nov 2026): no hire band.
-// Matched requires long/short (or quant) AND technology (11 Nov 2026): long/short
-// without technology (space does not count) passes to review, not to a match.
-if (strong && eqReviewOnly) { hard_status = 'uncertain'; band = 'strong'; notes.push('Long/short from an equity tag beside other asset classes or a long-only tag - review, not a match'); }
-else if (strong) { hard_status = tech ? 'pass' : 'uncertain'; band = theme ? 'strong_tech' : 'strong'; notes.push('Strategy matches directly' + (eqHow && !strongCore ? ' (equity in a hedge-fund context)' : '') + (tech ? ' (+ technology)' : ' - no technology, so review, not a match') + (space ? ' (+ space)' : '')); }
-else if (theme)  { hard_status = 'uncertain'; band = 'tech';        notes.push('No strategy stated, ' + (tech ? 'technology' : 'space') + ' interest - kept for review'); }
-else if (excl)   { hard_status = 'uncertain'; band = 'low';         notes.push('CTA/macro/market-neutral and no L/S, quant or tech - low but kept'); }
-else if (hfStratStated) { hard_status = 'uncertain'; band = 'low'; notes.push('Checked, no matching strategy: hedge-fund strategies stated, none long/short, quant, tech or space - low fit'); }
-else             { hard_status = 'uncertain'; band = 'needs_data';  needs_data_reason = 'No strategy or tech signal in the text'; notes.push('Hedge-fund allocator, strategy not stated - needs data'); }
+// Additive score (2 Dec 2026): each confirmed signal adds its weight in Build Mandate SQL (L 0.40, T 0.45,
+// E 0.10, S 0.05; Matched 0.85 and up). Technology from the alert text counts in full. A checked strategy
+// mismatch has no L; the other signals still score. Long/short from an equity tag beside other asset classes
+// counts in full (sig_ls_review_only is informational only). Same rule as the console's rescore().
+const mismatch = !L && (excl || hfStratStated);
+if (L && tech) { hard_status = 'pass'; band = 'strong_tech'; notes.push('Long/short and technology' + (lsProfile && !strong ? ' (equity hedge in the With Intelligence profile)' : '') + (lsReviewOnly ? ' (long/short from an equity tag)' : '')); }
+else if (L)      { hard_status = 'uncertain'; band = 'strong'; notes.push('Long/short' + (lsProfile && !strong ? ' (equity hedge in the With Intelligence profile)' : '') + ', no technology - review'); }
+else if (theme)  { hard_status = 'uncertain'; band = 'tech';   notes.push('No long/short stated, ' + (tech ? 'technology' : 'space') + ' interest'); }
+else if (mismatch) { hard_status = 'uncertain'; band = 'low'; notes.push('Checked, no matching strategy (CTA/macro/market-neutral or other hedge-fund strategies only) - scored on its other signals'); }
+else if (m.open_to_emerging_managers === true) { hard_status = 'uncertain'; band = 'low'; notes.push('Only open to emerging managers - low fit'); }
+else             { hard_status = 'uncertain'; band = 'needs_data';  needs_data_reason = 'No signals: no long/short, technology, space or emerging-manager signal (With Intelligence check pending)'; notes.push('No signals yet - With Intelligence check pending'); }
 
 return { json: { ...m,
   hard_status,
   score_band: band,
   us_review: US.includes(c),
   in_market: GBCHUS.includes(c),
-  sig_strong: strong, sig_tech: tech, sig_space: space, sig_excluded: excl,
+  sig_strong: L, sig_tech: tech, sig_space: space, sig_excluded: excl,
+  sig_ls_review_only: lsReviewOnly, sig_mismatch: mismatch,
   is_space: space ? true : (String(txtS).trim() ? false : null),
   space_signal: spaceHit ? 'Alert text mentions "' + spaceHit + '"' : space ? (m.space_signal || null) : (String(txtS).trim() ? 'Alert text: no space' : null),
   needs_data_reason,

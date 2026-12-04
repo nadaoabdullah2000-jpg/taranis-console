@@ -30,37 +30,38 @@ const j = (v) => {
 };
 
 // ---------- THE RE-SCORE VERDICT ----------
-// new_qualification / new_fit_score are what the console reads. The Taranis score (17 Nov 2026), the same
-// table as the console (taranisScore in app.js). L = long/short or quant, T = technology, S = space,
-// E = invests in emerging managers (true; unknown counts as no). No country bonus; no hire band.
-//   L+T+S+E 1.00   L+T+S 0.95   L+T+E 0.95   L+T 0.90            -> Matched
-//   L+S+E 0.74     L+S 0.70     L+E 0.65     L 0.60              -> Review (no technology)
-//   T+S+E 0.70     T+S 0.65     T+E 0.60     T 0.55              -> Review (no long/short)
-//   S+E 0.45       S 0.40       low 0.20     needs data no score
-// Matched requires long/short AND technology (space is not technology); a review never goes above 0.74.
-const BAND_Q = { strong: 'uncertain', strong_tech: 'matched', tech: 'uncertain', hire: 'uncertain', low: 'low', needs_data: 'needs_data' };
-function taranisScore(band, L, T, S, E) {
-  if (band === 'low') return 0.20;
-  if (band === 'needs_data') return null;
-  let s;
-  if (L && T)  s = 0.90 + (S ? 0.05 : 0) + (E ? 0.05 : 0);
-  else if (L)  s = S && E ? 0.74 : S ? 0.70 : E ? 0.65 : 0.60;
-  else if (T)  s = S && E ? 0.70 : S ? 0.65 : E ? 0.60 : 0.55;
-  else if (S)  s = E ? 0.45 : 0.40;
-  else return null;
-  return Math.round(s * 100) / 100;
+// new_qualification / new_fit_score are what the console reads. The Taranis score (2 Dec 2026), the same rule
+// as the console (taranisScore / rescore in app.js). Additive: L = long/short or quant 0.40, T = technology 0.45,
+// E = invests in emerging managers 0.10 (true; unknown counts as no), S = space 0.05.
+//   Matched 0.85 and up (L+T 0.85, L+T+S 0.90, L+T+E 0.95, all four 1.00); Review 0.40 to 0.84;
+//   Low fit above 0 and below 0.40 (or a checked strategy mismatch with nothing else, at 0);
+//   no signal at all -> needs_data ("No signals", no score; a With Intelligence check is pending).
+// Technology from the alert text counts in full (no cap). An "equity" tag beside other asset classes
+// (sig_ls_review_only) counts as full long/short, 0.40 (2 Dec 2026): equity tag + T = 0.85 Matched; tag alone = 0.40 Review.
+const SCORE_W = { L: 0.40, T: 0.45, E: 0.10, S: 0.05 };
+function taranisScore(L, T, S, E) {
+  return Math.round(((L ? SCORE_W.L : 0) + (T ? SCORE_W.T : 0) + (E ? SCORE_W.E : 0) + (S ? SCORE_W.S : 0)) * 100) / 100;
+}
+function qualOfScore(s, mismatch) {
+  if (s >= 0.85) return 'matched';
+  if (s >= 0.40) return 'uncertain';
+  if (s > 0 || mismatch) return 'low';
+  return 'needs_data';
 }
 let newQ, newS;
 if (String(m.hard_status || '').toLowerCase() === 'fail' || m.qualification === 'rejected') {
   newQ = 'rejected'; newS = 0;
 } else {
-  const band = BAND_Q[m.score_band] ? m.score_band : 'needs_data';
-  newQ = BAND_Q[band];
-  newS = taranisScore(band, m.sig_strong === true, m.sig_tech === true, m.sig_space === true,
-    m.open_to_emerging_managers === true);
-  if (newQ === 'matched' && !(m.sig_strong === true && m.sig_tech === true)) newQ = 'uncertain';
-  if (newQ === 'uncertain' && newS !== null && newS > 0.74) newS = 0.74;
+  const L = m.sig_strong === true, T = m.sig_tech === true, S = m.sig_space === true, E = m.open_to_emerging_managers === true;
+  newS = taranisScore(L, T, S, E);
+  newQ = qualOfScore(newS, m.sig_mismatch === true);
+  if (newQ === 'needs_data') newS = null;
 }
+
+// A row rejected because its asset classes leave hedge funds out (and nothing else qualifies it) stores the same
+// one-sentence reason the console shows (2 Dec 2026); "Set Rejected Fields" wrote "Hard criteria failure" before.
+const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
+if (newQ === 'rejected' && String(m.hard_fail_reasons || '').indexOf(REJ_ASSET) >= 0) m.fit_reason = REJ_ASSET;
 
 const q = 'INSERT INTO wi_mandates (record_key,raw_email_id,block_index,investor_name,organization_name,contact_name,investor_country,investor_city,investor_type,investor_tag,asset_classes,strategies,ticket_min_usd,ticket_max_usd,aum_usd,aum_band,open_to_emerging_managers,open_to_new_relationships,open_to_emerging_markets,alert_type,alert_date,allocation_timing,intention_summary,requirements_raw,appetite_raw,evidence,qualification,fit_score,fit_reason,hard_fail_reasons,missing_hard_fields,positive_signals,risks,missing_information,view_article_url,view_intention_url,view_investor_url,source_links,linkedin_url,source_message_id,source_email_date,new_qualification,new_fit_score,is_space,space_signal,wi_enriched_at,is_tech_investor,tech_signal,hf_evidence) VALUES ('
   + [e(m.record_key), n(m.raw_email_id), n(m.block_index),
@@ -86,12 +87,14 @@ const q = 'INSERT INTO wi_mandates (record_key,raw_email_id,block_index,investor
   // why an older rule rejected them, so a corrected run still reported the old
   // grounds in the weekly summary.
   + ') ON CONFLICT (record_key) DO UPDATE SET '
-  + 'qualification=EXCLUDED.qualification,'
-  + 'fit_score=EXCLUDED.fit_score,'
-  + 'new_qualification=EXCLUDED.new_qualification,'
-  + 'new_fit_score=EXCLUDED.new_fit_score,'
-  + 'fit_reason=EXCLUDED.fit_reason,'
-  + 'hard_fail_reasons=EXCLUDED.hard_fail_reasons,'
+  // A verdict a person set (verdict_source = 'manual') is never written over (2 Dec 2026): its verdict, score,
+  // reason and reasons are kept as they are here, not restored afterwards by the wi_keep_manual_verdict trigger.
+  + 'qualification=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.qualification ELSE EXCLUDED.qualification END,'
+  + 'fit_score=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.fit_score ELSE EXCLUDED.fit_score END,'
+  + 'new_qualification=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.new_qualification ELSE EXCLUDED.new_qualification END,'
+  + 'new_fit_score=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.new_fit_score ELSE EXCLUDED.new_fit_score END,'
+  + 'fit_reason=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.fit_reason ELSE EXCLUDED.fit_reason END,'
+  + 'hard_fail_reasons=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.hard_fail_reasons ELSE EXCLUDED.hard_fail_reasons END,'
   + 'missing_hard_fields=EXCLUDED.missing_hard_fields,'
   + 'positive_signals=EXCLUDED.positive_signals,'
   + 'risks=EXCLUDED.risks,'
