@@ -76,14 +76,15 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
       return { n: cards.length, color: getComputedStyle(cards[0]).color, bg: getComputedStyle(cards[0]).backgroundColor,
         ticksFirst: [...cards[0].querySelectorAll('.icn-check')].map(c => c.className),
         ticksSecond: [...cards[1].querySelectorAll('.icn-check')].map(c => c.className),
-        tags: [...cards[0].querySelectorAll('.crit3 .alc-tier')].map(t => t.textContent.replace(/^✓ /, '')) };
+        tags: [...cards[0].querySelectorAll('.crit3 .alc-tier')].map(t => t.textContent.replace(/^[✓✗] /, '').replace(/ · not stated$/, '')) };
     });
     assert.equal(ic.n, 2, 'only allocators with an iConnections profile');
     assert.equal(ic.color, 'rgb(17, 17, 17)');
     assert.equal(ic.bg, 'rgb(255, 255, 255)');
     assert.deepEqual(ic.ticksFirst, ['icn-check on', 'icn-check on']);
     assert.deepEqual(ic.ticksSecond, ['icn-check off', 'icn-check off']);
-    assert.deepEqual(ic.tags, ['Strong', 'Tech', 'Emerging Managers']);
+    // "Strong" was only a name for the long/short criterion (4 Dec 2026): it now reads Long/Short.
+    assert.deepEqual(ic.tags, ['Long/Short', 'Tech', 'Emerging Managers']);
 
     // Preqin (30 Nov 2026): the enriched file's allocators with a Preqin profile, green cards, profile text shown.
     await p.click('.navbtn[data-tab="preqin"]');

@@ -488,13 +488,20 @@ main{
 .mcard-intent .mi-v{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .mcard-intent .mi-none{color:var(--ink-3)}
 .mcard-intent .mi-ev{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink-2);display:grid;gap:4px}
-.mcard-lock{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;letter-spacing:.02em;background:var(--ink);color:var(--paper);vertical-align:1px}
-.mcard-weights{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:6px 0 2px;font-size:12.5px;color:var(--ink-2)}
-.mcard-weights .mw-k{color:var(--ink-3)}
-.mcard-weights .mw-p.on{color:var(--good)}
-.mcard-weights .mw-p.off{color:var(--ink-3)}
-.mcard-weights .mw-t{color:var(--ink)}
-.mcard-nodata-sig{color:var(--ink-2);background:var(--rule-2);border-radius:6px;padding:5px 9px;margin-top:6px;font-size:12.5px}
+/* Simplified score block (4 Dec 2026): qualification + effective score, then the four parts as small tiles. */
+.mcard .mcard-score, .md-head .mcard-score{font-size:14px;color:var(--ink-2);margin:6px 0 2px;letter-spacing:0}
+.mcard .mcard-score .mcard-q, .md-head .mcard-score .mcard-q{font-weight:600;color:var(--ink)}
+.mcard .mcard-score .mcard-fit, .md-head .mcard-score .mcard-fit{font-weight:600;font-variant-numeric:tabular-nums}
+.mcard-calc{font-size:12.5px;color:var(--ink-3);margin:2px 0 0}
+.mcard-weights{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:6px;align-items:stretch;margin:8px 0 4px;font-size:12px}
+.mcard-weights .mw-p{display:flex;flex-direction:column;gap:1px;padding:5px 7px;border-radius:7px;border:1px solid var(--rule);background:var(--card);min-width:0}
+.mcard-weights .mw-p .mw-n{color:var(--ink-3);font-size:11.5px;line-height:1.25;overflow-wrap:anywhere}
+.mcard-weights .mw-p b{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink-3)}
+.mcard-weights .mw-p.on{border-color:color-mix(in srgb,var(--good) 45%,transparent);background:var(--good-soft)}
+.mcard-weights .mw-p.on b{color:var(--good)}
+.mcard-weights .mw-t{align-self:center;font-weight:600;color:var(--ink);padding-left:2px;white-space:nowrap}
+@media (max-width:640px){.mcard-weights{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.mcard-weights .mw-p{flex-direction:row;justify-content:space-between;align-items:baseline;padding:4px 8px}.mcard-weights .mw-t{grid-column:1/-1}}
+.crit3 .alc-tier.off{background:var(--rule-2);color:var(--ink-3)}
 
 /* A long With Intelligence profile, in headed sections (profileBlocks). */
 .md-profile{margin-top:12px;border-top:1px solid var(--rule);padding-top:10px;max-width:72ch}

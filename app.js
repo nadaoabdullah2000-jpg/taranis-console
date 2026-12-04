@@ -1822,9 +1822,11 @@ function techAlertOnly(m) { return !!m && techOf(m) && !techQuoted(m) && !techSe
 // The card's view: alert-text-only unless another alert folded into the card has confirmed technology. The note and
 // the sort both read this, so a card that shows the note always sorts with the alert-only cards.
 // The three Taranis criteria as the cards and the detail page show them (4 Dec 2026), in the Allocators card style:
-// Strong = long/short or quant, Tech = technology, Emerging Managers = open to emerging managers. Display and the sort's
-// first key only: the score is still the table (L 40, T 45, E 10, S 5).
-const CRIT3 = [['Strong', 't1', 'Long/short or quant'], ['Tech', 't2', 'Technology focus'], ['Emerging Managers', 't3', 'Open to emerging managers']];
+// The three criteria: Long/Short (long/short or quant: the same criterion that scores 40), Tech (technology, 45),
+// Emerging Managers (open to emerging managers, 10). Space (5) is a scoring part, not one of the three. Until
+// 4 Dec 2026 the first was labelled "Strong", a name left from the allocator file's tiers; it was never a separate
+// criterion, so it now carries the criterion's own name everywhere.
+const CRIT3 = [['Long/Short', 't1', 'Long/short or quant strategy'], ['Tech', 't2', 'Technology focus'], ['Emerging Managers', 't3', 'Open to emerging managers']];
 function crit3Of(m) {
   if (!m) return [false, false, false];
   if (m._alloc && m._allocScore) return [!!m._allocScore.L, !!m._allocScore.T, !!m._allocScore.E];
@@ -1832,12 +1834,23 @@ function crit3Of(m) {
   return [!!c[0], !!c[1], emergingOf(m) === 'yes'];
 }
 const crit3Count = (m) => crit3Of(m).filter(Boolean).length;
+// Yes / No / Not stated for each of the three (the same values the score uses).
+function crit3State(m) {
+  const v = crit3Of(m);
+  return v.map((on, i) => {
+    if (on) return 'yes';
+    if (m && m._alloc) { const a = m._alloc; const raw = i === 0 ? lsNote(a).k : yn(i === 1 ? a.tech : a.emerging); return raw === 'no' ? 'no' : 'unknown'; }
+    const st = i === 2 ? emergingOf(m) : ((critStatus(m) || [])[i] || 'unknown');
+    return st === 'no' ? 'no' : 'unknown';
+  });
+}
 function criteriaPills(m) {
   ensureAllocCss();
-  const v = crit3Of(m);
-  const box = el('div', { class: 'crit3', title: 'The three Taranis criteria: ' + v.filter(Boolean).length + ' of 3 met' });
+  const v = crit3Of(m), st = crit3State(m);
+  const box = el('div', { class: 'crit3', title: v.filter(Boolean).length + ' of the 3 Taranis criteria met' });
   CRIT3.forEach(([label, cls, what], i) => box.appendChild(el('span',
-    { class: 'alc-tier ' + (v[i] ? cls : 'off'), title: what + (v[i] ? ': yes' : ': not stated or no') }, (v[i] ? '✓ ' : '') + label)));
+    { class: 'alc-tier ' + (v[i] ? cls : 'off'), title: what + ': ' + (st[i] === 'yes' ? 'yes' : st[i] === 'no' ? 'no' : 'not stated') },
+    (st[i] === 'yes' ? '✓ ' : st[i] === 'no' ? '✗ ' : '') + label + (st[i] === 'unknown' ? ' · not stated' : ''))));
   box.appendChild(el('span', { class: 'crit3-n' }, v.filter(Boolean).length + '/3'));
   return box;
 }
@@ -2603,49 +2616,31 @@ function contextRows(host, m) {
 // fit cell on the iConnections results, so the two always look the same.
 function critMeter(m, opts) {
   ensureMatchCss();
-  // 4 Dec 2026: the meter counts the three criteria the list ranks by (Strong, Tech, Emerging Managers).
-  const crit  = crit3Of(m);
-  const score = crit.filter(Boolean).length;
-  const q     = bandOf(m);
+  const q  = bandOf(m);
   const ql = (q === 'rejected') ? 'reclaimed' : (BAND_LABEL[q] || q.replace(/_/g, ' '));
-  // Review reads "Review, needs confirmation": promising, not a confirmed match yet. A low
-  // match reads "Matched, low match" in the same form.
-  // 4 Dec 2026: a person's verdict reads as a decision, with the score stored when it was made; the current
-  // calculation is a separate, labelled line (staleLine), never mixed into this one.
-  const protectedRow = !!m && !m._alloc && Number(m.id) === 1358 && m.verdict_source !== 'manual';
-  const manualRow = !!m && (m.verdict_source === 'manual' || protectedRow) && !m._alloc;
-  const qLabel = protectedRow ? 'Locked (protected record): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
-    : manualRow ? 'Locked decision (set by a person' + (m.verdict_set_at ? ', ' + ymd(m.verdict_set_at) : '') + '): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
-    : ql.charAt(0).toUpperCase() + ql.slice(1) + (lowMatch(m) ? ', low match' : '');
-  const seg = el('div', { class: 'mcard-seg' });
-  for (let i = 0; i < crit.length; i++) seg.appendChild(el('div', { class: 'seg' + (i < score ? ' on' : '') }));
-  // The score the lists sort on, so "best match first" can be read off the cards.
+  // 4 Dec 2026 (simplified card): the qualification and the effective score (the stored one: a person's kept score, or
+  // the rule's), the four score parts, and only when the latest calculation differs, one quiet line with it. A
+  // person's decision is protected in the database (schema-40); the card does not talk about it.
+  const qLabel = ql.charAt(0).toUpperCase() + ql.slice(1);
   const fit = sortFit(m);
-  // A would-be match whose hedge fund investing is not confirmed stays in Review at 74%
-  // (the hedge fund rule), whatever its criteria; the tooltip says why.
-  const capped = q === 'uncertain' && fit === 0.74 && !sortHf(m);
-  const fitTxt = fit === null ? 'no score' : Math.round(fit * 100) + '%' + (manualRow ? ' (locked score)' : '');
-  return [el('div', { class: 'mcard-score' },
-    manualRow ? el('span', { class: 'mcard-lock', title: 'Locked: a person\u2019s verdict and score. No workflow, enrichment or re-score can change them; only a person can (schema-40).' }, 'Locked') : null,
-    el('span', null, qLabel + ' \u00B7 ',
-      el('span', { class: 'mcard-fit', title: manualRow
-        ? 'The score stored with the person’s decision' + (m.verdict_set_at ? ' of ' + ymd(m.verdict_set_at) : '') + '. A person’s decision and its score are kept; the line below gives today’s calculation.'
-        : lowMatch(m)
-        ? 'Technology comes from the alert text only, not a With Intelligence profile quote. Order of "Score: best match first": verdict, score, then criteria met.'
-        : capped
-        ? 'Looks promising, but hedge fund investing is not confirmed yet, so it stays in Review until it is. Order of "Score: best match first": verdict, score, then criteria met.'
-        : 'Fit score. Order of "Score: best match first": verdict, score, then criteria met.' }, fitTxt)),
-    el('b', { title: 'The three qualification criteria: Strong (long/short), Tech, Emerging Managers. Space is a scoring part, shown below, not one of the three.' }, score + ' of ' + crit.length + ' criteria met')), criteriaPills(m), weightLine(m), seg,
-    q === 'matched' && !sortHf(m)
-      ? el('div', { class: 'mcard-hfnote', title: 'With Intelligence does not confirm that this investor buys hedge funds.' },
-          'Hedge fund investing not confirmed') : null,
+  const pct = (s) => s === null || s === undefined ? '' : Math.round(Number(s) * 100) + '%';
+  let calc = null;
+  if (!m._alloc && q !== 'rejected') {
+    try { const r = rescore(m); calc = { q: r.q, s: r.s === null || r.s === undefined ? null : Math.round(r.s * 100) / 100 }; } catch (_) { calc = null; }
+  }
+  const differs = !!calc && (calc.q !== q || calc.s !== (fit === null ? null : Math.round(fit * 100) / 100));
+  const calcLabel = calc ? ((BAND_LABEL[calc.q] || calc.q).charAt(0).toUpperCase() + (BAND_LABEL[calc.q] || calc.q).slice(1)) : '';
+  return [
+    criteriaPills(m),
+    opts && opts.intent ? intentLine(m) : null,
+    el('div', { class: 'mcard-score' },
+      el('span', { class: 'mcard-q' }, qLabel),
+      fit === null ? null : el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + pct(fit))),
+    differs ? el('div', { class: 'mcard-calc' }, 'Latest calculated score: ' + (calc.s === null ? 'none' : pct(calc.s)) + (calc.q !== q ? ' (' + calcLabel + ')' : '')) : null,
+    weightLine(m),
+    q === 'matched' && !sortHf(m) ? el('div', { class: 'mcard-hfnote' }, 'Hedge fund investing not confirmed') : null,
     q !== 'rejected' && cardTechAlertOnly(m) ? techAlertNote(m, opts && opts.noButton) : null,
-    staleLine(m),
-    // 4 Dec 2026: a person's stored "No data" on a record that has qualifying signals is labelled as the decision, not
-    // as the state of the data (Rotary 1369, McKnight 1384, Textron 1385). The decision itself is not changed.
-    q === 'needs_data' && manualRow && score > 0 ? el('div', { class: 'mcard-nodata mcard-nodata-sig' },
-      'Qualifying signals found (' + score + ' of 3 criteria). “No data available” is the stored decision, not the state of the data.') : null,
-    q === 'needs_data' && !staleOf(m) && !(manualRow && score > 0) ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
+    q === 'needs_data' && !differs ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
 }
 // Database vs card (4 Dec 2026): the card shows the stored verdict and score. When the row's current data (after an
 // enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
@@ -2672,15 +2667,16 @@ function scoreParts(m) {
 // The four weighted parts of the score, each marked counted or not (4 Dec 2026): Space is a scoring part (5), not one
 // of the three qualification criteria the "x/3" pills count, so a 3/3 card can have Space not counted (95%).
 function weightLine(m) {
-  if (!m || m._alloc) return null;
-  const c = critOf(m), em = emergingOf(m) === 'yes';
-  const parts = [['Long/short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging managers', 10, em], ['Space', 5, c[2]]];
+  if (!m) return null;
+  // An allocator from the file: its own L / T / E / S (allocScore), the same values its pills and score use.
+  const sc = m._alloc ? (m._allocScore || {}) : null;
+  if (sc && sc.L === null && sc.T === null) return null;
+  const c = sc ? [!!sc.L, !!sc.T, !!sc.S] : critOf(m), em = sc ? !!sc.E : emergingOf(m) === 'yes';
+  const parts = [['Long/Short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging Managers', 10, em], ['Space', 5, c[2]]];
   const total = parts.reduce((a, p) => a + (p[2] ? p[1] : 0), 0);
-  const manual = m.verdict_source === 'manual' || Number(m.id) === 1358;
-  return el('div', { class: 'mcard-weights', title: 'The weighted score as the approved rule calculates it today. The x/3 pills count the three qualification criteria (Strong, Tech, Emerging Managers); Space is scored (5) but is not one of the three.' },
-    el('span', { class: 'mw-k' }, manual ? 'Score parts (today’s calculation, not applied):' : 'Score parts:'),
-    ...parts.map(p => el('span', { class: 'mw-p ' + (p[2] ? 'on' : 'off') }, (p[2] ? '✓ ' : '✗ ') + p[0] + ' ' + (p[2] ? p[1] : 0) + '/' + p[1])),
-    el('b', { class: 'mw-t' }, '= ' + total + '%'));
+  return el('div', { class: 'mcard-weights', title: 'How the score is calculated: Long/Short 40, Technology 45, Emerging Managers 10, Space 5.' },
+    ...parts.map(p => el('span', { class: 'mw-p ' + (p[2] ? 'on' : 'off'), title: p[0] + ': ' + (p[2] ? p[1] : 0) + ' of ' + p[1] }, el('span', { class: 'mw-n' }, p[0] === 'Emerging Managers' ? 'Emerging' : p[0]), el('b', null, (p[2] ? p[1] : 0) + '/' + p[1]))),
+    el('span', { class: 'mw-t' }, '= ' + total + '%'));
 }
 function staleLine(m) {
   const st = staleOf(m);
@@ -2796,8 +2792,6 @@ function matchCard(m, opts) {
      m.investor_country ? countryName(m.investor_country) : (opts.look === 'alc' ? 'Country not stated' : ''),
      aumText(m) ? 'AUM ' + aumText(m) : (m.aum_band ? 'AUM ' + cleanText(m.aum_band) : (opts.look === 'alc' ? 'AUM not stated' : ''))]
       .filter(Boolean).join('  \u00B7  ') || '\u00A0'));
-  // The Allocators look (4 Dec 2026): the old facts row under the name, on every Opportunities card.
-  if (opts.look === 'alc' && !opts.reject && !effectivelyRejected(m)) { card.appendChild(criteriaFacts(m)); card.appendChild(intentLine(m)); }
 
   const rejected = rej0;
   if (rejected) {
@@ -2818,7 +2812,9 @@ function matchCard(m, opts) {
     contextRows(cr, m);
     card.appendChild(cr);
   } else {
-    card.append(...critMeter(m, { noButton: !!m._alloc }));
+    // One block, top to bottom: the three criteria, the investment intention, the qualification and effective score,
+    // the score parts; then the evidence and the next step (4 Dec 2026, simplified card).
+    card.append(...critMeter(m, { noButton: !!m._alloc, intent: opts.look === 'alc' }));
     const cr = m._alloc ? allocCritRows(m) : critRows(m);
     contextRows(cr, m);
     card.appendChild(cr);
@@ -2959,28 +2955,24 @@ function scoreOverrideControl(m, after) {
     style: 'width:84px;flex:none', value: cur === null || cur === undefined ? '' : String(Math.round(cur * 100)),
     'aria-label': 'Score in percent' });
   const btn = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' }, 'Set score');
-  const locked = m && m.verdict_source === 'manual';
   btn.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     const n = Number(inp.value);
     if (inp.value === '' || !isFinite(n) || n < 0 || n > 100) { toast('Enter a score from 0 to 100.', true); return; }
     const band = bandOf(m);
     if (!confirm('Set ' + (m.investor_name || m.organization_name || 'this record') + ' to ' + Math.round(n) + '% ('
-      + (BAND_LABEL[band] || band) + ')?\n\nIt is locked as your decision: no workflow, enrichment or re-score can change it. '
-      + 'Only a later change by a person replaces it.')) return;
+      + (BAND_LABEL[band] || band) + ')?\n\nIt stays exactly as set until you change it.')) return;
     btn.disabled = true;
     try {
       const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());
       const saved = await saveVerdict(m, patch);
       const ok = Math.round(Number(saved.new_fit_score) * 100) === Math.round(n);
-      toast(ok ? 'Score locked at ' + Math.round(n) + '%.' : 'Saved, but the database kept ' + Math.round(Number(saved.new_fit_score) * 100) + '%.', !ok);
+      toast(ok ? 'Score set to ' + Math.round(n) + '%.' : 'Saved, but the database kept ' + Math.round(Number(saved.new_fit_score) * 100) + '%.', !ok);
       if (typeof after === 'function') after(band);
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   });
-  return el('label', { class: 'field', style: 'margin-bottom:0', title: locked
-      ? 'Locked: a person set this decision' + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + '. Only a person can change it.'
-      : 'Set an exact score. It is then locked as a person’s decision.' },
-    el('span', null, locked ? 'Score (locked)' : 'Score'), el('span', { style: 'display:flex;gap:6px;align-items:center' }, inp, el('span', null, '%'), btn));
+  return el('label', { class: 'field', style: 'margin-bottom:0', title: 'Set an exact score. It stays as set until you change it.' },
+    el('span', null, 'Score'), el('span', { style: 'display:flex;gap:6px;align-items:center' }, inp, el('span', null, '%'), btn));
 }
 
 // Tech: Not set / Yes / No, per row, on Opportunities and Rejected. The choice
@@ -4992,16 +4984,13 @@ function assetMatches(list, key) {
   return list.some(a => a.includes(key));
 }
 
-// Does the investor invest in emerging managers? Read from With Intelligence's
-// profile (open_to_emerging_managers): Yes when any of the investor's rows says
-// so, No when a row says no and none says yes, Unknown when the profile is
-// silent. Never guessed.
+// Does the investor invest in emerging managers? The record's own With Intelligence value (open_to_emerging_managers),
+// exactly what the score uses (rescore and WI 01: E = open_to_emerging_managers === true). Until 4 Dec 2026 a Yes on
+// another alert folded into the same card also counted here, so the pill and the score parts could say Emerging
+// Managers while the score did not (#3592, #172). Never guessed.
 function emergingOf(m) {
   if (!m) return 'unknown';
-  const all = [m].concat(Array.isArray(m._intentions) ? m._intentions : []);
-  if (all.some(x => x && x.open_to_emerging_managers === true)) return 'yes';
-  if (all.some(x => x && x.open_to_emerging_managers === false)) return 'no';
-  return 'unknown';
+  return m.open_to_emerging_managers === true ? 'yes' : m.open_to_emerging_managers === false ? 'no' : 'unknown';
 }
 const EMERGING_LABEL = { yes: 'Yes', no: 'No', unknown: 'Unknown' };
 
@@ -5343,31 +5332,20 @@ function recordHeaderCard(row, opts) {
   opts = opts || {};
   const card = el('article', { class: 'alc-card md-head' });
   card.appendChild(el('div', { class: 'alc-head' }, el('h4', { class: 'alc-name' }, opts.name || investorLabel(row))));
-  card.appendChild(criteriaPills(row));
-  const band = row._alloc ? row.new_qualification : bandOf(row);
-  const fit = row._alloc ? (row.new_fit_score ?? null) : sortFit(row);
-  const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[band] || 'Under review';
-  card.appendChild(el('div', { class: 'alst-score q-' + band },
-    (row.verdict_source === 'manual' || Number(row.id) === 1358) && !row._alloc ? el('span', { class: 'mcard-lock', title: 'Locked: a person’s verdict and score. Only a person can change them.' }, 'Locked') : null,
-    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Locked decision (set by a person' + (row.verdict_set_at ? ', ' + ymd(row.verdict_set_at) : '') + '): ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%' + (row.verdict_source === 'manual' && !row._alloc ? ' (locked score)' : ''))),
-    '  ·  ' + crit3Count(row) + ' of 3 criteria met'));
-  const wl = weightLine(row);
-  if (wl) card.appendChild(wl);
-  card.appendChild(criteriaFacts(row));
+  // 4 Dec 2026 (simplified): the same block as the Opportunities card (critMeter: criteria, qualification and effective
+  // score, latest calculation only when it differs, score parts), then the intention with its sources and the evidence.
+  card.append(...critMeter(row, { noButton: true }));
   card.appendChild(intentLine(row, { evidence: true }));
-  // 4 Dec 2026 (audit): the same criteria-with-evidence block as the Opportunities card (critRows: long/short,
-  // Technology and its source, Space; then the context lines), so a record reads the same on its card and here.
   const crit = row._alloc ? allocCritRows(row) : critRows(row);
   contextRows(crit, row);
   card.appendChild(crit);
-  const sl = staleLine(row);
-  if (sl) card.appendChild(sl);
-  const loc = [row.investor_city, row.investor_country ? countryName(row.investor_country) : null].filter(Boolean).join(', ');
+  const loc =[row.investor_city, row.investor_country ? countryName(row.investor_country) : null].filter(Boolean).join(', ');
   const aum = aumText(row) ? 'AUM ' + aumText(row) : (row.aum_band ? 'AUM ' + cleanText(row.aum_band) : null);
   const tick = numOrNull(row.ticket_min_usd) > 0 || numOrNull(row.ticket_max_usd) > 0
     ? 'Ticket ' + [money(row.ticket_min_usd), money(row.ticket_max_usd)].filter(Boolean).join(' – ') : null;
   const meta = [row.investor_type ? typeLabel(row.investor_type) : null, loc || null, aum, tick].filter(Boolean);
-  card.appendChild(el('div', { class: 'alc-meta' }, meta.length ? meta.join('  ·  ') : el('span', { class: 'alc-muted' }, 'Type, place and AUM not stated')));
+  // Type, place, AUM and ticket right under the name, as on the card.
+  card.insertBefore(el('div', { class: 'alc-meta' }, meta.length ? meta.join('  ·  ') : el('span', { class: 'alc-muted' }, 'Type, place and AUM not stated')), card.children[1] || null);
   const as = row._alloc ? [row._alloc] : (Array.isArray(opts.allocs) ? opts.allocs : []);
   const links = [
     row.view_investor_url ? extLink(row.view_investor_url, 'With Intelligence profile') : null,
@@ -11185,8 +11163,9 @@ RENDER.oppsiconn = function (body) { renderIconnAllocators(body); };
    LinkedIn profile is a real link. Read only, except the upload, which dry-runs first and writes on confirmation. */
 const ALLOC = { rows: null, loading: false, error: null, filter: 'all', q: '', upload: null };
 const TIER_META = {
-  1: { label: 'Strong', cls: 't1' }, 2: { label: 'Tech', cls: 't2' },
-  3: { label: 'Emerging Managers', cls: 't3' }, 4: { label: 'Opportunities', cls: 't4' }
+  // The allocator file's own tiers (not the three criteria; renamed 4 Dec 2026 so "Strong" no longer reads as one).
+  1: { label: 'File tier 1', cls: 't1' }, 2: { label: 'File tier 2', cls: 't2' },
+  3: { label: 'File tier 3', cls: 't3' }, 4: { label: 'File tier 4', cls: 't4' }
 };
 const ymd = (v) => { if (!v) return ''; const s = String(v); const m = /^(\d{4}-\d{2}-\d{2})/.exec(s); if (m) return m[1];
   const d = new Date(s); return isNaN(d) ? s : d.toISOString().slice(0, 10); };
@@ -11501,7 +11480,7 @@ function allocFilterBar(rows, render) {
   const bar = el('div', { class: 'alc-bar' });
   const counts = { all: rows.length, review: rows.filter(r => r.needs_review).length };
   for (const t of [1, 2, 3, 4]) counts['t' + t] = rows.filter(r => r.tier === t).length;
-  const chips = [['all', 'All'], ['t1', 'Strong'], ['t2', 'Tech'], ['t3', 'Emerging Managers'], ['t4', 'Opportunities'], ['review', 'Needs review']];
+  const chips = [['all', 'All'], ['t1', 'File tier 1'], ['t2', 'File tier 2'], ['t3', 'File tier 3'], ['t4', 'File tier 4'], ['review', 'Needs review']];
   for (const [k, label] of chips) bar.appendChild(el('button', { class: 'alc-chip' + (ALLOC.filter === k ? ' on' : ''),
     onclick: () => { ALLOC.filter = k; render(); } }, label + ' · ' + counts[k]));
   const q = el('input', { class: 'alc-q', type: 'search', placeholder: 'Find an allocator', value: ALLOC.q || '' });
@@ -11596,7 +11575,7 @@ function allocScoreLine(a) {
   return line;
 }
 const ALIST_GROUPS = [
-  ['tier', 'Tier', [['all', 'All'], ['1', 'Strong'], ['2', 'Tech'], ['3', 'Emerging Managers'], ['4', 'Opportunities']],
+  ['tier', 'File tier', [['all', 'All'], ['1', 'Tier 1'], ['2', 'Tier 2'], ['3', 'Tier 3'], ['4', 'Tier 4']],
     (r, v) => v === 'all' || String(r.tier) === v],
   ['tech', 'Tech', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.tech) === v],
   ['em', 'Emerging', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.emerging) === v],

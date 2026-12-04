@@ -82,8 +82,9 @@ test('emerging managers: Yes / No / Unknown from the profile, never guessed', ()
   assert.equal(ctx.emergingOf({ open_to_emerging_managers: false }), 'no');
   assert.equal(ctx.emergingOf({ open_to_emerging_managers: null }), 'unknown');
   assert.equal(ctx.emergingOf({}), 'unknown');
-  assert.equal(ctx.emergingOf({ open_to_emerging_managers: null, _intentions: [{ open_to_emerging_managers: false }] }), 'no');
-  assert.equal(ctx.emergingOf({ open_to_emerging_managers: false, _intentions: [{ open_to_emerging_managers: true }] }), 'yes');
+  // 4 Dec 2026: the record's own value, as the score uses it; another alert folded into the card does not change it.
+  assert.equal(ctx.emergingOf({ open_to_emerging_managers: null, _intentions: [{ open_to_emerging_managers: false }] }), 'unknown');
+  assert.equal(ctx.emergingOf({ open_to_emerging_managers: false, _intentions: [{ open_to_emerging_managers: true }] }), 'no');
   const F = { q: '', country: '', type: '', strategy: '', asset: '', tmin: '', emerging: 'unknown' };
   assert.equal(ctx.listPasses({ open_to_emerging_managers: null }, F), true);
   assert.equal(ctx.listPasses({ open_to_emerging_managers: true }, F), false);

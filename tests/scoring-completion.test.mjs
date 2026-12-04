@@ -84,10 +84,14 @@ test('best match first: criteria, primary Long/Short Equity, primary themes, ver
   assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentLsPrimary, -1\), orderBy\(intentThemesPrimary, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(intentRank, -1\), orderBy\(softLast, 1\)/.test(src));
 });
 
-test('the card shows the four weighted score parts apart from the three criteria (Space is a scoring part, not one of the three)', () => {
-  assert.ok(src.includes("['Long/short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging managers', 10, em], ['Space', 5, c[2]]"));
-  assert.ok(src.includes("criteriaPills(m), weightLine(m), seg"));
-  assert.ok(src.includes("' (locked score)'"));
+test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers), one qualification + effective score, the four score parts; no "Strong", no "Locked"', () => {
+  assert.ok(src.includes("const CRIT3 = [['Long/Short', 't1',"));
+  assert.ok(src.includes("['Long/Short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging Managers', 10, em], ['Space', 5, c[2]]"));
+  assert.ok(src.includes("'Latest calculated score: '"), 'a differing calculation is one quiet line');
+  assert.ok(src.includes("(differs ? 'Effective score ' : '')"));
+  assert.ok(!/'Locked'|Locked decision|\(locked score\)|mcard-lock|Score \(locked\)/.test(src), 'no lock wording anywhere in the interface');
+  assert.ok(!/card\.appendChild\(criteriaFacts\(/.test(src), 'the duplicate Yes/No facts row is gone from the card and the record page');
+  assert.ok(src.includes("card.append(...critMeter(row, { noButton: true }));"), 'the record page uses the same block as the card');
 });
 
 test('one Opportunities card: allocators from the file go through matchCard like pipeline mandates (no second layout)', () => {
@@ -147,17 +151,13 @@ test('schema-40: a person’s verdict and score change only through a signed-in 
   assert.ok(/old\.verdict_source = 'manual' or new\.verdict_source = 'manual'/.test(sql), 'a workflow cannot make a row manual either');
 });
 
-test('the Score field saves the exact score as a person’s locked decision, keeping the qualification; cards mark it Locked', () => {
+test('the Score field saves the exact score as a person’s decision (protected silently by schema-40), keeping the qualification', () => {
   assert.ok(src.includes("const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());"));
   assert.ok(src.includes("controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),"));
   assert.ok(src.includes("scoreOverrideControl(full, () => openMandate(full))"));
-  assert.ok(src.includes("{ class: 'mcard-lock'"));
 });
 
-test('a manual card reads "Stored decision (set by a person, date): ..." and gives today’s calculation on its own labelled line, also when only the score differs', () => {
-  assert.ok(src.includes(": manualRow ? 'Locked decision (set by a person'"));
-  assert.ok(src.includes("'Locked (protected record): '"), 'Andrew Carnegie 1358 reads as locked too');
-  assert.ok(src.includes('is the stored decision, not the state of the data'));
-  assert.ok(src.includes("'Calculated today: '"));
-  assert.ok(/if \(manual && cur === now && .*=== calc\) return null;/.test(src));
+test('a kept score shows as the effective score, with the latest calculation on one quiet line only when verdict or score differs', () => {
+  assert.ok(/const differs = !!calc && \(calc\.q !== q \|\| calc\.s !== /.test(src));
+  assert.ok(src.includes("q === 'needs_data' && !differs ?"), 'a No-data record with a calculated result is not described as having no data');
 });
