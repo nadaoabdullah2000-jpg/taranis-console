@@ -208,3 +208,14 @@ refreshes under the normal upsert rules, and any other `verdict_source` is resco
 `DO UPDATE SET` without deciding whether a manual row may change it. How a person changes or releases a manual verdict is in the
 main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdict-protection.test.mjs`,
 `tests/manual-verdict-sql-guard.test.mjs`.
+
+## 4 Dec 2026: scoring completion (approved by the user: "deploy once every test passes") - PUBLISHED
+- "Apply Taranis Hard Criteria" only (`wi01-apply-hard-criteria.js`; before copy `wi01-apply-hard-criteria.before-2026-12-04.js`):
+  technology confirmed on the With Intelligence profile (techOf step 4: a tech industry, the stored quote found in the
+  stored profile, or the list flag `wi_profile_tech`), the `With Intelligence profile (Central Bot): "…"` quote prefix,
+  an allocator "evaluating new HF hires" / "looking for" is not manager news (Sacramento, 2 Dec), and the
+  "No data available on the platform" wording. Weights and lines unchanged (L 0.40, T 0.45, E 0.10, S 0.05; Matched 0.85,
+  Review 0.40). The console (`managerNewsByLinks`) now has WI 01's links-and-headline manager-news rule too.
+- Published as version **721f0438-f880-4c85-a417-7e3bf0ef8182** (node code byte-identical to the repo copy; every other
+  node and connection identical to 963a7ebc). Undo: publish **963a7ebc-d907-4614-8519-074452ba5eb4** again.
+- Database the same day: schema-37 (hf_hard_rule hold 0.84, wi_profile_tech, link_labels, evidence_scored).

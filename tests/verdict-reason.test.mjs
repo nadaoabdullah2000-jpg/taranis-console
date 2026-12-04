@@ -51,7 +51,7 @@ test('rejected, low, review and no signals each say why in the rule\'s terms', (
   assert.match(why({ intention_summary: 'Primary investment themes focus on artificial intelligence, financial technology.',
     new_qualification: 'uncertain', fit_reason: 'Hard criteria failure' }), /^Technology interest, but no long\/short or quant stated/);
   assert.match(why({ strategies: ['government_bonds'], asset_classes: [], new_qualification: 'needs_data',
-    fit_reason: 'hedge-fund allocator, strategy not stated - needs data' }), /^Hedge-fund appetite not stated; .*no signals yet/);
+    fit_reason: 'hedge-fund allocator, strategy not stated - needs data' }), /^Hedge-fund appetite not stated; .*no data available on the platform yet/);
 });
 
 test('a person\'s own reason is kept; a hand verdict without one is marked', () => {

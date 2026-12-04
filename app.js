@@ -502,7 +502,7 @@ function scoreChip(v, m) {
       ['Matched',       '0.85 and up. Each signal adds its weight: long/short 40, Technology 45, emerging managers 10, Space 5. Long/short + Technology 85, + Space 90, + emerging managers 95, all four 100.'],
       ['Review',        '0.40 to 0.84. Technology without long/short (45 to 60) or long/short without Technology (40 to 55). A person decides.'],
       ['Low',           'Above 0 and below 0.40: only emerging managers and/or Space, or a checked strategy that does not match.'],
-      ['No signals',    'No score. No long/short, Technology, Space or emerging-manager signal yet; a With Intelligence check is pending.'],
+      ['No data',       'No data available on the platform: no score. Neither the alert nor the With Intelligence profile states long/short, Technology, Space or emerging managers. The card says whether the profile has been read yet.'],
       ['Rejected',      'Not a hedge-fund allocator, or not an investor mandate at all. The only reject.']
     ]) {
       box.appendChild(el('div', { style: 'display:flex;gap:14px;margin:0 0 8px;font-size:13.5px' },
@@ -1381,7 +1381,9 @@ const TABS = [
     sub: 'Allocators in the enriched file with an iConnections Preqin profile.' },
   // 30 Nov 2026: every allocator in the enriched file, read live; read only. Its own entry right after the
   // Opportunities group (Opportunities and its sub-tabs), at the same level: a holding place until scoring is decided.
-  { id: 'allocators', icon: '▦', label: 'Allocators', title: 'Allocators', group: 'wi',
+  // 4 Dec 2026: the allocators are in Opportunities (mergeAllocators); the separate tab is out of the nav. The view
+  // stays (go('allocators')) so nothing is lost; the upload is on the iConnections tab.
+  { id: 'allocators', hidden: true, icon: '▦', label: 'Allocators', title: 'Allocators', group: 'wi',
     sub: 'Every allocator in the enriched file, read live. Filter by tier, Tech, Emerging and long/short.' },
   { id: 'rejected', icon: '\u25BD', label: 'Rejected',      title: 'Rejected', group: 'wi',
     sub: 'Screened out on two or more criteria. Kept so you can see what was turned away, and why.' },
@@ -1417,7 +1419,7 @@ const TABS = [
     sub: 'Anything you used to type into the bot. It queries before it answers.' },
   { id: 'tools',    icon: '\u25A3', label: 'Tools & CPs',  title: 'Tools & counterparties', foot: true,
     sub: 'Every tool, vendor and counterparty Taranis uses, and where each one stands.' },
-  // Reached from the Opportunities toolbar, not the nav.
+  // Reached from the iConnections tab's toolbar (moved from Opportunities, 4 Dec 2026), not the nav.
   { id: 'iconn', hidden: true, icon: '\u21C4', label: 'iConnections', title: 'Match an iConnections export',
     sub: 'Which of your opportunities each allocator in the file matches, with duplicates and disagreements flagged. Read-only.' }
 ];
@@ -1655,7 +1657,7 @@ function techEvidenceOf(m) {
   const all = [m].concat(Array.isArray(m && m._intentions) ? m._intentions : []);
   for (const x of all) {
     const sig = String((x && x.tech_signal) || '').trim();
-    if (sig && x.is_tech_investor === true) return sig.replace(/^With Intelligence profile \((Grok|theme line)\): /, 'With Intelligence profile: ');
+    if (sig && x.is_tech_investor === true) return sig.replace(/^With Intelligence profile \((Grok|theme line|Central Bot)\): /, 'With Intelligence profile: ');
   }
   return 'From the alert or mandate text (no quote stored)';
 }
@@ -1775,15 +1777,47 @@ function techSetByPerson(m) { return TECH_BY_PERSON.test(String((m && m.tech_sig
 // Technology backed by a With Intelligence quote (saved by Grok from the profile)
 // or set by a person: the only technology that can make a match (11 Nov 2026).
 // Grok's profile quote, or a With Intelligence "investment themes" line (11 Nov 2026).
-const TECH_QUOTE = /^With Intelligence profile \((Grok|theme line)\): "/;
+// 4 Dec 2026: "(Central Bot)" = a quote the Central Bot verified on the live profile (stage-3 enrichment, approved).
+const TECH_QUOTE = /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/;
 // A match whose technology is in the alert text only ranks at the bottom of Matched (11 Nov 2026).
 // 2 Dec 2026: technology from the alert text counts in full, so there is no "low match" any more.
 function lowMatch(m) { return false; }
+// Technology confirmed on the With Intelligence profile itself (4 Dec 2026), the fourth step of techOf():
+//   - the database's list flag evidence.wi_profile_tech (schema-37: the profile's industries name technology, or
+//     the stored tech quote is found word for word in the stored profile summary / intentions / themes line), or,
+//     on a full row, the same check made here;
+//   - a verified profile quote stored without the "With Intelligence profile (...)" prefix (the Central Bot's
+//     stage-3 enrichment of 4 Dec 2026) counts once it is found in the stored profile.
+const RE_WI_TECH_INDUSTRY = /^(technology|information technology|software|artificial intelligence|internet|telecommunications? ?(and|&)? ?technology|semiconductors?|fintech|cyber ?security)$/i;
+function techFromProfile(m) {
+  if (!m) return false;
+  const ev = evidenceObj(m);
+  if (ev.wi_profile_tech === true) return true;
+  const inds = Array.isArray(ev.wi_industries) ? ev.wi_industries : [];
+  if (inds.some((x) => RE_WI_TECH_INDUSTRY.test(String(x).trim()))) return true;
+  const prof = [ev.wi_summary, ev.wi_themes_line, JSON.stringify(ev.wi_intentions || '')].filter(Boolean).join(' ');
+  if (!prof || m.is_tech_investor !== true) return false;
+  const q = String(m.tech_signal || '').replace(TECH_QUOTE, '').replace(/^\([^)]*\)\s*\|?\s*/, '').replace(/["“”]$/, '').trim();
+  const norm = (s) => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
+  // The tech judgement is the enrichment's (is_tech_investor true); this only checks the quote is the profile's own.
+  return q.length >= 25 && norm(prof).includes(norm(q.slice(0, 60)));
+}
 function techQuoted(m) {
   if (!m) return false;
   if (techSetByPerson(m)) return m.is_tech_investor === true;
-  return m.is_tech_investor === true && TECH_QUOTE.test(String(m.tech_signal || ''));
+  return (m.is_tech_investor === true && TECH_QUOTE.test(String(m.tech_signal || ''))) || techFromProfile(m);
 }
+// Technology that counts but comes from the alert text only (4 Dec 2026): scores in full (0.45, no cap), the card
+// says so, a person can confirm it, and such cards sort below confirmed technology within their verdict.
+function techAlertOnly(m) { return !!m && techOf(m) && !techQuoted(m) && !techSetByPerson(m); }
+// The card's view: alert-text-only unless another alert folded into the card has confirmed technology. The note and
+// the sort both read this, so a card that shows the note always sorts with the alert-only cards.
+function cardTechAlertOnly(m) {
+  // An allocator from the file: its Tech column is the enrichment's reading, confirmed only by a profile quote.
+  if (m && m._alloc) return !!(m._allocScore && m._allocScore.T && !m._allocScore.techProfile);
+  return techAlertOnly(m) && !(Array.isArray(m && m._intentions) && m._intentions.some((x) => x !== m && techOf(x) && !techAlertOnly(x)));
+}
+const TECH_ALERT_NOTE = 'Tech signal from alert text only — profile not yet confirmed.';
 // Tech evidence tier (12 Nov 2026), for "best match first" and the card's Tech line. Strongest first:
 //   1 stated: a hedge fund intention on the With Intelligence profile names a tech theme
 //     (evidence.tech_hf_intention, read from the stored profile intentions), or the profile
@@ -1800,13 +1834,16 @@ function techTierOfRow(x) {
   if (!x) return 4;
   const sig = String(x.tech_signal || '');
   if (techSetByPerson(x)) return x.is_tech_investor === true ? 1 : 4;
-  const quoted = x.is_tech_investor === true && /^With Intelligence profile \((Grok|theme line)\): "/.test(sig);
+  const quoted = x.is_tech_investor === true && TECH_QUOTE.test(sig);
   // Technology from the alert text only stays a low match (tier 3), whatever else is stored.
-  if (!quoted) return techOf(x) ? 3 : 4;
+  // 4 Dec 2026: confirmed on the With Intelligence profile without the quote prefix (techFromProfile): tier 2.
+  if (!quoted) return techFromProfile(x) ? 2 : techOf(x) ? 3 : 4;
   if (techHfIntention(x)) return 1;
   // Checked on the live profile (12 Nov 2026): the tech statement is not in a hedge fund intention.
   if (evidenceObj(x).tech_not_hf_intention) return 2;
-  return /^With Intelligence profile \(Grok\): "/.test(sig) && !RE_THEMES_LINE.test(sig.slice(33)) ? 1 : 2;
+  // A stated quote (Grok's or the Central Bot's, not a themes line) is tier 1; a themes line is tier 2.
+  const stated = /^With Intelligence profile \((Grok|Central Bot)\): "/.exec(sig);
+  return stated && !RE_THEMES_LINE.test(sig.slice(stated[0].length)) ? 1 : 2;
 }
 // Not cached: a Tech choice changes tech_signal on the row in place, and this is cheap.
 function techTier(m) {
@@ -1815,9 +1852,11 @@ function techTier(m) {
   for (const x of (Array.isArray(m._intentions) ? m._intentions : [])) best = Math.min(best, techTierOfRow(x));
   return best;
 }
+// Priority (kept): 1 a person's choice, 2 the alert / profile text, 3 the enrichment flag, 4 (4 Dec 2026) a direct
+// check of the With Intelligence profile (techFromProfile).
 function techOf(m, t) {
   if (techSetByPerson(m) && typeof m.is_tech_investor === 'boolean') return m.is_tech_investor;
-  return isTech(t === undefined ? sigText(m) : t) || (m && m.is_tech_investor === true);
+  return isTech(t === undefined ? sigText(m) : t) || (m && m.is_tech_investor === true) || techFromProfile(m);
 }
 // Space: investing in, or interest in, the space theme. is_space is set from
 // the With Intelligence profile (its Aerospace industry, or space wording in
@@ -1977,10 +2016,26 @@ function isHedgeFundType(typ) {
 // "head of quant research", "investment committee" or "seedling" is not one.
 const RE_PEOPLE_PLACES = /third.party|allocat|\bcommit(s|ted|ting|ment|ments)?\b|\bsearch(es|ing)?\b|\bseed(s|ed|er|ers|ing)?\b/;
 const RE_HFA_PLACES = /third.party|allocat|commit|\bsearch(es|ing)? for\b|manager search|\bseed(s|ed|er|ers|ing)?\b/;
+// Manager news by its links and headline (WI 01 since 11 Nov 2026; the console from 4 Dec 2026, the same regexes):
+// (a) its With Intelligence links reach only a manager or fund page, never an investor page, or (b) it has no investor
+// page and no investor type and its headline is a manager's own event, with no word of placing money. The list rows
+// carry the link labels only (source_links:link_labels, schema-37); the full row carries source_links itself.
+const RE_MGR_EVENT = /\b(launch(es|ed|ing)?|unveils?|debuts?|startup|start-up|spins? (out|off)|spin-?(out|off)|posts?|net (in)?flows|returned|takes on|taps|hires?|names|appoints?|joins|promotes?|rebrands?|shutters?|winds? down)\b/i;
+const RE_PLACES_MONEY = /allocat|commit|\bevaluat\w*|\b(hf|hedge fund|manager) hires\b|\blook(s|ing)? for\b|\bsearch(es|ing)?\b|\bseeks?\b|\beyes?\b|\bplans?\b|\bconsider|\binvest(s|ing|ment)?\b|\bwants?\b|\bmandates?\b|\brfp\b|\bseed(s|ed|ing)?\b|\bbacks?\b|\bfavou?rs?\b|\bprefers?\b|\binvestors? (target|seek|eye)\w*/i;
+function managerNewsByLinks(m) {
+  const typ = String(m.investor_type || '').trim().toLowerCase();
+  const labels = jsonArr(m.source_links).map(l => String((l && l.label) || '').replace(/\s+/g, ' ').trim());
+  const linkMgr = labels.some(l => /^view (manager|fund)$/i.test(l));
+  const linkInv = labels.some(l => /^view investor$/i.test(l)) || /withintelligence\.com\/(explore\/)?investors\//i.test(String(m.view_investor_url || ''));
+  const headline = labels.filter(l => l && !/^view /i.test(l)).join(' | ') || String(m.intention_summary || '');
+  return (linkMgr && !linkInv && !RE_PLACES_MONEY.test(headline))
+    || (!linkInv && !typ && RE_MGR_EVENT.test(headline) && !RE_PLACES_MONEY.test(headline));
+}
 function isManagerNews(m, t) {
   const tag = String(m.investor_tag || '').trim().toLowerCase();
   const typ = String(m.investor_type || '').trim().toLowerCase();
   if (isHedgeFundType(typ) || tag === 'shutter' || tag === 'manager information') return true;
+  if (managerNewsByLinks(m)) return true;
   if (tag === 'hedge fund alert') return !typ && !RE_HFA_PLACES.test(t.replace(RE_NEGATED, ' '));
   return tag === 'people' && !typ
     && !RE_PEOPLE_PLACES.test(t.replace(RE_NEGATED, ' '));
@@ -2240,7 +2295,7 @@ function verdictGroup(m) {
 }
 
 // Display label + tone for the fine-grained verdict.
-const BAND_LABEL = { matched: 'matched', uncertain: 'review', low: 'low fit', needs_data: 'no signals', rejected: 'rejected' };
+const BAND_LABEL = { matched: 'matched', uncertain: 'review', low: 'low fit', needs_data: 'no data available on the platform', rejected: 'rejected' };
 function bandOf(m) {
   return String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase();
 }
@@ -2317,7 +2372,7 @@ function verdictReason(m) {
     const w = stratWords(m);
     s = capFirst(hedge) + (hs === 'yes' ? ', but ' : '; ') + (newestIntentionNoLS(m) ? 'its newest intention does not ask for long/short, quant or technology'
       : w.length ? 'its strategy (' + w.slice(0, 3).join(', ') + ') is not long/short, quant or technology'
-      : 'no strategy or technology stated') + ': no signals yet';
+      : 'no strategy or technology stated') + ': no data available on the platform yet';
   }
   const where = geoText(m);
   const ctx = [where !== 'not stated' ? where : '',
@@ -2387,6 +2442,10 @@ function ensureMatchCss() {
   + ".mcard-int-t{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:11.5px;white-space:nowrap}"
   + ".mcard-int-s{display:block;line-height:1.5;overflow-wrap:break-word;word-break:normal}"
   + ".mcard-hfnote{font-size:11.5px;color:var(--signal);margin:6px 0 2px}"
+  + ".mcard-technote{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--signal);margin:6px 0 2px}"
+  + ".mcard-technote .mcard-techbtn{padding:2px 8px;font-size:11.5px}"
+  + ".mcard-nodata{font-size:11.5px;color:var(--ink-3);margin:6px 0 2px}"
+  + ".mcard-stale{font-size:11.5px;color:var(--signal);margin:6px 0 2px;font-style:italic}"
   // Risks and next step (all cards).
   + ".mcard-intel{margin-top:12px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;line-height:1.45;color:var(--ink-2)}"
   + ".mcard-intel-l{display:flex;gap:8px}.mcard-intel-l .k{flex:none;width:68px;color:var(--ink-3);font-size:12px}"
@@ -2422,7 +2481,7 @@ function contextRows(host, m) {
 // three MATCH_CRITERIA critOf() finds (buys hedge funds, long/short or quant,
 // technology focus), drawn as segments. Used by matchCard and by the Taranis
 // fit cell on the iConnections results, so the two always look the same.
-function critMeter(m) {
+function critMeter(m, opts) {
   ensureMatchCss();
   const crit  = critOf(m);
   const score = crit.filter(Boolean).length;
@@ -2450,8 +2509,55 @@ function critMeter(m) {
     el('b', null, score + ' of ' + crit.length + ' criteria met')), seg,
     q === 'matched' && !sortHf(m)
       ? el('div', { class: 'mcard-hfnote', title: 'With Intelligence does not confirm that this investor buys hedge funds.' },
-          'Hedge fund investing not confirmed') : null].filter(Boolean);
+          'Hedge fund investing not confirmed') : null,
+    q !== 'rejected' && cardTechAlertOnly(m) ? techAlertNote(m, opts && opts.noButton) : null,
+    staleLine(m),
+    q === 'needs_data' && !staleOf(m) ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
 }
+// Database vs card (4 Dec 2026): the card shows the stored verdict and score. When the row's current data (after an
+// enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
+// stored verdicts change only through the approved, logged re-score. A person's verdict, Andrew Carnegie (1358),
+// rows waiting in To validate and merged rows are never flagged.
+const STALE_GROUP = { matched: 'Matched', uncertain: 'Review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
+function staleOf(m) {
+  if (!m || m._alloc || m.verdict_source === 'manual' || Number(m.id) === 1358 || ['pending', 'merged'].includes(String(m.validation_status || ''))) return null;
+  let r; try { r = rescore(m); } catch (_) { return null; }
+  const cur = STALE_GROUP[bandOf(m)] || 'Review', now = STALE_GROUP[r.q] || 'Review';
+  return cur === now ? null : { now, s: r.s };
+}
+function staleLine(m) {
+  const st = staleOf(m);
+  if (!st) return null;
+  return el('div', { class: 'mcard-stale', title: 'The stored verdict predates the latest data on this row. It changes only through the approved re-score (backed up and logged).' },
+    'Out of date: the current data gives ' + st.now + (st.s === null || st.s === undefined ? '' : ' ' + Math.round(st.s * 100) + '%') + ' — re-score pending approval');
+}
+// The alert-text-only technology note with its manual override (4 Dec 2026). The button is the person's Tech
+// choice (setTech 'yes'): it is logged as "Set by a person", re-scores the row upward only, and is never applied by
+// a workflow. Sample data and a list without a session show the note without the button.
+function techAlertNote(m, noButton) {
+  const box = el('div', { class: 'mcard-technote', title: 'Technology counts in full (45%), but it comes from the alert text; no With Intelligence profile line confirms it yet.' },
+    el('span', null, TECH_ALERT_NOTE));
+  if (!noButton && !DEMO && session && m && m.id != null) {
+    const b = el('button', { type: 'button', class: 'btn btn-sm btn-quiet mcard-techbtn', title: 'Confirm technology yourself (recorded as your Tech choice).' }, 'Confirm tech');
+    b.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!confirm('Confirm technology for ' + (m.investor_name || m.organization_name || 'this investor') + '?\n\nIt is saved as your Tech choice ("Set by a person") and the card is re-scored upward only.')) return;
+      b.disabled = true;
+      try { const { note } = await setTech(m, 'yes'); toast('Tech confirmed.' + note); box.replaceChildren(el('span', null, 'Technology confirmed by you.')); }
+      catch (err) { toast(err.message, true); b.disabled = false; }
+    });
+    box.appendChild(b);
+  }
+  return box;
+}
+// "No data available on the platform" (4 Dec 2026) replaces "No signals" / "Needs data". It says whether the With
+// Intelligence profile was checked: a linked profile with its summary stored means it was read and shows none of the
+// criteria; a row without a stored profile is waiting for the enrichment (WI 01b / 01c) to read it.
+function wiProfileChecked(m) { const ev = evidenceObj(m); return !!(ev.wi_investor_id && (ev.wi_summary || ev.wi_summary_equity_hedge !== undefined || m.wi_enriched_at)); }
+function noDataText(m) { return wiProfileChecked(m) ? 'With Intelligence profile checked: no criteria stated' : 'With Intelligence profile not read yet'; }
+function noDataTitle(m) { return wiProfileChecked(m)
+  ? 'The With Intelligence profile was read and states none of long/short, technology, emerging managers or space.'
+  : 'No With Intelligence profile is stored for this row yet; the enrichment reads it, then the row is re-scored.'; }
 // The three criteria, each met (\u2713), not stated (?) or contradicted (\u2717).
 function critRows(m) {
   ensureMatchCss();
@@ -2949,7 +3055,10 @@ function sortMandates(rows, mode) {
   // tech / AI interest, then a themes line, then alert text only, then none.
   // 17 Nov 2026: within a verdict the score comes first (100% above 95% above 90%), then the long/short and
   // Technology evidence tiers break ties between equal scores.
-  const best = then(orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+  // 4 Dec 2026: within a verdict, cards whose technology comes from the alert text only sort below the others
+  // (confirmed technology, or none needed), whatever their score.
+  const softLast = (m) => cardTechAlertOnly(m) ? 1 : 0;
+  const best = then(orderBy(sortVerdict, 1), orderBy(softLast, 1), orderBy(sortFit, -1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -4845,7 +4954,9 @@ const MANDATE_LIST_COLS = [
   'linkedin_url', 'linkedin_urls', 'emails', 'contact_id', 'created_at', 'source_email_date',
   'alert_date', 'published_at', 'approved_at', 'approved_by', 'seen_at', 'wi_enriched_at',
   'source_page', 'source_kind', 'validation_status', 'verdict_source',
-  'is_tech_investor', 'tech_signal', 'focus_checks', 'risks', 'recommended_next_action'
+  'is_tech_investor', 'tech_signal', 'focus_checks', 'risks', 'recommended_next_action',
+  // 4 Dec 2026: the link labels only (schema-37 link_labels), for the manager-news rule (managerNewsByLinks).
+  'source_links:link_labels'
 ].join(',');
 
 // The whole row as the database holds it now. Every verdict or field write
@@ -4896,10 +5007,12 @@ const OPPS_COUNT_COLS = 'id,qualification,new_qualification,new_fit_score,invest
   + 'organization_name,investor_tag,hard_fail_reasons,fit_reason,wi_enriched_at,fit_score,'
   + 'alert_date,created_at';
 
+// 4 Dec 2026: the badge counts what Opportunities shows: Matched and Under review, allocators from the file included.
+const inOpportunities = (m) => scoreBand(m) === 'matched' || !['low', 'needs_data'].includes(bandOf(m));
 async function openOpportunityCount() {
   // The tab's own load, in flight or under a minute old, is the same list.
-  if (OPPS_LOADING) return (await OPPS_LOADING).length;
-  if (OPPS_ROWS && Date.now() - OPPS_AT < 60000) return OPPS_ROWS.length;
+  if (OPPS_LOADING) return (await OPPS_LOADING).filter(inOpportunities).length;
+  if (OPPS_ROWS && Date.now() - OPPS_AT < 60000) return OPPS_ROWS.filter(inOpportunities).length;
   const rows = await openOpportunities(async (verdict, limit) => {
     const q = (sel, extra) => readAllRows('wi_mandates',
       'select=' + sel + '&' + verdict + extra + '&order=id.desc', 'wi.mandates.list', {}, limit);
@@ -4909,7 +5022,8 @@ async function openOpportunityCount() {
     ]);
     return scored.concat(unscored).sort((a, b) => Number(b.id) - Number(a.id)).slice(0, limit);
   });
-  return rows.length;
+  const all = ALLOC.rows ? mergeAllocators(rows, ALLOC.rows) : rows;
+  return all.filter(inOpportunities).length;
 }
 
 // The Opportunities list, loaded once and shared. The tab and the nav badge
@@ -4923,9 +5037,93 @@ function loadOpportunities() {
   OPPS_LOADING = Promise.all([openOpportunities(
     (verdict, limit) => readAllRows('wi_mandates',
       'select=' + MANDATE_LIST_COLS + '&' + verdict + '&order=id.desc', 'wi.mandates.list', { limit: limit }, limit)
-  ), loadScreening()]).then(([rows]) => { OPPS_ROWS = rows; OPPS_AT = Date.now(); return rows; })
+  ), loadScreening(), ensureAllocators().catch(() => [])])
+   .then(([rows, , allocs]) => { OPPS_ROWS = mergeAllocators(rows, allocs); OPPS_AT = Date.now(); return OPPS_ROWS; })
    .finally(() => { OPPS_LOADING = null; });
   return OPPS_LOADING;
+}
+
+/* Allocators in Opportunities (4 Dec 2026). The enriched allocator file (allocators_view) joins the pipeline here, in
+   the browser; nothing is written, copied or merged in the database:
+   - an allocator that is already an Opportunities card (the same With Intelligence id, the card's own row, or the
+     same investor name) is shown ON that card ("Also in the allocator file"), never as a second card;
+   - an allocator whose pipeline row is rejected or waiting in To validate stays out (that row's verdict stands);
+   - every other allocator becomes its own card, in the allocator card design with its Taranis score line, scored by
+     the same table (allocScore) and sorted with the pipeline (best match first).
+   Matched and Under review show in Opportunities; low fit and "no data available" sit behind their own link.
+   Merging an allocator into a pipeline row in the database is a separate, approved step (the dry-run merge plan). */
+let ALLOC_PROMISE = null, OPPS_ALLOC_STATS = null;
+function ensureAllocators() {
+  if (ALLOC.rows) return Promise.resolve(ALLOC.rows);
+  if (!ALLOC_PROMISE) ALLOC_PROMISE = loadAllocators().then(() => { ALLOC_PROMISE = null; return ALLOC.rows || []; });
+  return ALLOC_PROMISE;
+}
+const allocKeyName = (s) => String(s || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
+function allocToRow(a) {
+  const sc = allocScore(a);
+  const txt = String(a.intention || '');
+  const head = txt.split(/\r?\n\s*\r?\n/)[0] || '';
+  return { id: 'alloc-' + a.id, _alloc: a, _allocScore: sc,
+    investor_name: a.name, organization_name: a.name, investor_country: a.investor_country || null, investor_city: a.investor_city || null,
+    investor_type: a.investor_type || null, aum_usd: a.aum_usd || null, aum_band: a.aum_band || null,
+    ticket_min_usd: a.ticket_min_usd || null, ticket_max_usd: a.ticket_max_usd || null,
+    strategies: Array.isArray(a.strategies) ? a.strategies : [], asset_classes: ['Hedge Funds'],
+    new_qualification: sc.q, new_fit_score: sc.s, qualification: legacyQual(sc.q),
+    open_to_emerging_managers: sc.E === null ? null : !!sc.E, is_tech_investor: sc.T ? true : null,
+    tech_signal: a.tech_signal || null, intention_summary: txt.slice(head.length).trim() || head,
+    view_investor_url: a.wi_url || null, evidence: { wi_investor_id: a.wi_id || null },
+    created_at: a.created_at || null, alert_date: a.last_run || a.created_at || null, seen_at: a.created_at || null };
+}
+function mergeAllocators(rows, allocs) {
+  rows = Array.isArray(rows) ? rows : [];
+  const stats = { file: 0, onCard: 0, ownCard: 0, outPipeline: 0, personRejected: 0 };
+  if (!Array.isArray(allocs) || !allocs.length) { OPPS_ALLOC_STATS = stats; return rows; }
+  const byId = new Map(), byWi = new Map(), byName = new Map();
+  const cardOf = (m) => m;
+  for (const m of rows) {
+    for (const x of [m].concat(Array.isArray(m._intentions) ? m._intentions : [])) {
+      if (x && x.id != null) byId.set(String(x.id), cardOf(m));
+      const wi = x && evidenceObj(x).wi_investor_id; if (wi) byWi.set(String(wi), cardOf(m));
+    }
+    const k = allocKeyName(m.investor_name || m.organization_name); if (k) byName.set(k, m);
+  }
+  const out = rows.slice();
+  for (const a of allocs) {
+    if (!a || a.deleted_at) continue;
+    stats.file++;
+    const card = (a.mandate_id != null && byId.get(String(a.mandate_id))) || (a.wi_id && byWi.get(String(a.wi_id))) || byName.get(allocKeyName(a.name));
+    if (card) { card._allocs = (card._allocs || []).concat(a); stats.onCard++; continue; }
+    if (a.mandate_id != null) {   // its pipeline row is rejected or waiting in To validate: that verdict stands
+      if (a.verdict_source === 'manual') stats.personRejected++; else stats.outPipeline++;
+      continue;
+    }
+    out.push(allocToRow(a)); stats.ownCard++;
+  }
+  OPPS_ALLOC_STATS = stats;
+  return out;
+}
+// The card for an allocator from the file: the allocator design, its score line, and where it comes from.
+function allocOppCard(m) {
+  ensureAllocCss();
+  const card = allocListCard(m._alloc);
+  card.classList.add('opps-alloc');
+  card.appendChild(el('div', { class: 'alc-src' }, 'From the enriched allocator file: not yet a pipeline record. '
+    + 'Its contacts, iConnections and Preqin links are above; the score is the same table as every card.'));
+  return card;
+}
+// A pipeline card that the allocator file also lists: the file's extra links and contacts, shown on the card.
+function allocOnCardNote(m) {
+  const as = Array.isArray(m._allocs) ? m._allocs : [];
+  if (!as.length) return null;
+  const box = el('div', { class: 'opps-allocnote', style: 'font-size:12.5px;color:var(--ink-2);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--rule)' });
+  for (const a of as) {
+    const people = (Array.isArray(a.contacts) ? a.contacts.length : 0) + (Array.isArray(a.iconn_contacts) ? a.iconn_contacts.length : 0);
+    const links = [a.iconn_url ? extLink(a.iconn_url, 'iConnections') : null, a.preqin_url ? extLink(a.preqin_url, 'Preqin') : null].filter(Boolean);
+    const line = el('div', null, el('b', null, 'Also in the allocator file'), ' · ' + (a.tier_label || 'no tier') + ' · ' + people + ' contact' + (people === 1 ? '' : 's'));
+    links.forEach((x) => { line.appendChild(document.createTextNode(' · ')); line.appendChild(x); });
+    box.appendChild(line);
+  }
+  return box;
 }
 function redrawOpps() { oppsReuse = true; go('opps'); }
 let oppsFocus = null;   // the filter field being typed in, kept focused across a redraw
@@ -4942,11 +5140,8 @@ RENDER.opps = function (body) {
   body.appendChild(el('div', { class: 'toolbar', style: 'margin-bottom:12px' },
     el('button', { class: 'btn btn-sm btn-quiet', onclick: () => importSheet(),
       title: 'Adds the investors in a spreadsheet to Opportunities, screened on the way in.' },
-      'Import an investor list'),
-    el('button', { class: 'btn btn-sm btn-quiet', onclick: () => importIconnections(),
-      title: 'Compares an iConnections .xlsx export with your opportunities and shows which allocator matches which. '
-           + 'Adds and changes nothing in Opportunities.' },
-      'Match an iConnections export')));
+      'Import an investor list')));
+  // 4 Dec 2026: "Match an iConnections export" (the iConnections contact list) moved to the iConnections tab.
   body.append(modeRow, filterBar, chips, sortBar, list);
 
   const VIEWS = [
@@ -4962,13 +5157,19 @@ RENDER.opps = function (body) {
     : k === 'approved' ? isApproved(m)
     :                    !isApproved(m);
 
-  const inMode = (m) => (scoreBand(m) === 'matched') === (oppsMode === 'matched');
+  // 4 Dec 2026: Opportunities shows Matched and Under review. Low fit and "no data available on the platform" are not
+  // Opportunities; they stay one click away ("other"), so no investor is lost from view.
+  const modeOf = (m) => { if (scoreBand(m) === 'matched') return 'matched'; const b = bandOf(m); return b === 'low' || b === 'needs_data' ? 'other' : 'review'; };
+  if (!['matched', 'review', 'other'].includes(oppsMode)) oppsMode = 'matched';
+  const inMode = (m) => modeOf(m) === oppsMode;
 
   const reuse = oppsReuse && OPPS_ROWS;
   oppsReuse = false;
   fill(list, () => reuse ? Promise.resolve(OPPS_ROWS) : loadOpportunities(), (all) => {
-    const nMatched = all.filter(m => scoreBand(m) === 'matched').length;
-    const nReview  = all.length - nMatched;
+    const nMatched = all.filter(m => modeOf(m) === 'matched').length;
+    const nReview  = all.filter(m => modeOf(m) === 'review').length;
+    const nOther   = all.length - nMatched - nReview;
+    const nAlloc   = all.filter(m => m._alloc && modeOf(m) !== 'other').length;
     const bigBtn = (mode, label, count, tone) => {
       const on = oppsMode === mode;
       const b = el('button', {
@@ -4980,12 +5181,24 @@ RENDER.opps = function (body) {
       },
         el('span', { style: 'font-family:var(--font-display);font-weight:600' }, label),
         el('span', { style: 'font-size:12px;opacity:.8;letter-spacing:.02em' },
-          count + (mode === 'matched' ? ' clear strategy fit' : ' review, low fit or no signals')));
+          count + (mode === 'matched' ? ' clear strategy fit (85% and up)' : ' worth a look (40% to 84%)')));
       return b;
     };
     modeRow.append(
-      bigBtn('matched', 'Matched',              nMatched, 'good'),
-      bigBtn('review',  'Waiting for decision', nReview,  'signal'));
+      bigBtn('matched', 'Matched',      nMatched, 'good'),
+      bigBtn('review',  'Under review', nReview,  'signal'));
+    const otherLink = el('button', { class: 'btn btn-sm btn-quiet', style: 'align-self:center',
+      title: 'Not Opportunities: below 40%, or no long/short, Technology, Space or emerging-manager data on the platform. Kept here so nothing is lost.',
+      onclick: () => { oppsMode = oppsMode === 'other' ? 'matched' : 'other'; redrawOpps(); } },
+      oppsMode === 'other' ? '← Back to Opportunities' : 'Low fit and no data available · ' + nOther);
+    modeRow.appendChild(otherLink);
+    if (OPPS_ALLOC_STATS && OPPS_ALLOC_STATS.file) {
+      const s = OPPS_ALLOC_STATS;
+      modeRow.appendChild(el('p', { class: 'alc-muted', style: 'flex-basis:100%;margin:0;font-size:12.5px' },
+        'Includes the enriched allocator file (' + s.file + ' allocators): ' + s.onCard + ' already on a card here, '
+        + s.ownCard + ' as their own cards (' + nAlloc + ' Matched or Under review)'
+        + (s.outPipeline + s.personRejected ? ', ' + (s.outPipeline + s.personRejected) + ' whose pipeline row is rejected or waiting in To validate' : '') + '.'));
+    }
 
     const F = oppsFilters;
     const anyFilter = !!(F.q || F.country || F.type || F.strategy || F.asset || F.tmin || F.emerging || F.tech);
@@ -5089,17 +5302,18 @@ RENDER.opps = function (body) {
     }
 
     sortBar.appendChild(sortControl('opps', () => redrawOpps(),
-      'Sorts all ' + all.length + ' investors in Opportunities, after the filters'));
+      'Sorts the ' + all.filter(m => modeOf(m) === oppsMode).length + ' investors in this view, after the filters'));
     const rows = sortMandates(scoped.filter(m => inView(m, oppsView)), sortModeOf('opps'));
     if (!rows.length) {
       return list.appendChild(all.length
         ? empty('Nothing under these filters',
-            anyFilter ? 'Loosen a filter, or switch to Waiting for decision.' : 'Try Waiting for decision.')
+            anyFilter ? 'Loosen a filter, or switch to Under review.' : 'Try Under review.')
         : empty('No opportunities yet', 'Screened mandates from With Intelligence land here.'));
     }
     const grid = el('div', { class: 'matchgrid' });
     list.appendChild(grid);
     for (const m of rows) {
+      if (m._alloc) { grid.appendChild(allocOppCard(m)); continue; }
       const tone = scoreBand(m) === 'matched' ? 'good' : 'signal';
 
       const jarr = (v) => {
@@ -5108,7 +5322,7 @@ RENDER.opps = function (body) {
         return Array.isArray(x) ? x.map(s => String(s).trim()).filter(Boolean) : [];
       };
 
-      grid.appendChild(matchCard(m, {
+      const mc = matchCard(m, {
         tone,
         controls: [qualificationControl(m, stayOnList(m)),
           techControl(m, () => redrawOpps())],
@@ -5119,7 +5333,10 @@ RENDER.opps = function (body) {
               try { await markSeen(m); redrawOpps(); } catch (e) { toast(e.message, true); } } },
           m.linkedin_url ? { label: 'Check the network', run: () => act('li.check', { url: m.linkedin_url }, 'Checking') } : null
         ].filter(Boolean).concat(verdictActions(m, stayOnList(m), stayOnList(m, true)))
-      }));
+      });
+      const an = allocOnCardNote(m);
+      if (an) mc.appendChild(an);
+      grid.appendChild(mc);
     }
     list.appendChild(el('p', { class: 'mono',
       style: 'color:var(--ink-3);font-size:12px;margin-top:18px' }, 'Showing ' + rows.length));
@@ -6835,14 +7052,14 @@ function reportPageUrl(url, page) {
 }
 
 const SUGGEST_LABEL = { matched: 'Matched', uncertain: 'Review', strong_tech: 'Matched', strong: 'Matched', tech: 'Review (technology)',
-  hire: 'Review (an allocator\u2019s hire)', low: 'Low fit', needs_data: 'No signals', rejected: 'Rejected' };
+  hire: 'Review (an allocator\u2019s hire)', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' };
 
 // The To validate sections, strongest first, keyed by rescore()'s verdict.
 const VALIDATE_GROUPS = [
   { q: 'matched',    tone: 'good',   open: true, label: 'Strong fit',   note: 'Would be matched: a hedge-fund allocator with a long/short or quant signal.' },
   { q: 'uncertain',  tone: 'signal', open: true, label: 'Worth a look', note: 'Would go to review: technology interest, or an allocator\u2019s hire.' },
   { q: 'low',        tone: 'muted',  label: 'Low fit',      note: 'CTA, macro or market-neutral only.' },
-  { q: 'needs_data', tone: 'muted',  label: 'No signals',   note: 'No long/short, technology, space or emerging-manager signal in what the report said.' },
+  { q: 'needs_data', tone: 'muted',  label: 'No data available on the platform',   note: 'No long/short, technology, space or emerging-manager signal in what the report said.' },
   { q: 'rejected',   tone: 'bad',    label: 'Rule would reject', note: 'A manager, news, or not a hedge-fund allocator. Confirm still files it as rejected.' }
 ];
 
@@ -8036,7 +8253,7 @@ RENDER.find = function (body) {
   /* EDIT 9 — Outcome dropdown on the fine-grained re-score bands. */
   const FIND_OUTCOMES = [['', 'Any outcome'], ['matched', 'Matched'],
     ['uncertain', 'Review / tech-only'], ['low', 'Low fit (macro / CTA)'],
-    ['needs_data', 'No signals'], ['rejected', 'Rejected'],
+    ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected'],
     ['approved', 'Approved by a person'], ['notapproved', 'Not approved yet'],
     ['unread', 'Unread']];
   const fAsset = sel(FIND_ASSETS);
@@ -10192,7 +10409,7 @@ function fillSheetOn(m, listRow) {
           } else {
             sp = { new_qualification: r.q, new_fit_score: r.s, qualification: legacyQual(r.q) };
             if (r.s !== null) sp.fit_score = r.s;
-            scoreMsg = r.s === null ? '  No signals yet: no long/short, technology, space or emerging-manager signal.'
+            scoreMsg = r.s === null ? '  No data available on the platform yet: no long/short, technology, space or emerging-manager signal.'
                                     : '  Score is now ' + scoreText(r.s) + ' (' + BAND_LABEL[r.q] + ').';
           }
         } else {
@@ -10875,6 +11092,9 @@ function ensureAllocCss() {
   + '.alst-count{margin:4px 0 12px;font-size:13px;color:var(--ink-3)}'
   + '.alst-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}@media (max-width:640px){.alst-grid{grid-template-columns:1fr}}'
   + '.alst-card{padding:16px 18px}'
+  + '.alst-score{font-size:12.5px;color:var(--ink-2);margin:6px 0 8px;line-height:1.5}.alst-score b{color:var(--ink)}'
+  + '.alst-score.q-matched b{color:var(--good,#1a7f4b)}.alst-score.q-uncertain b{color:var(--signal)}'
+  + '.alst-score-note{font-size:11.5px;color:var(--signal)}'
   + '.alst-facts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 6px;font-size:13px;color:var(--ink-2)}'
   + '.alst-fact{display:inline-flex;align-items:center;gap:5px}'
   + '.alst-ls{padding:1px 8px;border-radius:6px;font-size:12.5px;font-weight:600}'
@@ -10919,6 +11139,45 @@ function lsNote(a) {
   return { k, text };
 }
 const yn = (v) => v === 'Yes' || v === true ? 'yes' : v === 'No' || v === false ? 'no' : 'unk';
+// The Taranis score of an allocator (4 Dec 2026): the same table as Opportunities (taranisScore / qualOfScore):
+// long/short 40, Technology 45, emerging managers 10, Space 5; Matched from 85, Review from 40. Read from what the
+// enriched file states (its "Equity / long-short in scope" line, its Tech and Emerging columns) and, where the
+// allocator is already an Opportunities card, that card's own verdict when a person set it. The file's Tech column
+// is the enrichment's reading, not a With Intelligence quote: shown as such. Display only: nothing is written.
+function allocScore(a) {
+  if (!a) return null;
+  if (a.verdict_source === 'manual' && a.verdict) {
+    const s = a.fit_score === null || a.fit_score === undefined || a.fit_score === '' ? null : Number(a.fit_score);
+    return { q: String(a.verdict).toLowerCase(), s, L: null, T: null, E: null, S: null, person: true };
+  }
+  if (a.hf_evidence === 'no' || a.hf_evidence === 'not_allocator') return { q: 'rejected', s: 0, L: false, T: false, E: false, S: false };
+  const L = lsNote(a).k === 'yes';
+  const T = yn(a.tech) === 'yes' || a.is_tech_investor === true;
+  const E = yn(a.emerging) === 'yes';
+  const S = a.is_space === true;
+  const s = taranisScore(L, T, S, E);
+  const q = qualOfScore(s, false);
+  return { q, s: q === 'needs_data' ? null : s, L, T, E, S, techProfile: TECH_QUOTE.test(String(a.tech_signal || '')) };
+}
+const ALLOC_Q_ORDER = { matched: 0, uncertain: 1, low: 2, needs_data: 3, rejected: 4 };
+// Best first: verdict, then score, then name.
+const allocBest = (a, b) => {
+  const x = allocScore(a), y = allocScore(b);
+  return ((ALLOC_Q_ORDER[x.q] ?? 5) - (ALLOC_Q_ORDER[y.q] ?? 5)) || ((y.s ?? -1) - (x.s ?? -1)) || String(a.name).localeCompare(String(b.name));
+};
+function allocScoreLine(a) {
+  const r = allocScore(a);
+  const label = { matched: 'Matched', uncertain: 'Review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[r.q] || r.q;
+  const line = el('div', { class: 'alst-score q-' + r.q, title: 'Taranis score: long/short 40, Technology 45, emerging managers 10, Space 5. Matched from 85%, Review from 40%.' },
+    el('b', null, label + (r.s === null || r.s === undefined ? '' : ' · ' + Math.round(r.s * 100) + '%')));
+  if (r.person) line.appendChild(el('span', null, ' — set by a person on the Opportunities card'));
+  else {
+    const bits = [['Long/short', r.L], ['Tech', r.T], ['Emerging', r.E], ['Space', r.S]].map(([k, v]) => (v ? '✓ ' : '– ') + k);
+    line.appendChild(el('span', null, '  ' + bits.join('  ')));
+    if (r.T && !r.techProfile) line.appendChild(el('div', { class: 'alst-score-note' }, 'Tech from the enriched file only — profile not yet confirmed.'));
+  }
+  return line;
+}
 const ALIST_GROUPS = [
   ['tier', 'Tier', [['all', 'All'], ['1', 'Strong'], ['2', 'Tech'], ['3', 'Emerging Managers'], ['4', 'Opportunities']],
     (r, v) => v === 'all' || String(r.tier) === v],
@@ -10969,6 +11228,7 @@ function allocListCard(a) {
   head.appendChild(el('h4', { class: 'alc-name' }, a.name));
   head.appendChild(tierBadge(a.tier));
   card.appendChild(head);
+  card.appendChild(allocScoreLine(a));
   const ls = lsNote(a);
   const facts = el('div', { class: 'alst-facts' });
   facts.appendChild(el('span', { class: 'alst-fact' }, 'Tech ', yesNoBadge(a.tech)));
@@ -11044,6 +11304,7 @@ function preqinCard(a) {
   if (a.emerging === 'Yes') tags.push(['t3', 'Emerging Managers']);
   for (const [c, l] of tags) head.appendChild(el('span', { class: 'icn-tag ' + c }, l));
   card.appendChild(head);
+  card.appendChild(allocScoreLine(a));
   if (a.iconn_bot_data) {
     card.appendChild(el('div', { class: 'pq-k' }, hasPreqinProfile(a) ? 'Preqin profile (from the file)' : 'iConnections data (from the file)'));
     card.appendChild(el('div', { class: 'icn-notes' }, linkText(a.iconn_bot_data)));
@@ -11066,7 +11327,8 @@ function renderPreqinAllocators(body) {
   clear(body); ensureAllocCss();
   if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading Preqin…')); if (!ALLOC.loading) loadAllocators(); return; }
   if (ALLOC.error) { body.appendChild(empty('Could not load Preqin', ALLOC.error)); return; }
-  const rows = (ALLOC.rows || []).filter(r => r.preqin_url).sort((a, b) => (a.tier - b.tier) || String(a.name).localeCompare(String(b.name)));
+  // 4 Dec 2026: best Taranis score first (allocBest).
+  const rows = (ALLOC.rows || []).filter(r => r.preqin_url).sort(allocBest);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'Allocators with an iConnections Preqin profile appear here once the enriched file is loaded.')); return; }
   const host = el('div', { class: 'pq-tab' });
   const pass = (r, except) => (except === 'tier' || PQ.tier === 'all' || String(r.tier) === PQ.tier)
@@ -11109,6 +11371,7 @@ function iconnAllocCard(a) {
   if (a.emerging === 'Yes') tags.push(['t3', 'Emerging Managers']);
   for (const [c, l] of tags) head.appendChild(el('span', { class: 'icn-tag ' + c }, l));
   card.appendChild(head);
+  card.appendChild(allocScoreLine(a));
   const checks = el('div', { class: 'icn-checks' });
   const check = (on, label, title) => el('span', { class: 'icn-check ' + (on ? 'on' : 'off'), title }, el('span', { class: 'mk' }, on ? '✓' : ''), label);
   checks.appendChild(check(a.wi_match_status === 'Correct', 'With Intelligence profile matched',
@@ -11133,12 +11396,17 @@ function renderIconnAllocators(body) {
   clear(body); ensureAllocCss();
   const top = el('div', { class: 'alc-bar' });
   top.appendChild(el('button', { class: 'btn btn-sm', onclick: () => pickAllocatorFile() }, 'Upload enriched file'));
+  // The iConnections contact list (moved here from Opportunities, 4 Dec 2026). Read-only, as before.
+  top.appendChild(el('button', { class: 'btn btn-sm btn-quiet', onclick: () => importIconnections(),
+    title: 'Compares an iConnections .xlsx export (the contact list) with your opportunities and shows which allocator matches which. Adds and changes nothing.' },
+    'Match an iConnections export'));
   top.appendChild(el('span', { class: 'alc-muted', style: 'font-size:12.5px' }, 'Dry run first: nothing is written until you confirm.'));
   body.appendChild(top);
   if (ALLOC.upload) body.appendChild(allocUploadPanel());
   if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading iConnections…')); if (!ALLOC.loading) loadAllocators(); return; }
   if (ALLOC.error) { body.appendChild(empty('Could not load iConnections', ALLOC.error)); return; }
-  const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocSort);
+  // 4 Dec 2026: best Taranis score first (allocBest).
+  const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocBest);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'iConnections allocators appear here once the enriched file is uploaded.')); return; }
   const host = el('div', { class: 'icn-tab' });
   const draw = (keepFocus) => {
@@ -11728,7 +11996,7 @@ function iconnRep(f) {
 // Verdict words on this page, the same as the filters: "Review" for
 // uncertain (the name-match states now live under Checks, 11 Nov 2026).
 const ICONN_VERDICT = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'],
-                       ['needs_data', 'No signals'], ['rejected', 'Rejected']];
+                       ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected']];
 const iconnVerdictLabel = (v) => ((ICONN_VERDICT.find(x => x[0] === v) || [])[1] || String(v || '').replace(/_/g, ' '));
 const ICONN_TIER = { matched: 0, review: 1, none: 2 };
 
@@ -11828,11 +12096,11 @@ function iconnFitCell(f, fx) {
   const btn = el('button', { class: 'ic-fitbtn', type: 'button', 'aria-expanded': 'false',
     title: 'Show the stored score and the criteria the record shows' });
   if (needsData && m) {
-    btn.append(...critMeter(m));
+    btn.append(...critMeter(m, { noButton: true }));
   } else if (fx.fit !== null) {
     btn.appendChild(el('span', { class: 'ic-score' + (fx.whose === 'candidate' ? ' cand' : '') }, Math.round(fx.fit * 100) + '%'));
   } else {
-    btn.appendChild(el('span', { class: 'ic-dash' }, needsData ? 'no signals' : 'no score'));
+    btn.appendChild(el('span', { class: 'ic-dash' }, needsData ? 'no data available' : 'no score'));
   }
   if (fx.whose === 'candidate') btn.appendChild(el('div', { class: 'ic-meth' }, 'candidate\u2019s, not confirmed'));
   btn.appendChild(el('div', { class: 'ic-meth ic-why' }, 'details'));
@@ -11861,7 +12129,7 @@ function iconnFitDetail(fx) {
   box.appendChild(el('div', null, 'Status: ' + (iconnVerdictLabel(status) || '\u2014')));
   if (m) {
     box.appendChild(el('div', { class: 'ic-fitk', style: 'margin-top:8px' },
-      status === 'needs_data' ? 'What the record shows (no signals yet)' : 'Criteria in the record'));
+      status === 'needs_data' ? 'What the record shows (no data available on the platform yet)' : 'Criteria in the record'));
     box.appendChild(critRows(m));
   } else if (!DEMO) {
     box.appendChild(el('div', { class: 'ic-meth' }, 'Criteria not loaded. Open the opportunity to see them.'));
@@ -12035,7 +12303,7 @@ function iconnResults(body) {
   const wiCertain = (f) => { const w = iconnWiOf(f) || {}; return !!w.wi_id && w.certain !== false; };
   const onWi = (f) => !inList(f) && wiCertain(f);
   const notFound = (f) => !inList(f) && !wiCertain(f);
-  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'], ['needs_data', 'No signals'], ['rejected', 'Rejected']];
+  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'], ['needs_data', 'No data available on the platform'], ['rejected', 'Rejected']];
   const keepBy = { all: () => true, list: inList, wi: onWi, notfound: notFound,
     'chk:dup': ICONN_DUP, 'chk:conflict': (f) => !!f.conflicts, 'chk:review': (f) => f.bucket === 'review' };
   for (const [v] of VERDICTS) keepBy['list:' + v] = (f) => inList(f) && verdictOf(f) === v;

@@ -12,6 +12,8 @@ const start = src.indexOf('const RE_THEMES_LINE = ');
 const end = src.indexOf('\n}\n', src.indexOf('function techTier(m)', start)) + 3;
 const ctx = {
   // Stand-ins for the app's own helpers that techTierOfRow calls.
+  techFromProfile: (m) => !!(m && m.evidence && m.evidence.wi_profile_tech === true),
+  TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/,
   evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {},
   techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')),
   techOf: (m) => !!(m && (m.is_tech_investor === true || /\b(tech|technology|ai)\b/i.test(m.intention_summary || '')))
@@ -63,4 +65,10 @@ test('a direct statement checked as not in a hedge fund intention is tier 2 (evi
   const r = grok('with a focus on investments in technology and healthcare.');
   assert.equal(ctx.techTier(r), 1);
   assert.equal(ctx.techTier(Object.assign({}, r, { evidence: { tech_not_hf_intention: 'Checked 12 Nov 2026' } })), 2);
+});
+
+test('a Central Bot profile quote is tier 1 (stated) and its themes line tier 2 (4 Dec 2026)', () => {
+  const cb = (q) => ({ is_tech_investor: true, tech_signal: 'With Intelligence profile (Central Bot): "' + q + '"' });
+  assert.equal(ctx.techTier(cb('Defense and Space, Security, Artificial Intelligence, Energy Generation')), 1);
+  assert.equal(ctx.techTier(cb("The investor's primary investment themes over the next 12-18 months focus on AI")), 2);
 });

@@ -121,7 +121,8 @@ const linkMgr = linkLabels.some(l => /^view (manager|fund)$/i.test(l));
 const linkInv = linkLabels.some(l => /^view investor$/i.test(l)) || /withintelligence\.com\/(explore\/)?investors\//i.test(String(m.view_investor_url || ''));
 const headline = linkLabels.filter(l => l && !/^view /i.test(l)).join(' | ') || String(m.intention_summary || '');
 const MGR_EVENT = /\b(launch(es|ed|ing)?|unveils?|debuts?|startup|start-up|spins? (out|off)|spin-?(out|off)|posts?|net (in)?flows|returned|takes on|taps|hires?|names|appoints?|joins|promotes?|rebrands?|shutters?|winds? down)\b/i;
-const PLACES_MONEY = /allocat|commit|\bsearch(es|ing)?\b|\bseeks?\b|\beyes?\b|\bplans?\b|\bconsider|\binvest(s|ing|ment)?\b|\bwants?\b|\bmandates?\b|\brfp\b|\bseed(s|ed|ing)?\b|\bbacks?\b|\bfavou?rs?\b|\bprefers?\b|\binvestors? (target|seek|eye)\w*/i;
+// 4 Dec 2026: an allocator "evaluating new HF hires" places money (Sacramento, 2 Dec); "hires" there are manager hires.
+const PLACES_MONEY = /allocat|commit|\bevaluat\w*|\b(hf|hedge fund|manager) hires\b|\blook(s|ing)? for\b|\bsearch(es|ing)?\b|\bseeks?\b|\beyes?\b|\bplans?\b|\bconsider|\binvest(s|ing|ment)?\b|\bwants?\b|\bmandates?\b|\brfp\b|\bseed(s|ed|ing)?\b|\bbacks?\b|\bfavou?rs?\b|\bprefers?\b|\binvestors? (target|seek|eye)\w*/i;
 const mgrByLinks = linkMgr && !linkInv && !PLACES_MONEY.test(headline);   // a seeder "backs startups": kept
 const mgrByHead = !linkInv && !ttype && MGR_EVENT.test(headline) && !PLACES_MONEY.test(headline);
 if (mgrByLinks || mgrByHead) {
@@ -198,7 +199,7 @@ const newestNoLS = !!(evObj.newest_intention_criteria && typeof evObj.newest_int
 let eqHow = null;
 if (!evObj.equity_not_long_short) {
   const own = [m.intention_summary, m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' ').toLowerCase();
-  for (const sen of own.split(/(?<=[.!?;\u2022])\s+/)) {
+  for (const sen of own.split(/(?<=[.!?;•])\s+/)) {
     if (HF_WORD.test(sen) && /\b(fundamental )?equit(y|ies)\b/.test(sen.replace(EQ_NOT, ' '))) { eqHow = evObj.equity_review_only ? 'review' : 'text'; break; }
   }
   if (!eqHow && evObj.equity_long_short) eqHow = evObj.equity_review_only ? 'review' : 'quote';
@@ -240,9 +241,22 @@ const techText = TECH.test(techTxt.replace(TECH_NAME, ' ').replace(TECH_PLURAL, 
 // Technology as the console reads it (techOf): a person's Tech choice decides; otherwise the text, or a profile
 // quote already on the row (is_tech_investor true). A quote or a person's yes is "quoted" (techQuoted).
 const TECH_BY_PERSON = /^Set by a person/.test(String(m.tech_signal || ''));
-const tech = TECH_BY_PERSON && typeof m.is_tech_investor === 'boolean' ? m.is_tech_investor : (techText || m.is_tech_investor === true);
+// 4 Dec 2026, fourth step (same as the console's techFromProfile): technology confirmed on the With Intelligence
+// profile itself: the list flag wi_profile_tech, a tech industry on the profile, or the stored quote found in the
+// stored profile text.
+const WI_TECH_INDUSTRY = /^(technology|information technology|software|artificial intelligence|internet|telecommunications? ?(and|&)? ?technology|semiconductors?|fintech|cyber ?security)$/i;
+const techProfile = (() => {
+  if (evObj.wi_profile_tech === true) return true;
+  if ((Array.isArray(evObj.wi_industries) ? evObj.wi_industries : []).some(x => WI_TECH_INDUSTRY.test(String(x).trim()))) return true;
+  const prof = [evObj.wi_summary, evObj.wi_themes_line, JSON.stringify(evObj.wi_intentions || '')].filter(Boolean).join(' ');
+  if (!prof || m.is_tech_investor !== true) return false;
+  const q = String(m.tech_signal || '').replace(/^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, '').replace(/^\([^)]*\)\s*\|?\s*/, '').replace(/["“”]$/, '').trim();
+  const norm = s => String(s).toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
+  return q.length >= 25 && norm(prof).includes(norm(q.slice(0, 60)));
+})();
+const tech = TECH_BY_PERSON && typeof m.is_tech_investor === 'boolean' ? m.is_tech_investor : (techText || m.is_tech_investor === true || techProfile);
 const techQuoted = TECH_BY_PERSON ? m.is_tech_investor === true
-  : (m.is_tech_investor === true && /^With Intelligence profile \((Grok|theme line)\): "/.test(String(m.tech_signal || '')));
+  : ((m.is_tech_investor === true && /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/.test(String(m.tech_signal || ''))) || techProfile);
 const excl   = EXCL.test(mandateTxt);
 // Checked, no matching strategy (13 Nov 2026; same rule as the console's noMatchingStrategy): hedge-fund
 // strategies are stated (as tags, or in an alert text about hedge funds) and none is long/short, quant, tech or
@@ -287,7 +301,7 @@ else if (L)      { hard_status = 'uncertain'; band = 'strong'; notes.push('Long/
 else if (theme)  { hard_status = 'uncertain'; band = 'tech';   notes.push('No long/short stated, ' + (tech ? 'technology' : 'space') + ' interest'); }
 else if (mismatch) { hard_status = 'uncertain'; band = 'low'; notes.push('Checked, no matching strategy (CTA/macro/market-neutral or other hedge-fund strategies only) - scored on its other signals'); }
 else if (m.open_to_emerging_managers === true) { hard_status = 'uncertain'; band = 'low'; notes.push('Only open to emerging managers - low fit'); }
-else             { hard_status = 'uncertain'; band = 'needs_data';  needs_data_reason = 'No signals: no long/short, technology, space or emerging-manager signal (With Intelligence check pending)'; notes.push('No signals yet - With Intelligence check pending'); }
+else             { hard_status = 'uncertain'; band = 'needs_data';  needs_data_reason = 'No data available on the platform: no long/short, technology, space or emerging-manager signal (With Intelligence check pending)'; notes.push('No data available on the platform yet - With Intelligence check pending'); }
 
 return { json: { ...m,
   hard_status,

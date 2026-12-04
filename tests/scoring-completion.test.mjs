@@ -1,0 +1,103 @@
+// 4 Dec 2026 scoring completion: the scoring table in the console and WI 01 (parity), the fourth techOf() step
+// (technology confirmed on the With Intelligence profile), the alert-text-only note / sort, and "No data available
+// on the platform"; the schema-37 guard holds at 0.84, not 0.74.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const grab = (a, b) => { const i = src.indexOf(a); if (i < 0) throw new Error('missing ' + a); return src.slice(i, src.indexOf(b, i)); };
+const ctx = { Intl, el: () => ({}), htmlToText: (s) => String(s || ''), cleanText: String, session: null, DEMO: true };
+vm.createContext(ctx);
+vm.runInContext([
+  grab('const jsonArr', '\n};') + '\n};', grab('function scoreText', '\n}') + '\n}', grab('const KNOWN_MANAGERS', '\n'),
+  grab('const REGION_NAMES', '// WI\'s tags and types as words'), grab('const TARANIS_CRITERIA', '/* Whether the allocator'),
+  grab('function taranisScorecard', 'const MARK'), grab('const MATCH_CRITERIA', 'function ensureMatchCss'),
+  'this.rescore = rescore; this.techOf = techOf; this.techQuoted = techQuoted; this.techFromProfile = techFromProfile;'
+  + 'this.techAlertOnly = techAlertOnly; this.TECH_ALERT_NOTE = TECH_ALERT_NOTE; this.taranisScore = taranisScore; this.qualOfScore = qualOfScore;'
+].join('\n'), ctx);
+
+const base = { investor_tag: 'Intentions', investor_type: 'Pension Fund', hf_evidence: 'confirmed', asset_classes: ['Hedge Funds'] };
+
+test('the scoring table: L 40, T 45, L+T 85, L+T+E 95, all four 100; Matched from 85, Review from 40', () => {
+  const s = (L, T, S, E) => ctx.taranisScore(L, T, S, E);
+  assert.equal(s(true, false, false, false), 0.40); assert.equal(ctx.qualOfScore(0.40), 'uncertain');
+  assert.equal(s(false, true, false, false), 0.45); assert.equal(ctx.qualOfScore(0.45), 'uncertain');
+  assert.equal(s(true, true, false, false), 0.85); assert.equal(ctx.qualOfScore(0.85), 'matched');
+  assert.equal(s(true, true, false, true), 0.95);
+  assert.equal(s(true, true, true, true), 1);
+  assert.equal(ctx.qualOfScore(0.39), 'low');
+  assert.equal(ctx.qualOfScore(0), 'needs_data');
+});
+
+test('techOf step 4: a technology industry on the With Intelligence profile counts, and counts as confirmed', () => {
+  const m = { ...base, intention_summary: 'Seeking long/short equity managers.', evidence: { wi_investor_id: '1', wi_industries: ['Technology', 'Healthcare'] } };
+  assert.equal(ctx.techFromProfile(m), true);
+  assert.equal(ctx.techOf(m), true);
+  assert.equal(ctx.techQuoted(m), true);
+  assert.equal(ctx.techAlertOnly(m), false);
+});
+
+test('techOf step 4: the list flag wi_profile_tech (schema-37) confirms a verified quote stored without the prefix', () => {
+  const m = { ...base, is_tech_investor: true, tech_signal: 'Defense and Space, Security, Artificial Intelligence, Energy Generation',
+    evidence: { wi_investor_id: '2', wi_profile_tech: true } };
+  assert.equal(ctx.techQuoted(m), true);
+  assert.equal(ctx.techAlertOnly(m), false);
+  // Without the flag the same row is alert-text-only technology (scored in full, flagged on the card).
+  const n = { ...m, evidence: { wi_investor_id: '2' } };
+  assert.equal(ctx.techOf(n), true);
+  assert.equal(ctx.techQuoted(n), false);
+  assert.equal(ctx.techAlertOnly(n), true);
+});
+
+test('a stored quote found in the stored profile summary is confirmed on the full row', () => {
+  const quote = 'The investor’s primary investment themes over the next 12-18 months focus on artificial intelligence';
+  const m = { ...base, is_tech_investor: true, tech_signal: quote,
+    evidence: { wi_investor_id: '3', wi_summary: 'Profile. ' + quote.replace('’', "'") + ' and energy.' } };
+  assert.equal(ctx.techFromProfile(m), true);
+});
+
+test('alert-text technology scores in full (45%, no cap) and is marked as alert text only', () => {
+  const m = { ...base, intention_summary: 'Looking for technology-focused hedge fund managers.', evidence: {} };
+  const r = ctx.rescore(m);
+  assert.equal(r.s, 0.45);
+  assert.equal(r.q, 'uncertain');
+  assert.equal(ctx.techAlertOnly(m), true);
+  assert.equal(ctx.TECH_ALERT_NOTE, 'Tech signal from alert text only — profile not yet confirmed.');
+});
+
+test('a person’s Tech choice decides and is never "alert text only"', () => {
+  const m = { ...base, is_tech_investor: true, tech_signal: 'Set by a person: someone, 2026-12-04', evidence: {} };
+  assert.equal(ctx.techOf(m), true);
+  assert.equal(ctx.techAlertOnly(m), false);
+  const no = { ...m, is_tech_investor: false, intention_summary: 'technology' };
+  assert.equal(ctx.techOf(no), false);
+});
+
+test('"No data available on the platform" replaces "No signals" in every label the console shows', () => {
+  assert.ok(!/'No signals'/.test(src), 'no "No signals" label left');
+  assert.ok(src.includes("needs_data: 'no data available on the platform'"));
+  assert.ok(src.includes("['needs_data', 'No data available on the platform']"));
+});
+
+test('best match first puts alert-text-only technology below confirmed technology within a verdict', () => {
+  assert.ok(/const best = then\(orderBy\(sortVerdict, 1\), orderBy\(softLast, 1\), orderBy\(sortFit, -1\)/.test(src));
+});
+
+test('WI 01 has the same fourth technology step as the console', () => {
+  const wi = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.meta.url), 'utf8');
+  assert.ok(wi.includes('evObj.wi_profile_tech === true'));
+  assert.ok(wi.includes('m.is_tech_investor === true || techProfile'));
+  const re = (s, name) => (s.match(new RegExp(name + ' = (\\/[^\\n]+\\/i);')) || [])[1];
+  assert.equal(re(wi, 'const WI_TECH_INDUSTRY'), re(src, 'const RE_WI_TECH_INDUSTRY'));
+});
+
+test('schema-37: the hold is 0.84 (below the 0.85 Matched line), never 0.74, and the guard skips manual and merged rows', () => {
+  const sql = readFileSync(new URL('../schema-37-scoring-completion.sql', import.meta.url), 'utf8');
+  assert.ok(/if new\.new_fit_score >= 0\.85 then new\.new_fit_score := 0\.84; end if;/.test(sql));
+  assert.ok(!/:= 0\.74/.test(sql));
+  assert.ok(/coalesce\(new\.verdict_source, ''\) = 'manual' then return new/.test(sql));
+  assert.ok(/coalesce\(new\.validation_status, ''\) = 'merged' then return new/.test(sql));
+  assert.ok(sql.includes('wi_profile_tech'));
+});

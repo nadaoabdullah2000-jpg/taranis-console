@@ -16,7 +16,7 @@ const store = {};
 const ctx = { Date, Number, JSON, Intl, Array, String, isFinite,
   localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
   OPPS_COUNTRY_NAMES: { GB: 'United Kingdom', US: 'United States', CH: 'Switzerland' },
-  techOf: () => false, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
+  techOf: () => false, techAlertOnly: (m) => !!(m && m._soft), cardTechAlertOnly: (m) => !!(m && m._soft), techFromProfile: () => false, TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
   // The verdict as app.js reads it, and the criteria met (given on the test rows).
   bandOf: (m) => String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase(),
   critOf: (m) => (m && m._crit) || [false, false, false],
@@ -158,4 +158,14 @@ test('best match first: within Matched, long/short equity before equity hedge be
     tech_signal: 'Set by a person: x' });
   const out = ctx.sortMandates([r(1, 3), r(2, 1), r(3, 2)], 'best').map(m => m.id);
   assert.deepEqual(out, [2, 3, 1]);
+});
+
+test('best match first: alert-text-only technology sorts below confirmed technology within a verdict, whatever the score (4 Dec 2026)', () => {
+  const rows = [
+    { id: 30, new_qualification: 'matched', new_fit_score: 1, _soft: true },
+    { id: 31, new_qualification: 'matched', new_fit_score: 0.85 },
+    { id: 32, new_qualification: 'uncertain', new_fit_score: 0.6, _soft: true },
+    { id: 33, new_qualification: 'uncertain', new_fit_score: 0.45 }
+  ];
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [31, 30, 33, 32]);
 });

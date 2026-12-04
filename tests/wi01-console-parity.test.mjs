@@ -123,3 +123,26 @@ test('wired as in n8n: the input is the Load Investor Evidence row and the alert
   assert.equal(none.score_band, wi01(Object.assign({}, base, { asset_classes: ['Hedge Funds', 'Equity'], strategies: [],
     intention_summary: 'Wyoming Retirement System names a new deputy CIO.', investor_tag: 'Intentions' })).score_band);
 });
+
+// 4 Dec 2026: representative cases, each on both the console and WI 01 end to end, with the expected verdict.
+const CB = { is_tech_investor: true, tech_signal: 'With Intelligence profile (Central Bot): "Defense and Space, Security, Artificial Intelligence, Energy Generation"' };
+const link = (label, inv) => ({ source_links: [{ label, url: '' }].concat(inv ? [{ label: 'View investor', url: '' }] : []) });
+const expected = {
+  'Central Bot profile quote + long/short': [[LS, CB], 'matched', 0.85],
+  'Central Bot profile quote alone': [[CB], 'uncertain', 0.45],
+  'equity tag counts as long/short': [[{ strategies: ['equity'] }], 'uncertain', 0.40],
+  'explicit long-only (checked)': [[{ strategies: ['equity'], evidence: { wi_investor_id: '1', equity_not_long_short: 'long-only' } }], null, null],
+  'manager news by headline': [[{ evidence: {}, investor_type: null, intention_summary: '', ...link('Acme Capital launches new macro fund', false) }], 'rejected', 0],
+  'allocator evaluating new HF hires': [[{ evidence: {}, investor_type: null, intention_summary: 'System looking for opportunities to increase returns with up to two hires possible', ...link('Sacramento evaluating new HF hires next year', false) }], 'needs_data', null],
+  'hedge fund evidence: not an allocator': [[LS, TECH, { hf_evidence: 'not_allocator' }], 'rejected', 0],
+  'hedge fund evidence: confirmed match': [[LS, TECH, { hf_evidence: 'confirmed' }], 'matched', 0.85],
+  'no data': [[{ intention_summary: 'Plans new hedge fund commitments.' }], 'needs_data', null]
+};
+for (const [name, [parts, q, s]] of Object.entries(expected)) {
+  test('representative case, console = WI 01' + (q ? ' = ' + q : '') + ': ' + name, () => {
+    const [c, w] = both(Object.assign({}, base, ...parts));
+    assert.deepEqual(w, c);
+    if (q) assert.deepEqual(c, [q, s]);
+    if (name.startsWith('explicit long-only')) assert.notEqual(c[0], 'matched');
+  });
+}
