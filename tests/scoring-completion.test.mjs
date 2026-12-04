@@ -80,8 +80,8 @@ test('"No data available on the platform" replaces "No signals" in every label t
   assert.ok(src.includes("['needs_data', 'No data available on the platform']"));
 });
 
-test('best match first: the three criteria (Strong, Tech, Emerging Managers), then the verdict, then fit, then alert-text-only last', () => {
-  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
+test('best match first: the three criteria, then the investment intention, then the verdict, then fit, then alert-text-only last', () => {
+  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentRank, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
 });
 
 test('one Opportunities card: allocators from the file go through matchCard like pipeline mandates (no second layout)', () => {
@@ -132,8 +132,9 @@ test('a person’s "Waiting for decision" / "Send to review" is stored as Review
   assert.deepEqual(JSON.parse(JSON.stringify(ctx2.verdictPatch(m, 'matched'))), { new_qualification: 'matched', new_fit_score: 0.95 });
 });
 
-test('a manual card reads "Decision: ..." and gives today’s calculation on its own labelled line, also when only the score differs', () => {
-  assert.ok(src.includes("const qLabel = manualRow ? 'Decision: '"));
+test('a manual card reads "Stored decision (set by a person, date): ..." and gives today’s calculation on its own labelled line, also when only the score differs', () => {
+  assert.ok(src.includes("const qLabel = manualRow ? 'Stored decision (set by a person'"));
+  assert.ok(src.includes('is the stored decision, not the state of the data'));
   assert.ok(src.includes("'Calculated today: '"));
   assert.ok(/if \(manual && cur === now && .*=== calc\) return null;/.test(src));
 });

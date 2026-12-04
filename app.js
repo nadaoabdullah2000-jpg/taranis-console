@@ -1312,19 +1312,24 @@ function iconnSection(d, state) {
     if (!f.iconn_status) { add('iConnections name', f.iconn_firm_name); add('iConnections profile', web(f.iconn_profile_url)); }
     add('Website', web(f.website));
     add('LinkedIn', web(f.firm_linkedin));
-    add('Email', f.general_email);
-    add('Phone', f.phone);
+    add('Email', mailLink(f.general_email));
+    add('Phone', telLink(f.phone));
     add('Address', f.address);
     add('Other names', f.other_names);
     if (!f.iconn_status) { add('Notes', f.notes); if (f.read_on) add('Read on', fmtDate(f.read_on)); }
     if (kv.childNodes.length) box.appendChild(kv);
   }
   if (people.length) {
-    box.appendChild(el('table', null,
+    // 4 Dec 2026 (mobile): a table on a wide screen, one card per person on a phone (resp-table + data-label); email
+    // and phone are links; every column and the source are kept.
+    const td = (label, v) => el('td', { 'data-label': label, class: v ? '' : 'empty' }, v || '');
+    box.appendChild(el('table', { class: 'resp-table' },
       el('thead', null, el('tr', null, ['Name', 'Title', 'Email', 'Phone', 'LinkedIn', 'iConnections'].map(h => el('th', null, h)))),
-      el('tbody', null, people.map(p => el('tr', null,
-        el('td', null, p.contact_name || ''), el('td', null, p.title || ''), el('td', null, p.email || ''),
-        el('td', null, p.phone || ''), el('td', null, web(p.linkedin) || ''), el('td', null, web(p.iconn_profile_url) || ''))))));
+      el('tbody', null, people.map(p => el('tr', { title: p.source ? 'Source: ' + p.source : '' },
+        td('Name', p.contact_name || ''), td('Title', p.title || ''), td('Email', mailLink(p.email)),
+        td('Phone', telLink(p.phone)), td('LinkedIn', web(p.linkedin)), td('iConnections', web(p.iconn_profile_url)))))));
+    const srcs = [...new Set(people.map(p => p.source).filter(Boolean))];
+    if (srcs.length) box.appendChild(el('div', { class: 'iconn-srcs' }, 'Source: ' + srcs.join('; ')));
   }
   return box;
 }
@@ -1876,6 +1881,87 @@ function techTier(m) {
   for (const x of (Array.isArray(m._intentions) ? m._intentions : [])) best = Math.min(best, techTierOfRow(x));
   return best;
 }
+
+/* Investment intention (4 Dec 2026): how strongly an allocator's own words match what Taranis looks for, in the
+   user's priority order: 1 Long/Short Equity as a primary strategy, 2 AI as a primary theme, 3 Financial Technology
+   as a primary theme, 4 technology-focused investing. It ranks cards inside a criteria group and is what the card's
+   "Primary strategy / themes / Technology focus" line shows, so the line explains the rank. Display and order only:
+   it never changes a score or a verdict.
+   Each priority gets one level, from what the record actually says (nothing is inferred):
+     primary    - stated as the mandate's own aim: in its intention / requirements text as what it seeks or invests in,
+                  among its own few (<= 3) strategy tags, or inside a line With Intelligence labels "primary / key /
+                  main ... themes"; for technology, a stated technology interest (techTier 1);
+     secondary  - mentioned as one option among others ("other opportunities such as ... are considered", "also"),
+                  in a long strategy menu, in an older stored intention, or (technology) a themes line (techTier 2);
+     incidental - only in passing: operational use ("using AI for ..."), a redemption or reduction, or (technology)
+                  the alert text alone (techTier 3);
+     none       - not mentioned.
+   Sources read (all on the list row and the full row alike): intention_summary, requirements_raw, appetite_raw,
+   strategy tags, the stored profile quote (tech_signal), the With Intelligence themes line and stored intentions.
+   The profile summary (wi_summary) and industry tags are never read here (EVIDENCE_NOT_SCORED).
+   Rank: primary L/S 8, AI 4, FinTech 2, Technology 1 (so a primary L/S outranks any mix of the other three);
+   secondary counts a quarter (2, 1, 0.5, 0.25); incidental and none 0. Sum = intentRank. */
+const RE_I_LS = /\blong[\s\/-]*short equit(?:y|ies)\b|\bequity long[\s\/-]*short\b|\bequity l\/s\b|\bl\/s equit(?:y|ies)\b|\bequity hedge\b/i;
+// "AI" only in capitals (not "ai" inside other words), any case for the spelled-out forms; "AI-driven tools" and the
+// like describe how a firm works, not what it invests in.
+const RE_I_AI = { test: (s) => /\bartificial intelligence\b|\bmachine learning\b|\bgenerative ai\b/i.test(String(s))
+  || /\bA\.?I\b(?![-\s]?(?:driven|enabled|powered|based|tools?)\b)/.test(String(s)) };
+const RE_I_FIN = /\bfin[-\s]?tech\b|\bfinancial technolog(?:y|ies)\b/i;
+const RE_I_PRIMARY_LINE = /\b(?:primary|key|main|core|principal)\b[^.;]{0,40}\b(?:themes?|focus|strateg(?:y|ies))\b/i;
+const RE_I_SEEK = /\b(?:seek(?:s|ing)?|look(?:s|ing)? (?:for|to)|invest(?:s|ing)? in|allocat\w* to|focus(?:es|ed|ing)? on|target(?:s|ing)?|plans? to (?:invest|allocate|commit)|commit\w* to|wants?|interested in|searching for|eyeing|prefers?|favou?rs?)\b/i;
+const RE_I_SECONDARY = /\b(?:other opportunities|also (?:consider|look|open)|(?:are|is|be) considered|as well as|alongside|opportunistic(?:ally)?|among others|may also|could also)\b/i;
+const RE_I_INCIDENTAL = /\b(?:redeem\w*|redemption|exit\w*|dropped|terminat\w*|reduc\w* (?:beta|exposure|its)|cut(?:ting)? back|using (?:ai|artificial intelligence|technology) (?:for|to|in))\b/i;
+const I_LEVEL = { none: 0, incidental: 1, secondary: 2, primary: 3 };
+const I_WEIGHT = { ls: 8, ai: 4, fin: 2, tech: 1 };
+function intentSentences(t) { return String(t || '').replace(/\s+/g, ' ').split(/(?<=[.;!?])\s+|\.(?=[A-Z])/).map(s => s.trim()).filter(Boolean); }
+// The level of one priority (re) across the record's own sources; returns { level, src, quote }.
+function intentLevel(m, re) {
+  const ev = evidenceObj(m);
+  const best = { level: 'none', src: '', quote: '' };
+  const take = (level, src, quote) => { if (I_LEVEL[level] > I_LEVEL[best.level]) { best.level = level; best.src = src; best.quote = String(quote || '').slice(0, 240); } };
+  const own = [m.intention_summary, m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' ');
+  for (const s of intentSentences(own)) {
+    if (!re.test(s)) continue;
+    if (RE_I_INCIDENTAL.test(s)) take('incidental', 'the intention', s);
+    else if (RE_I_SECONDARY.test(s)) take('secondary', 'the intention', s);
+    else if (RE_I_PRIMARY_LINE.test(s) || RE_I_SEEK.test(s)) take('primary', 'the intention', s);
+    else take('secondary', 'the intention', s);
+  }
+  const tags = jsonArr(m.strategies).map(x => String(x).replace(/_/g, ' '));
+  const tagHit = tags.filter(x => re.test(x));
+  if (tagHit.length) take(tags.length <= 3 ? 'primary' : 'secondary', tags.length <= 3 ? 'its strategy tags' : 'its strategy menu (' + tags.length + ' strategies)', tagHit.join(', '));
+  const lines = [['the With Intelligence themes line', ev.wi_themes_line]];
+  if (m.is_tech_investor === true && TECH_QUOTE.test(String(m.tech_signal || ''))) lines.push(['the With Intelligence profile quote', String(m.tech_signal || '').replace(TECH_QUOTE, '')]);
+  for (const [src, text] of lines) for (const s of intentSentences(text)) {
+    if (!re.test(s)) continue;
+    if (RE_I_INCIDENTAL.test(s)) take('incidental', src, s);
+    else if (RE_I_PRIMARY_LINE.test(s)) take('primary', src, s);
+    else take('secondary', src, s);
+  }
+  const older = (Array.isArray(ev.wi_intentions) ? ev.wi_intentions : []).map(x => x && (x.note || x.text || '')).join(' ');
+  for (const s of intentSentences(older)) {
+    if (!re.test(s)) continue;
+    take(RE_I_INCIDENTAL.test(s) ? 'incidental' : 'secondary', 'a stored With Intelligence intention', s);
+  }
+  if (re === RE_I_LS && ev.equity_long_short) take('secondary', 'a stored hedge fund intention', ev.equity_long_short);
+  return best;
+}
+const INTENT_CACHE = new WeakMap();
+function intentOf(m) {
+  if (!m || typeof m !== 'object') return { ls: { level: 'none' }, ai: { level: 'none' }, fin: { level: 'none' }, tech: { level: 'none' }, rank: 0 };
+  if (INTENT_CACHE.has(m)) return INTENT_CACHE.get(m);
+  const rows = [m].concat(Array.isArray(m._intentions) ? m._intentions.filter(x => x && x !== m) : []);
+  const pick = (re) => rows.map(x => intentLevel(x, re)).reduce((a, b) => I_LEVEL[b.level] > I_LEVEL[a.level] ? b : a, { level: 'none', src: '', quote: '' });
+  const t = techTier(m);
+  const tech = t === 1 ? { level: 'primary', src: techSetByPerson(m) ? 'a person’s Tech choice' : 'a stated technology interest' }
+    : t === 2 ? { level: 'secondary', src: 'a themes line' } : t === 3 ? { level: 'incidental', src: 'the alert text only' } : { level: 'none', src: '' };
+  const r = { ls: pick(RE_I_LS), ai: pick(RE_I_AI), fin: pick(RE_I_FIN), tech };
+  const w = (lv, k) => lv === 'primary' ? I_WEIGHT[k] : lv === 'secondary' ? I_WEIGHT[k] / 4 : 0;
+  r.rank = w(r.ls.level, 'ls') + w(r.ai.level, 'ai') + w(r.fin.level, 'fin') + w(r.tech.level, 'tech');
+  INTENT_CACHE.set(m, r);
+  return r;
+}
+function intentRank(m) { return intentOf(m).rank; }
 // Priority (kept): 1 a person's choice, 2 the alert / profile text, 3 the enrichment flag, 4 (4 Dec 2026) a direct
 // check of the With Intelligence profile (techFromProfile).
 function techOf(m, t) {
@@ -2520,7 +2606,7 @@ function critMeter(m, opts) {
   // 4 Dec 2026: a person's verdict reads as a decision, with the score stored when it was made; the current
   // calculation is a separate, labelled line (staleLine), never mixed into this one.
   const manualRow = !!m && m.verdict_source === 'manual' && !m._alloc;
-  const qLabel = manualRow ? 'Decision: ' + ql.charAt(0).toUpperCase() + ql.slice(1)
+  const qLabel = manualRow ? 'Stored decision (set by a person' + (m.verdict_set_at ? ', ' + ymd(m.verdict_set_at) : '') + '): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
     : ql.charAt(0).toUpperCase() + ql.slice(1) + (lowMatch(m) ? ', low match' : '');
   const seg = el('div', { class: 'mcard-seg' });
   for (let i = 0; i < crit.length; i++) seg.appendChild(el('div', { class: 'seg' + (i < score ? ' on' : '') }));
@@ -2545,7 +2631,11 @@ function critMeter(m, opts) {
           'Hedge fund investing not confirmed') : null,
     q !== 'rejected' && cardTechAlertOnly(m) ? techAlertNote(m, opts && opts.noButton) : null,
     staleLine(m),
-    q === 'needs_data' && !staleOf(m) ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
+    // 4 Dec 2026: a person's stored "No data" on a record that has qualifying signals is labelled as the decision, not
+    // as the state of the data (Rotary 1369, McKnight 1384, Textron 1385). The decision itself is not changed.
+    q === 'needs_data' && manualRow && score > 0 ? el('div', { class: 'mcard-nodata mcard-nodata-sig' },
+      'Qualifying signals found (' + score + ' of 3 criteria). “No data available” is the stored decision, not the state of the data.') : null,
+    q === 'needs_data' && !staleOf(m) && !(manualRow && score > 0) ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
 }
 // Database vs card (4 Dec 2026): the card shows the stored verdict and score. When the row's current data (after an
 // enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
@@ -2582,7 +2672,7 @@ function staleLine(m) {
       el('div', null, el('b', null, 'Calculated today: ' + st.now + (st.s === null || st.s === undefined ? ' (no score)' : ' ' + Math.round(st.s * 100) + '%')),
         parts ? ' = ' + parts : '', '. Not applied: the decision above was set by a person'
         + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + (st.sameVerdict ? ' (same verdict, different score).' : '.')),
-      why && why.length > 12 ? el('div', { class: 'mcard-why' }, 'Their reason: “' + (why.length > 180 ? why.slice(0, 178) + '…' : why) + '”') : null,
+      why && why.length > 12 ? el('div', { class: 'mcard-why' }, 'Stored note: “' + (why.length > 180 ? why.slice(0, 178) + '…' : why) + '”') : null,
       el('div', null, 'To apply the calculation, change it with Qualification.'));
   }
   return el('div', { class: 'mcard-stale', title: 'The stored verdict predates the latest data on this row. It changes only through the approved re-score (backed up and logged).' },
@@ -2684,7 +2774,7 @@ function matchCard(m, opts) {
      aumText(m) ? 'AUM ' + aumText(m) : (m.aum_band ? 'AUM ' + cleanText(m.aum_band) : (opts.look === 'alc' ? 'AUM not stated' : ''))]
       .filter(Boolean).join('  \u00B7  ') || '\u00A0'));
   // The Allocators look (4 Dec 2026): the old facts row under the name, on every Opportunities card.
-  if (opts.look === 'alc' && !opts.reject && !effectivelyRejected(m)) card.appendChild(criteriaFacts(m));
+  if (opts.look === 'alc' && !opts.reject && !effectivelyRejected(m)) { card.appendChild(criteriaFacts(m)); card.appendChild(intentLine(m)); }
 
   const rejected = rej0;
   if (rejected) {
@@ -3123,7 +3213,10 @@ function sortMandates(rows, mode) {
   // 2. the verdict (Matched before Under review) within the same count; 3. the highest fit score. A 3/3 card ranks above
   // a 2/3 card even when the 2/3 card is Matched and the 3/3 card is Under review. Alert-text-only technology then
   // breaks ties between equal scores.
-  const best = then(orderBy(crit3Count, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+  // 4 Dec 2026 (evening): within a criteria group, the investment intention (intentRank: primary Long/Short Equity,
+  // then primary AI, primary FinTech, technology focus; secondary mentions a quarter; incidental none) comes before the
+  // verdict and the score. Same order on load, refresh, filters and every view (one comparator).
+  const best = then(orderBy(crit3Count, -1), orderBy(intentRank, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -5195,9 +5288,10 @@ function recordHeaderCard(row, opts) {
   const fit = row._alloc ? (row.new_fit_score ?? null) : sortFit(row);
   const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[band] || 'Under review';
   card.appendChild(el('div', { class: 'alst-score q-' + band },
-    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Decision: ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
+    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Stored decision (set by a person' + (row.verdict_set_at ? ', ' + ymd(row.verdict_set_at) : '') + '): ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
     '  ·  ' + crit3Count(row) + ' of 3 criteria met'));
   card.appendChild(criteriaFacts(row));
+  card.appendChild(intentLine(row, { evidence: true }));
   // 4 Dec 2026 (audit): the same criteria-with-evidence block as the Opportunities card (critRows: long/short,
   // Technology and its source, Space; then the context lines), so a record reads the same on its card and here.
   const crit = row._alloc ? allocCritRows(row) : critRows(row);
@@ -6390,7 +6484,7 @@ RENDER.hedgefunds = function (body) {
             el('div', { class: 'ic-sub' }, m.investor_tag || 'With Intelligence'),
             el('button', { class: 'ic-link', style: 'margin-top:4px', onclick: () => openMandate(m) }, 'Open the record')));
       })));
-    out.appendChild(el('div', { class: 'ic-wrap' }, table));
+    out.appendChild(el('div', { class: 'ic-wrap' }, respTable(table)));
     out.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px;margin-top:14px' },
       'Showing ' + rows.length + ' of ' + all.length + '. The same story sent in several alerts is listed once. '
       + 'None of these is an investor: they stay out of Opportunities, Find and Ask.'));
@@ -9346,7 +9440,7 @@ function investorView(full, m) {
   box.appendChild(section('Summary',
     who ? para(who, true) : null,
     summary ? para(summary) : para('The alert gave no summary.', true),
-    profile && profile !== summary ? para('With Intelligence profile: ' + profile, true) : null));
+    profile && profile !== summary ? profileBlocks(profile) : null));
 
   // Intentions: every distinct intention when the investor has several,
   // otherwise what this one asks for.
@@ -9369,7 +9463,8 @@ function investorView(full, m) {
   const links = jsonArr(full.linkedin_urls).map(String).filter(Boolean);
   box.appendChild(section('Contact person',
     para(asText(full.contact_name) || 'No contact named in the alert.', !asText(full.contact_name)),
-    emails.length ? line('Email', emails.join(', ')) : null,
+    emails.length ? el('div', { class: 'md-emails' }, el('span', { style: 'color:var(--ink-3)' }, 'Email: '),
+      ...emails.flatMap((e, i) => [i ? ', ' : null, mailLink(e)]).filter(Boolean)) : null,
     links.length ? line('LinkedIn', links.join(', ')) : null));
   return box;
 }
@@ -11056,6 +11151,55 @@ function linkText(text, opts) {
 }
 const extLink = (href, label) => href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label || href) : null;
 // With Intelligence profile text is HTML: keep its paragraphs as text, full length.
+// 4 Dec 2026 (mobile): a long With Intelligence profile as headed sections and short paragraphs instead of one block.
+// Every word is kept: the text is only split where the profile itself starts a labelled part ("Investment strategy:",
+// "Assets under management:", "Investor profile description —") and, inside a part, every three sentences.
+const PROFILE_HEAD = /(?:^|(?<=[.!?”"]\s)|(?<=—\s))((?:Investor profile description|Background[^:.]{0,70}|Investment (?:strategy|approach|philosophy|focus|process)|Assets under management|Asset allocation|Portfolio[^:.]{0,30}|Governance|History|Overview|Hedge fund[^:.]{0,30}|Private (?:equity|markets)[^:.]{0,30}|Real (?:estate|assets)[^:.]{0,20}|Key (?:people|facts)|Recent (?:activity|news))\s*(?::|—|-{1,2})\s)/g;
+function profileSections(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const parts = [];
+  let last = 0, head = '';
+  for (const mt of t.matchAll(PROFILE_HEAD)) {
+    const body = t.slice(last, mt.index).trim();
+    if (body || head) parts.push([head, body]);
+    head = mt[1].replace(/\s*(?::|—|-{1,2})\s*$/, '').trim();
+    last = mt.index + mt[0].length;
+  }
+  parts.push([head, t.slice(last).trim()]);
+  return parts.filter(([h, b]) => h || b).map(([h, b]) => {
+    const sents = b.split(/(?<=[.!?])\s+(?=[A-Z“"(])/);
+    const paras = [];
+    for (let i = 0; i < sents.length; i += 3) paras.push(sents.slice(i, i + 3).join(' '));
+    return { head: h, paras: paras.filter(Boolean) };
+  });
+}
+function profileBlocks(text) {
+  const box = el('div', { class: 'md-profile' }, el('h4', { class: 'md-profile-h' }, 'With Intelligence profile'));
+  for (const s of profileSections(text)) {
+    if (s.head) box.appendChild(el('h5', { class: 'md-profile-sh' }, s.head));
+    for (const p of s.paras) box.appendChild(el('p', null, p));
+  }
+  return box;
+}
+// A data table that turns into one card per row on a phone (CSS .resp-table in index.html): each cell is labelled
+// with its column heading. The desktop table is unchanged.
+function respTable(table) {
+  const hs = [...table.querySelectorAll('thead th')].map(th => th.textContent.replace(/[▲▼]/g, '').trim());
+  table.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => {
+    if (!td.hasAttribute('data-label') && hs[i]) td.setAttribute('data-label', hs[i]);
+  }));
+  table.classList.add('resp-table');
+  return table;
+}
+function mailLink(e) {
+  const v = String(e || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? el('a', { href: 'mailto:' + v, class: 'md-mail' }, v) : (v || null);
+}
+function telLink(p) {
+  const v = String(p || '').trim();
+  return v && /\d{4}/.test(v) ? el('a', { href: 'tel:' + v.replace(/[^\d+]/g, ''), class: 'md-tel' }, v) : (v || null);
+}
 function bioText(html) {
   if (!html) return '';
   const d = document.createElement('div'); d.innerHTML = String(html).replace(/<\/p>\s*<p>/gi, '\n\n').replace(/<br\s*\/?>/gi, '\n');
@@ -11804,6 +11948,35 @@ function intelBlock(m, opts) {
 
 /* One Opportunities card for every record (4 Dec 2026): pipeline mandates and allocators from the enriched file go
    through the same matchCard, in the Allocators card look. These are its shared parts. */
+// The investment-intention summary (intentOf), on every Opportunities card and the record page: why it ranks where it
+// does. Primary first, secondary labelled as such; nothing shown that the record does not say.
+const INTENT_NAMES = { ls: 'Long/Short Equity', ai: 'AI', fin: 'Financial Technology' };
+function intentLine(m, opts) {
+  ensureAllocCss();
+  const r = intentOf(m);
+  const box = el('div', { class: 'mcard-intent' });
+  const row = (k, v, title) => box.appendChild(el('div', { class: 'mi-row', title: title || '' }, el('span', { class: 'mi-k' }, k), el('span', { class: 'mi-v' }, v)));
+  const src = (x) => x && x.src ? 'From ' + x.src + (x.quote ? ': “' + x.quote + '”' : '') : '';
+  if (r.ls.level === 'primary') row('Primary strategy', 'Long/Short Equity', src(r.ls));
+  else if (r.ls.level === 'secondary') row('Strategy', 'Long/Short Equity considered (secondary)', src(r.ls));
+  const prim = ['ai', 'fin'].filter(k => r[k].level === 'primary'), sec = ['ai', 'fin'].filter(k => r[k].level === 'secondary');
+  if (prim.length) row('Primary themes', prim.map(k => INTENT_NAMES[k]).join(', '), prim.map(k => INTENT_NAMES[k] + ' — ' + src(r[k])).join('\n'));
+  if (sec.length) row('Secondary themes', sec.map(k => INTENT_NAMES[k]).join(', '), sec.map(k => INTENT_NAMES[k] + ' — ' + src(r[k])).join('\n'));
+  const techTxt = techSetByPerson(m) ? (m.is_tech_investor === true ? 'Confirmed by a person' : 'No (set by a person)')
+    : r.tech.level === 'primary' ? 'Confirmed (stated interest)' : r.tech.level === 'secondary' ? 'Themes line'
+    : r.tech.level === 'incidental' ? 'Alert text only' : 'Not stated';
+  row('Technology focus', techTxt, r.tech.src ? 'From ' + r.tech.src : '');
+  if (!r.ls.level || (r.ls.level === 'none' && !prim.length && !sec.length && r.tech.level === 'none'))
+    box.appendChild(el('div', { class: 'mi-none' }, 'No Long/Short Equity, AI, FinTech or technology focus stated'));
+  // The record page lists the evidence in full.
+  if (opts && opts.evidence) {
+    const ev = el('ul', { class: 'mi-ev' });
+    for (const k of ['ls', 'ai', 'fin']) if (r[k].level !== 'none') ev.appendChild(el('li', null, el('b', null, INTENT_NAMES[k] + ' (' + r[k].level + '): '), src(r[k])));
+    if (r.tech.level !== 'none') ev.appendChild(el('li', null, el('b', null, 'Technology (' + r.tech.level + '): '), 'From ' + r.tech.src));
+    if (ev.childNodes.length) box.appendChild(ev);
+  }
+  return box;
+}
 // The old Allocators facts row: Strong / Tech / Emerging with Yes / No / Not stated badges.
 function criteriaFacts(row) {
   ensureAllocCss();
@@ -12658,7 +12831,7 @@ function iconnResults(body) {
       el('th', { scope: 'col' }, 'Opportunity'),
       sortHead('fit', 'Taranis fit'))),
     el('tbody', null, ...shown.map(f => iconnFirmRow(f, showPeople))));
-  body.appendChild(el('div', { class: 'ic-wrap' }, table));
+  body.appendChild(el('div', { class: 'ic-wrap' }, respTable(table)));
   if (!list.length) body.appendChild(el('p', { class: 'ic-notes', style: 'padding:0;color:var(--ink-3)' }, 'None.'));
   if (shown.length < list.length) {
     body.appendChild(el('button', { class: 'btn btn-sm btn-quiet', style: 'margin-top:8px',

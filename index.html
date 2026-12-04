@@ -117,6 +117,9 @@
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%}
+/* 4 Dec 2026 (mobile): phones must not enlarge text on their own (iOS / Android text autosizing blew the
+   mandate page's long profile text up on a wide page); sizes below are set for phones on purpose. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{
   margin:0; background:var(--paper); color:var(--ink);
   font-family:var(--font-body);
@@ -477,6 +480,39 @@ main{
 .bar i{display:block;height:100%;background:var(--sky);width:0;transition:width .25s}
 
 .banner{background:var(--signal-soft);border:1px solid var(--signal);color:var(--signal);padding:9px 14px;border-radius:6px;font-size:13px;margin-bottom:16px}
+
+/* Investment intention on cards and the record page (4 Dec 2026). */
+.mcard-intent{margin:10px 0 2px;padding:8px 11px;border-radius:8px;background:var(--accent-soft);font-size:13px;line-height:1.45;display:grid;gap:3px}
+.mcard-intent .mi-row{display:grid;grid-template-columns:minmax(118px,max-content) 1fr;gap:10px;align-items:baseline}
+.mcard-intent .mi-k{color:var(--ink-3);font-size:12px}
+.mcard-intent .mi-v{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.mcard-intent .mi-none{color:var(--ink-3)}
+.mcard-intent .mi-ev{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink-2);display:grid;gap:4px}
+.mcard-nodata-sig{color:var(--ink-2);background:var(--rule-2);border-radius:6px;padding:5px 9px;margin-top:6px;font-size:12.5px}
+
+/* A long With Intelligence profile, in headed sections (profileBlocks). */
+.md-profile{margin-top:12px;border-top:1px solid var(--rule);padding-top:10px;max-width:72ch}
+.md-profile-h{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.md-profile-sh{margin:12px 0 4px;font-size:12.5px;font-weight:600;color:var(--ink-3);letter-spacing:.01em}
+.md-profile p{margin:0 0 8px;font-size:14px;line-height:1.6;color:var(--ink-2)}
+.md-mail,.md-tel{color:var(--accent);overflow-wrap:anywhere}
+.iconn-srcs{margin-top:6px;font-size:12px;color:var(--ink-3)}
+
+/* Data tables: a table on a wide screen, one labelled card per row on a phone (respTable / .resp-table). */
+@media (max-width:640px){
+  .ic-wrap{overflow:visible}
+  table.resp-table, .ic-table.resp-table{min-width:0!important;width:100%;border:0}
+  table.resp-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  table.resp-table, table.resp-table tbody, table.resp-table tr, table.resp-table td{display:block;width:auto!important}
+  table.resp-table tr{border:1px solid var(--rule);border-radius:10px;padding:8px 12px;margin:0 0 10px;background:var(--card)}
+  table.resp-table td{border:0!important;padding:4px 0!important;display:grid;grid-template-columns:96px 1fr;gap:10px;overflow-wrap:anywhere;font-size:14px}
+  table.resp-table td::before{content:attr(data-label);color:var(--ink-3);font-size:12px;padding-top:2px}
+  table.resp-table td.empty{display:none}
+  table.resp-table td:first-child{font-weight:600}
+  /* Any other table keeps its columns but scrolls inside its own box rather than widening the page. */
+  .body table:not(.resp-table){display:block;max-width:100%;overflow-x:auto}
+  .mcard-intent .mi-row{grid-template-columns:1fr;gap:0}
+}
 .banner b{font-weight:600}
 
 /* ---------- Mobile ---------- */
@@ -508,6 +544,18 @@ main{
   .callout-v{font-size:13.5px}
   .btn{padding:9px 13px;font-size:13.5px}
   .btn-sm{padding:6px 10px;font-size:12.5px}
+  /* Record pages on a phone (4 Dec 2026): calm sizes, room between sections, nothing wider than the screen. */
+  .body{padding-left:14px;padding-right:14px}
+  .head h2, #pg-title{font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+  .alc-card{padding:14px 14px;border-radius:10px}
+  .md-sec{margin-bottom:14px}
+  .md-sec p, .md-sec li{font-size:14px;line-height:1.6}
+  .md-sec h3{font-size:16px!important}
+  .alc-sub-h{font-size:11.5px}
+  .alc-q{min-width:0;width:100%;margin-left:0}
+  .md-links{display:flex;flex-wrap:wrap;gap:6px 12px}
+  #pg-body, .body > div{max-width:100%;min-width:0}
+  .iconn-kv{grid-template-columns:minmax(84px,max-content) 1fr!important}
 }
 </style>
 </head>
