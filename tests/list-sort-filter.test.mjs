@@ -16,7 +16,7 @@ const store = {};
 const ctx = { Date, Number, JSON, Intl, Array, String, isFinite,
   localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
   OPPS_COUNTRY_NAMES: { GB: 'United Kingdom', US: 'United States', CH: 'Switzerland' },
-  techOf: () => false, techAlertOnly: (m) => !!(m && m._soft), cardTechAlertOnly: (m) => !!(m && m._soft), techFromProfile: () => false, TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
+  techOf: () => false, techAlertOnly: (m) => !!(m && m._soft), cardTechAlertOnly: (m) => !!(m && m._soft), crit3Count: (m) => (m && m._c3) || 0, techFromProfile: () => false, TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
   // The verdict as app.js reads it, and the criteria met (given on the test rows).
   bandOf: (m) => String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase(),
   critOf: (m) => (m && m._crit) || [false, false, false],
@@ -160,12 +160,16 @@ test('best match first: within Matched, long/short equity before equity hedge be
   assert.deepEqual(out, [2, 3, 1]);
 });
 
-test('best match first: alert-text-only technology sorts below confirmed technology within a verdict, whatever the score (4 Dec 2026)', () => {
+test('best match first: the three criteria first (3/3 above 2/3 whatever the score), then the fit score, then alert-text-only technology as the tie-break (4 Dec 2026)', () => {
   const rows = [
-    { id: 30, new_qualification: 'matched', new_fit_score: 1, _soft: true },
-    { id: 31, new_qualification: 'matched', new_fit_score: 0.85 },
-    { id: 32, new_qualification: 'uncertain', new_fit_score: 0.6, _soft: true },
-    { id: 33, new_qualification: 'uncertain', new_fit_score: 0.45 }
+    { id: 40, new_qualification: 'matched', new_fit_score: 1,    _c3: 2 },
+    { id: 41, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3 },
+    { id: 42, new_qualification: 'matched', new_fit_score: 0.85, _c3: 3 },
+    { id: 43, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, _soft: true },
+    { id: 44, new_qualification: 'matched', new_fit_score: 0.9,  _c3: 1 },
+    { id: 45, new_qualification: 'uncertain', new_fit_score: 0.6, _c3: 3 },
+    { id: 46, new_qualification: 'uncertain', new_fit_score: 0.45, _c3: 0 }
   ];
-  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [31, 30, 33, 32]);
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [41, 43, 42, 40, 44, 45, 46]);
 });
+

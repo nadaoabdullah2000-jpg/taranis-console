@@ -1812,6 +1812,26 @@ function techQuoted(m) {
 function techAlertOnly(m) { return !!m && techOf(m) && !techQuoted(m) && !techSetByPerson(m); }
 // The card's view: alert-text-only unless another alert folded into the card has confirmed technology. The note and
 // the sort both read this, so a card that shows the note always sorts with the alert-only cards.
+// The three Taranis criteria as the cards and the detail page show them (4 Dec 2026), in the Allocators card style:
+// Strong = long/short or quant, Tech = technology, Emerging Managers = open to emerging managers. Display and the sort's
+// first key only: the score is still the table (L 40, T 45, E 10, S 5).
+const CRIT3 = [['Strong', 't1', 'Long/short or quant'], ['Tech', 't2', 'Technology focus'], ['Emerging Managers', 't3', 'Open to emerging managers']];
+function crit3Of(m) {
+  if (!m) return [false, false, false];
+  if (m._alloc && m._allocScore) return [!!m._allocScore.L, !!m._allocScore.T, !!m._allocScore.E];
+  const c = critOf(m);
+  return [!!c[0], !!c[1], emergingOf(m) === 'yes'];
+}
+const crit3Count = (m) => crit3Of(m).filter(Boolean).length;
+function criteriaPills(m) {
+  ensureAllocCss();
+  const v = crit3Of(m);
+  const box = el('div', { class: 'crit3', title: 'The three Taranis criteria: ' + v.filter(Boolean).length + ' of 3 met' });
+  CRIT3.forEach(([label, cls, what], i) => box.appendChild(el('span',
+    { class: 'alc-tier ' + (v[i] ? cls : 'off'), title: what + (v[i] ? ': yes' : ': not stated or no') }, (v[i] ? '✓ ' : '') + label)));
+  box.appendChild(el('span', { class: 'crit3-n' }, v.filter(Boolean).length + '/3'));
+  return box;
+}
 function cardTechAlertOnly(m) {
   // An allocator from the file: its Tech column is the enrichment's reading, confirmed only by a profile quote.
   if (m && m._alloc) return !!(m._allocScore && m._allocScore.T && !m._allocScore.techProfile);
@@ -2483,7 +2503,8 @@ function contextRows(host, m) {
 // fit cell on the iConnections results, so the two always look the same.
 function critMeter(m, opts) {
   ensureMatchCss();
-  const crit  = critOf(m);
+  // 4 Dec 2026: the meter counts the three criteria the list ranks by (Strong, Tech, Emerging Managers).
+  const crit  = crit3Of(m);
   const score = crit.filter(Boolean).length;
   const q     = bandOf(m);
   const ql = (q === 'rejected') ? 'reclaimed' : (BAND_LABEL[q] || q.replace(/_/g, ' '));
@@ -2506,7 +2527,7 @@ function critMeter(m, opts) {
         : capped
         ? 'Looks promising, but hedge fund investing is not confirmed yet, so it stays in Review until it is. Order of "Score: best match first": verdict, score, then criteria met.'
         : 'Fit score. Order of "Score: best match first": verdict, score, then criteria met.' }, fitTxt)),
-    el('b', null, score + ' of ' + crit.length + ' criteria met')), seg,
+    el('b', null, score + ' of ' + crit.length + ' criteria met')), criteriaPills(m), seg,
     q === 'matched' && !sortHf(m)
       ? el('div', { class: 'mcard-hfnote', title: 'With Intelligence does not confirm that this investor buys hedge funds.' },
           'Hedge fund investing not confirmed') : null,
@@ -3058,7 +3079,10 @@ function sortMandates(rows, mode) {
   // 4 Dec 2026: within a verdict, cards whose technology comes from the alert text only sort below the others
   // (confirmed technology, or none needed), whatever their score.
   const softLast = (m) => cardTechAlertOnly(m) ? 1 : 0;
-  const best = then(orderBy(sortVerdict, 1), orderBy(softLast, 1), orderBy(sortFit, -1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+  // 4 Dec 2026 (the user's ranking): within a verdict, the three criteria met (Strong, Tech, Emerging Managers) first:
+  // 3/3, then 2/3, 1/3, 0/3; within each group the highest fit score first. A 3/3 card always ranks above a 2/3 card,
+  // whatever its score. Alert-text-only technology then breaks ties between equal scores.
+  const best = then(orderBy(sortVerdict, 1), orderBy(crit3Count, -1), orderBy(sortFit, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -5107,9 +5131,99 @@ function allocOppCard(m) {
   ensureAllocCss();
   const card = allocListCard(m._alloc);
   card.classList.add('opps-alloc');
+  // The three criteria, in the same pills as the pipeline cards, right under the name.
+  const head = card.querySelector('.alc-head');
+  if (head && head.nextSibling) card.insertBefore(criteriaPills(m), head.nextSibling); else card.appendChild(criteriaPills(m));
   card.appendChild(el('div', { class: 'alc-src' }, 'From the enriched allocator file: not yet a pipeline record. '
-    + 'Its contacts, iConnections and Preqin links are above; the score is the same table as every card.'));
+    + 'The score is the same table as every card.'));
+  card.appendChild(el('div', { class: 'acts', style: 'margin-top:10px' },
+    el('button', { class: 'btn btn-sm', type: 'button', onclick: () => openAllocator(m) }, 'View the allocator')));
   return card;
+}
+
+/* The record page's header (4 Dec 2026), in the Allocators card design: the name, the three criteria as pills, the
+   verdict and score line, the old "Strong / Tech / Emerging" facts row with Yes / No / Not stated badges, type, place,
+   AUM and ticket, and every profile link. Display only; the same for a pipeline mandate and an allocator from the file. */
+function recordHeaderCard(row, opts) {
+  ensureAllocCss();
+  opts = opts || {};
+  const card = el('article', { class: 'alc-card md-head' });
+  card.appendChild(el('div', { class: 'alc-head' }, el('h4', { class: 'alc-name' }, opts.name || investorLabel(row))));
+  card.appendChild(criteriaPills(row));
+  const band = row._alloc ? row.new_qualification : bandOf(row);
+  const fit = row._alloc ? (row.new_fit_score ?? null) : sortFit(row);
+  const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[band] || 'Under review';
+  card.appendChild(el('div', { class: 'alst-score q-' + band },
+    el('b', null, label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
+    '  ·  ' + crit3Count(row) + ' of 3 criteria met'));
+  const yn3 = (i) => {
+    const v = crit3Of(row)[i];
+    if (v) return yesNoBadge(true);
+    if (row._alloc) { const raw = i === 0 ? lsNote(row._alloc).k : yn(i === 1 ? row._alloc.tech : row._alloc.emerging); return yesNoBadge(raw === 'no' ? false : null); }
+    const st = i === 2 ? emergingOf(row) : (critStatus(row)[i] || 'unknown');
+    return yesNoBadge(st === 'no' ? false : null);
+  };
+  card.appendChild(el('div', { class: 'alst-facts' },
+    el('span', { class: 'alst-fact' }, 'Strong ', yn3(0)),
+    el('span', { class: 'alst-fact' }, 'Tech ', yn3(1)),
+    el('span', { class: 'alst-fact' }, 'Emerging ', yn3(2))));
+  const loc = [row.investor_city, row.investor_country ? countryName(row.investor_country) : null].filter(Boolean).join(', ');
+  const aum = aumText(row) ? 'AUM ' + aumText(row) : (row.aum_band ? 'AUM ' + cleanText(row.aum_band) : null);
+  const tick = numOrNull(row.ticket_min_usd) > 0 || numOrNull(row.ticket_max_usd) > 0
+    ? 'Ticket ' + [money(row.ticket_min_usd), money(row.ticket_max_usd)].filter(Boolean).join(' – ') : null;
+  const meta = [row.investor_type ? typeLabel(row.investor_type) : null, loc || null, aum, tick].filter(Boolean);
+  card.appendChild(el('div', { class: 'alc-meta' }, meta.length ? meta.join('  ·  ') : el('span', { class: 'alc-muted' }, 'Type, place and AUM not stated')));
+  const as = row._alloc ? [row._alloc] : (Array.isArray(opts.allocs) ? opts.allocs : []);
+  const links = [
+    row.view_investor_url ? extLink(row.view_investor_url, 'With Intelligence profile') : null,
+    row.view_intention_url ? extLink(row.view_intention_url, 'Intention') : null,
+    row.view_article_url ? extLink(row.view_article_url, 'Article') : null,
+    ...as.map(a => a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null),
+    ...as.map(a => a.preqin_url ? extLink(a.preqin_url, 'Preqin profile') : null),
+    ...as.map(a => !row.view_investor_url && a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null),
+    row.linkedin_url ? extLink(row.linkedin_url, 'LinkedIn') : null].filter(Boolean);
+  if (links.length) { const l = el('div', { class: 'md-links' }); links.forEach(x => l.appendChild(x)); card.appendChild(l); }
+  if (!row._alloc && as.length) card.appendChild(el('div', { class: 'alc-src' },
+    'Also in the enriched allocator file' + (as[0].tier_label ? ' (' + as[0].tier_label + ')' : '') + '.'));
+  return card;
+}
+
+// An allocator from the file, opened from its Opportunities card: the same page layout as a mandate.
+function openAllocator(row) {
+  closeSheet();
+  const a = row._alloc;
+  if (current !== 'mandate') { PROFILE_BACK = current; rememberListPos(current, row.id); }
+  current = 'mandate';
+  MANDATE_OPEN_ID = row.id;
+  NEXT_ON_SHOWN = () => scrollMainTo(0);
+  document.querySelectorAll('.navbtn').forEach(b => b.setAttribute('aria-current', 'false'));
+  return stagePane(async (body) => {
+    ensureAllocCss();
+    $('pg-title').textContent = a.name;
+    $('pg-sub').textContent = 'Allocator from the enriched file';
+    const host = el('div', { style: 'max-width:980px' });
+    body.appendChild(host);
+    host.appendChild(el('div', { class: 'acts', style: 'margin-bottom:16px' },
+      el('button', { class: 'btn btn-sm btn-quiet', onclick: () => goBack(PROFILE_BACK || 'opps') }, '← Back')));
+    host.appendChild(recordHeaderCard(row, { name: a.name }));
+    const sec = (title, ...kids) => el('section', { class: 'alc-card md-sec' }, el('h5', { class: 'alc-sub-h' }, title), ...kids.filter(Boolean));
+    host.appendChild(sec('Score', allocScoreLine(a)));
+    if (a.intention) host.appendChild(sec('Intention (from the file)', linkText(a.intention, { cls: 'alc-pre' })));
+    const people = (Array.isArray(a.contacts) ? a.contacts : []);
+    const all = people.concat((Array.isArray(a.iconn_contacts) ? a.iconn_contacts : []).filter(c => !people.some(p => p.name === c.name)));
+    const pl = el('div', { class: 'alst-people' });
+    if (!all.length) pl.appendChild(el('span', { class: 'alc-muted' }, 'No contacts in the file'));
+    for (const c of all) pl.appendChild(contactLine(c));
+    host.appendChild(sec('Contacts (' + all.length + ')', pl));
+    if (a.iconn_notes || a.iconn_bot_data) host.appendChild(sec('iConnections and Preqin',
+      a.iconn_notes ? el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections notes: '), linkText(a.iconn_notes)) : null,
+      a.iconn_bot_data ? el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections data: '), linkText(a.iconn_bot_data, { cls: 'alc-pre' })) : null));
+    const kv = (k, v) => v ? el('div', { class: 'alc-kv' }, el('span', { class: 'k' }, k), el('div', { class: 'v' }, v)) : null;
+    host.appendChild(sec('Source', el('div', { class: 'alc-grid' }, ...[
+      kv('Tier in the file', a.tier_label), kv('File', a.source_file), kv('Row', a.source_row != null ? String(a.source_row) : ''),
+      kv('First loaded', ymd(a.first_run || a.created_at)), kv('Last loaded', ymd(a.last_run || a.updated_at)),
+      kv('With Intelligence id', a.wi_id)].filter(Boolean))));
+  });
 }
 // A pipeline card that the allocator file also lists: the file's extra links and contacts, shown on the card.
 function allocOnCardNote(m) {
@@ -9260,6 +9374,11 @@ async function openMandate(m) {
       ...verdictActions(full, () => openMandate(full)).map(v =>
         el('button', { class: 'btn btn-sm btn-quiet', onclick: v.run }, v.label))));
 
+    // 4 Dec 2026: the Allocators-style header (name, the three criteria, verdict and score, facts, links).
+    ensureAllocCss();
+    host.style.maxWidth = '980px';
+    host.appendChild(recordHeaderCard(Object.assign({}, full, { _intentions: m._intentions }), { allocs: m._allocs }));
+
     host.appendChild(el('div', { class: 'banner',
       style: q === 'rejected' ? 'border-color:var(--bad);background:transparent;color:var(--bad)' : '' },
       el('b', null, q === 'rejected' ? 'Rejected. ' : q === 'matched' ? 'Matched. ' : 'Awaiting a decision. '),
@@ -9330,20 +9449,18 @@ async function openMandate(m) {
       })();
     }
 
+    // Each field as a label / value pair in the Allocators card style (4 Dec 2026); the same fields as before.
     const field = (label, value, big) => {
       const t = asText(value);
       if (!t) return null;
-      return el('div', { style: 'margin-bottom:' + (big ? '14px' : '11px') },
-        el('div', { class: 'mono',
-          style: 'font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin-bottom:3px' },
-          label),
-        el('div', { style: 'font-size:' + (big ? '16px' : '14.5px')
-          + ';font-weight:' + (big ? '600' : '500') + ';line-height:1.5' }, t));
+      return el('div', { class: 'alc-kv', style: 'margin-bottom:10px' },
+        el('span', { class: 'k' }, label),
+        el('div', { class: 'v', style: big ? 'font-weight:600' : '' }, t));
     };
 
-    host.appendChild(investorView(full, m));
+    host.appendChild(el('section', { class: 'alc-card md-sec' }, el('h5', { class: 'alc-sub-h' }, 'The investor and what they want'), investorView(full, m)));
 
-    const grid = el('div', { class: 'grid2', style: 'max-width:820px' });
+    const grid = el('div', { class: 'alc-grid' });
     const c1 = el('div'), c2 = el('div');
     grid.append(c1, c2);
     c1.append(...[
@@ -9378,7 +9495,8 @@ async function openMandate(m) {
       field('Why it was turned away', displayValue('hard_fail_reasons', full.hard_fail_reasons)),
       field('Published', full.published_at ? fmtDate(full.published_at) : 'Not published')
     ].filter(Boolean));
-    host.appendChild(grid);
+    host.appendChild(el('section', { class: 'alc-card md-sec' },
+      el('h5', { class: 'alc-sub-h' }, 'Mandate facts, size and decision'), grid));
 
     const shown = ['id','investor_name','organization_name','investor_city','investor_country',
       'investor_type','strategies','asset_classes','aum_usd','min_manager_aum_usd','open_to_emerging_managers','ticket_max_usd','ticket_min_usd','fit_score','fit_reason','qualification',
@@ -11095,6 +11213,13 @@ function ensureAllocCss() {
   + '.alst-score{font-size:12.5px;color:var(--ink-2);margin:6px 0 8px;line-height:1.5}.alst-score b{color:var(--ink)}'
   + '.alst-score.q-matched b{color:var(--good,#1a7f4b)}.alst-score.q-uncertain b{color:var(--signal)}'
   + '.alst-score-note{font-size:11.5px;color:var(--signal)}'
+  + '.crit3{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0 8px}'
+  + '.alc-tier.off{background:transparent;color:var(--ink-3);border:1px dashed var(--rule);font-weight:500}'
+  + '.crit3-n{font-size:12px;color:var(--ink-3);font-weight:600;margin-left:2px}'
+  + '.md-head{margin:0 0 18px}.md-head .alc-name{font-size:26px;line-height:1.2}.md-head .alst-score{font-size:14px}'
+  + '.md-links{display:flex;gap:8px 14px;flex-wrap:wrap;font-size:13px;margin-top:8px}'
+  + '.md-sec{margin:0 0 16px}.md-sec .alc-grid{margin-top:4px}.md-sec .alc-kv .v{font-size:14.5px;line-height:1.5}'
+  + '@media (max-width:640px){.md-sec .alc-grid{grid-template-columns:1fr}.md-head .alc-name{font-size:21px}}'
   + '.alst-facts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 6px;font-size:13px;color:var(--ink-2)}'
   + '.alst-fact{display:inline-flex;align-items:center;gap:5px}'
   + '.alst-ls{padding:1px 8px;border-radius:6px;font-size:12.5px;font-weight:600}'

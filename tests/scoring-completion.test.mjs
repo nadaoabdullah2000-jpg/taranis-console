@@ -81,8 +81,8 @@ test('"No data available on the platform" replaces "No signals" in every label t
   assert.ok(src.includes("['needs_data', 'No data available on the platform']"));
 });
 
-test('best match first puts alert-text-only technology below confirmed technology within a verdict', () => {
-  assert.ok(/const best = then\(orderBy\(sortVerdict, 1\), orderBy\(softLast, 1\), orderBy\(sortFit, -1\)/.test(src));
+test('best match first: verdict, then the three criteria (Strong, Tech, Emerging Managers), then fit, then alert-text-only last', () => {
+  assert.ok(/const best = then\(orderBy\(sortVerdict, 1\), orderBy\(crit3Count, -1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
 });
 
 test('WI 01 has the same fourth technology step as the console', () => {
