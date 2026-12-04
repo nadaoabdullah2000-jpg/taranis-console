@@ -27,7 +27,7 @@ vm.runInContext(grab('const RE_THEMES_LINE = ', 'function techOf(m, t) {')
   + grab('const LIST_SORTS = [', '// The Sort dropdown')
   + grab('function assetMatches(', '// A row\'s verdict is new_qualification')
   // The intention rank is given on the test rows (_ir); the classifier itself is tested in investment-intent.test.mjs.
-  + '\nintentRank = (m) => (m && m._ir) || 0;'
+  + '\nintentRank = (m) => (m && m._ir) || 0; intentLsPrimary = (m) => (m && m._lsp) || 0; intentThemesPrimary = (m) => (m && m._thp) || 0;'
   + '\nthis.sortMandates = sortMandates; this.LIST_SORTS = LIST_SORTS; this.emergingOf = emergingOf; this.listPasses = listPasses; this.assetOptsFor = assetOptsFor; this.ASSET_OPTS = ASSET_OPTS;', ctx);
 const ids = (rows) => rows.map(r => r.id);
 
@@ -176,20 +176,22 @@ test('best match first: criteria met first (3/3 > 2/3 > 1/3 > 0/3), then the ver
   assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [47, 41, 43, 42, 40, 45, 44, 46]);
 });
 
-test('best match first: inside a criteria group the investment intention ranks before the verdict and the score; never across groups (4 Dec 2026)', () => {
-  // _ir = intentRank: primary L/S 8, AI 4, FinTech 2, technology 1; secondary a quarter.
+test('best match first: criteria, then primary Long/Short Equity, then primary AI / FinTech / technology themes, then verdict, then effective score (4 Dec 2026)', () => {
+  // _lsp primary L/S (1/0); _thp primary themes (AI 4 + FinTech 2 + technology 1); _ir all mentions (ties only).
   const rows = [
-    { id: 60, new_qualification: 'matched',   new_fit_score: 1,    _c3: 3, _ir: 0 },     // 3/3, no stated intention
-    { id: 61, new_qualification: 'uncertain', new_fit_score: 0.6,  _c3: 3, _ir: 8 },     // 3/3, primary L/S Equity (Review)
-    { id: 62, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3, _ir: 6 },     // 3/3, primary AI + FinTech
-    { id: 63, new_qualification: 'matched',   new_fit_score: 0.9,  _c3: 3, _ir: 6 },     // same intention, lower fit
-    { id: 64, new_qualification: 'uncertain', new_fit_score: 0.7,  _c3: 3, _ir: 6 },     // same intention, Review
-    { id: 65, new_qualification: 'matched',   new_fit_score: 1,    _c3: 2, _ir: 15 },    // 2/3 never above 3/3
-    { id: 66, new_qualification: 'matched',   new_fit_score: 0.85, _c3: 3, _ir: 1 },     // technology focus only
-    { id: 67, new_qualification: 'matched',   new_fit_score: 0.85, _c3: 3, _ir: 0.25 },  // technology on a themes line
-    { id: 68, new_qualification: 'needs_data', new_fit_score: null, _c3: 0 }              // missing intention data
+    { id: 60, new_qualification: 'matched',   new_fit_score: 1,    _c3: 3 },                          // no stated intention
+    { id: 61, new_qualification: 'uncertain', new_fit_score: 0.6,  _c3: 3, _lsp: 1, _ir: 8 },         // primary L/S, Review
+    { id: 62, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3, _thp: 6, _ir: 6 },         // primary AI + FinTech
+    { id: 63, new_qualification: 'matched',   new_fit_score: 0.9,  _c3: 3, _thp: 6, _ir: 6 },         // same, lower score
+    { id: 64, new_qualification: 'uncertain', new_fit_score: 0.7,  _c3: 3, _thp: 6, _ir: 6 },         // same, Review
+    { id: 65, new_qualification: 'matched',   new_fit_score: 1,    _c3: 2, _lsp: 1, _thp: 7, _ir: 15 }, // 2/3 never above 3/3
+    { id: 66, new_qualification: 'matched',   new_fit_score: 0.85, _c3: 3, _thp: 1, _ir: 1 },         // technology focus (primary)
+    { id: 67, new_qualification: 'matched',   new_fit_score: 0.85, _c3: 3, _ir: 0.25 },               // technology on a themes line only
+    { id: 69, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3 },                          // incidental AI mention: counts 0
+    { id: 68, new_qualification: 'needs_data', new_fit_score: null, _c3: 0 }                           // missing intention data
   ];
-  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [61, 62, 63, 64, 66, 67, 60, 65, 68]);
+  const want = [61, 62, 63, 64, 66, 60, 69, 67, 65, 68];
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
   // The same order whatever order the rows arrive in (load, refresh, filter).
-  assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), [61, 62, 63, 64, 66, 67, 60, 65, 68]);
+  assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
 });

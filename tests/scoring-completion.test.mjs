@@ -80,8 +80,14 @@ test('"No data available on the platform" replaces "No signals" in every label t
   assert.ok(src.includes("['needs_data', 'No data available on the platform']"));
 });
 
-test('best match first: the three criteria, then the investment intention, then the verdict, then fit, then alert-text-only last', () => {
-  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentRank, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
+test('best match first: criteria, primary Long/Short Equity, primary themes, verdict, effective score; secondary mentions only break ties', () => {
+  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentLsPrimary, -1\), orderBy\(intentThemesPrimary, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(intentRank, -1\), orderBy\(softLast, 1\)/.test(src));
+});
+
+test('the card shows the four weighted score parts apart from the three criteria (Space is a scoring part, not one of the three)', () => {
+  assert.ok(src.includes("['Long/short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging managers', 10, em], ['Space', 5, c[2]]"));
+  assert.ok(src.includes("criteriaPills(m), weightLine(m), seg"));
+  assert.ok(src.includes("' (locked score)'"));
 });
 
 test('one Opportunities card: allocators from the file go through matchCard like pipeline mandates (no second layout)', () => {
@@ -132,8 +138,25 @@ test('a person’s "Waiting for decision" / "Send to review" is stored as Review
   assert.deepEqual(JSON.parse(JSON.stringify(ctx2.verdictPatch(m, 'matched'))), { new_qualification: 'matched', new_fit_score: 0.95 });
 });
 
+test('schema-40: a person’s verdict and score change only through a signed-in console user or an approved batch, and every change is logged', () => {
+  const sql = readFileSync(new URL('../schema-40-manual-override-lock.sql', import.meta.url), 'utf8');
+  assert.ok(sql.includes("coalesce(auth.jwt() ->> 'role', '') = 'authenticated' and public.is_console_user()"));
+  assert.ok(sql.includes("nullif(current_setting('taranis.manual_override', true), '')"));
+  assert.ok(/new\.verdict_set_at := old\.verdict_set_at;/.test(sql), 'a blocked write cannot move the unlock date either');
+  assert.ok(/insert into public\.wi_manual_override_log/.test(sql));
+  assert.ok(/old\.verdict_source = 'manual' or new\.verdict_source = 'manual'/.test(sql), 'a workflow cannot make a row manual either');
+});
+
+test('the Score field saves the exact score as a person’s locked decision, keeping the qualification; cards mark it Locked', () => {
+  assert.ok(src.includes("const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());"));
+  assert.ok(src.includes("controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),"));
+  assert.ok(src.includes("scoreOverrideControl(full, () => openMandate(full))"));
+  assert.ok(src.includes("{ class: 'mcard-lock'"));
+});
+
 test('a manual card reads "Stored decision (set by a person, date): ..." and gives today’s calculation on its own labelled line, also when only the score differs', () => {
-  assert.ok(src.includes("const qLabel = manualRow ? 'Stored decision (set by a person'"));
+  assert.ok(src.includes(": manualRow ? 'Locked decision (set by a person'"));
+  assert.ok(src.includes("'Locked (protected record): '"), 'Andrew Carnegie 1358 reads as locked too');
   assert.ok(src.includes('is the stored decision, not the state of the data'));
   assert.ok(src.includes("'Calculated today: '"));
   assert.ok(/if \(manual && cur === now && .*=== calc\) return null;/.test(src));

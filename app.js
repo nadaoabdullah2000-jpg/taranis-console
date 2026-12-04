@@ -1884,8 +1884,9 @@ function techTier(m) {
 
 /* Investment intention (4 Dec 2026): how strongly an allocator's own words match what Taranis looks for, in the
    user's priority order: 1 Long/Short Equity as a primary strategy, 2 AI as a primary theme, 3 Financial Technology
-   as a primary theme, 4 technology-focused investing. It ranks cards inside a criteria group and is what the card's
-   "Primary strategy / themes / Technology focus" line shows, so the line explains the rank. Display and order only:
+   as a primary theme, 4 technology-focused investing. It orders records that are equal on criteria met, verdict and
+   fit score (the approved hierarchy comes first) and is what the card's "Primary strategy / themes / Technology
+   focus" line shows. Display and order only:
    it never changes a score or a verdict.
    Each priority gets one level, from what the record actually says (nothing is inferred):
      primary    - stated as the mandate's own aim: in its intention / requirements text as what it seeks or invests in,
@@ -1962,6 +1963,12 @@ function intentOf(m) {
   return r;
 }
 function intentRank(m) { return intentOf(m).rank; }
+// The two primary-only sort keys (a secondary or incidental mention never counts here).
+function intentLsPrimary(m) { return intentOf(m).ls.level === 'primary' ? 1 : 0; }
+function intentThemesPrimary(m) {
+  const r = intentOf(m);
+  return (r.ai.level === 'primary' ? 4 : 0) + (r.fin.level === 'primary' ? 2 : 0) + (r.tech.level === 'primary' ? 1 : 0);
+}
 // Priority (kept): 1 a person's choice, 2 the alert / profile text, 3 the enrichment flag, 4 (4 Dec 2026) a direct
 // check of the With Intelligence profile (techFromProfile).
 function techOf(m, t) {
@@ -2605,8 +2612,10 @@ function critMeter(m, opts) {
   // match reads "Matched, low match" in the same form.
   // 4 Dec 2026: a person's verdict reads as a decision, with the score stored when it was made; the current
   // calculation is a separate, labelled line (staleLine), never mixed into this one.
-  const manualRow = !!m && m.verdict_source === 'manual' && !m._alloc;
-  const qLabel = manualRow ? 'Stored decision (set by a person' + (m.verdict_set_at ? ', ' + ymd(m.verdict_set_at) : '') + '): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
+  const protectedRow = !!m && !m._alloc && Number(m.id) === 1358 && m.verdict_source !== 'manual';
+  const manualRow = !!m && (m.verdict_source === 'manual' || protectedRow) && !m._alloc;
+  const qLabel = protectedRow ? 'Locked (protected record): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
+    : manualRow ? 'Locked decision (set by a person' + (m.verdict_set_at ? ', ' + ymd(m.verdict_set_at) : '') + '): ' + ql.charAt(0).toUpperCase() + ql.slice(1)
     : ql.charAt(0).toUpperCase() + ql.slice(1) + (lowMatch(m) ? ', low match' : '');
   const seg = el('div', { class: 'mcard-seg' });
   for (let i = 0; i < crit.length; i++) seg.appendChild(el('div', { class: 'seg' + (i < score ? ' on' : '') }));
@@ -2615,8 +2624,9 @@ function critMeter(m, opts) {
   // A would-be match whose hedge fund investing is not confirmed stays in Review at 74%
   // (the hedge fund rule), whatever its criteria; the tooltip says why.
   const capped = q === 'uncertain' && fit === 0.74 && !sortHf(m);
-  const fitTxt = fit === null ? 'no score' : Math.round(fit * 100) + '%';
+  const fitTxt = fit === null ? 'no score' : Math.round(fit * 100) + '%' + (manualRow ? ' (locked score)' : '');
   return [el('div', { class: 'mcard-score' },
+    manualRow ? el('span', { class: 'mcard-lock', title: 'Locked: a person\u2019s verdict and score. No workflow, enrichment or re-score can change them; only a person can (schema-40).' }, 'Locked') : null,
     el('span', null, qLabel + ' \u00B7 ',
       el('span', { class: 'mcard-fit', title: manualRow
         ? 'The score stored with the person’s decision' + (m.verdict_set_at ? ' of ' + ymd(m.verdict_set_at) : '') + '. A person’s decision and its score are kept; the line below gives today’s calculation.'
@@ -2625,7 +2635,7 @@ function critMeter(m, opts) {
         : capped
         ? 'Looks promising, but hedge fund investing is not confirmed yet, so it stays in Review until it is. Order of "Score: best match first": verdict, score, then criteria met.'
         : 'Fit score. Order of "Score: best match first": verdict, score, then criteria met.' }, fitTxt)),
-    el('b', null, score + ' of ' + crit.length + ' criteria met')), criteriaPills(m), seg,
+    el('b', { title: 'The three qualification criteria: Strong (long/short), Tech, Emerging Managers. Space is a scoring part, shown below, not one of the three.' }, score + ' of ' + crit.length + ' criteria met')), criteriaPills(m), weightLine(m), seg,
     q === 'matched' && !sortHf(m)
       ? el('div', { class: 'mcard-hfnote', title: 'With Intelligence does not confirm that this investor buys hedge funds.' },
           'Hedge fund investing not confirmed') : null,
@@ -2658,6 +2668,19 @@ function scoreParts(m) {
   const c = critOf(m), em = emergingOf(m) === 'yes';
   const parts = [['long/short', 40, c[0]], ['Technology', 45, c[1]], ['emerging managers', 10, em], ['Space', 5, c[2]]].filter(p => p[2]);
   return parts.length ? parts.map(p => p[0] + ' ' + p[1]).join(' + ') : '';
+}
+// The four weighted parts of the score, each marked counted or not (4 Dec 2026): Space is a scoring part (5), not one
+// of the three qualification criteria the "x/3" pills count, so a 3/3 card can have Space not counted (95%).
+function weightLine(m) {
+  if (!m || m._alloc) return null;
+  const c = critOf(m), em = emergingOf(m) === 'yes';
+  const parts = [['Long/short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging managers', 10, em], ['Space', 5, c[2]]];
+  const total = parts.reduce((a, p) => a + (p[2] ? p[1] : 0), 0);
+  const manual = m.verdict_source === 'manual' || Number(m.id) === 1358;
+  return el('div', { class: 'mcard-weights', title: 'The weighted score as the approved rule calculates it today. The x/3 pills count the three qualification criteria (Strong, Tech, Emerging Managers); Space is scored (5) but is not one of the three.' },
+    el('span', { class: 'mw-k' }, manual ? 'Score parts (today’s calculation, not applied):' : 'Score parts:'),
+    ...parts.map(p => el('span', { class: 'mw-p ' + (p[2] ? 'on' : 'off') }, (p[2] ? '✓ ' : '✗ ') + p[0] + ' ' + (p[2] ? p[1] : 0) + '/' + p[1])),
+    el('b', { class: 'mw-t' }, '= ' + total + '%'));
 }
 function staleLine(m) {
   const st = staleOf(m);
@@ -2923,6 +2946,41 @@ function qualificationControl(m, after) {
 
   return el('label', { class: 'field', style: 'margin-bottom:0' },
     el('span', null, 'Qualification'), sel);
+}
+
+// A person's exact score (4 Dec 2026, permanent manual override). Saving it makes the row a person's decision
+// (verdict_source manual, verdict_set_at now) with the current qualification kept, so the score and verdict stay
+// exactly as set: the database (schema-40, wi_keep_manual_verdict) lets only a signed-in console user change them
+// again and logs who, when, the previous and the new value in wi_manual_override_log. Today's calculation is still
+// shown on the card, apart, for transparency.
+function scoreOverrideControl(m, after) {
+  const cur = sortFit(m);
+  const inp = el('input', { type: 'number', min: '0', max: '100', step: '1', inputmode: 'numeric', class: 'search',
+    style: 'width:84px;flex:none', value: cur === null || cur === undefined ? '' : String(Math.round(cur * 100)),
+    'aria-label': 'Score in percent' });
+  const btn = el('button', { type: 'button', class: 'btn btn-sm btn-quiet' }, 'Set score');
+  const locked = m && m.verdict_source === 'manual';
+  btn.addEventListener('click', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const n = Number(inp.value);
+    if (inp.value === '' || !isFinite(n) || n < 0 || n > 100) { toast('Enter a score from 0 to 100.', true); return; }
+    const band = bandOf(m);
+    if (!confirm('Set ' + (m.investor_name || m.organization_name || 'this record') + ' to ' + Math.round(n) + '% ('
+      + (BAND_LABEL[band] || band) + ')?\n\nIt is locked as your decision: no workflow, enrichment or re-score can change it. '
+      + 'Only a later change by a person replaces it.')) return;
+    btn.disabled = true;
+    try {
+      const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());
+      const saved = await saveVerdict(m, patch);
+      const ok = Math.round(Number(saved.new_fit_score) * 100) === Math.round(n);
+      toast(ok ? 'Score locked at ' + Math.round(n) + '%.' : 'Saved, but the database kept ' + Math.round(Number(saved.new_fit_score) * 100) + '%.', !ok);
+      if (typeof after === 'function') after(band);
+    } catch (err) { toast(err.message, true); btn.disabled = false; }
+  });
+  return el('label', { class: 'field', style: 'margin-bottom:0', title: locked
+      ? 'Locked: a person set this decision' + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + '. Only a person can change it.'
+      : 'Set an exact score. It is then locked as a person’s decision.' },
+    el('span', null, locked ? 'Score (locked)' : 'Score'), el('span', { style: 'display:flex;gap:6px;align-items:center' }, inp, el('span', null, '%'), btn));
 }
 
 // Tech: Not set / Yes / No, per row, on Opportunities and Rejected. The choice
@@ -3213,10 +3271,12 @@ function sortMandates(rows, mode) {
   // 2. the verdict (Matched before Under review) within the same count; 3. the highest fit score. A 3/3 card ranks above
   // a 2/3 card even when the 2/3 card is Matched and the 3/3 card is Under review. Alert-text-only technology then
   // breaks ties between equal scores.
-  // 4 Dec 2026 (evening): within a criteria group, the investment intention (intentRank: primary Long/Short Equity,
-  // then primary AI, primary FinTech, technology focus; secondary mentions a quarter; incidental none) comes before the
-  // verdict and the score. Same order on load, refresh, filters and every view (one comparator).
-  const best = then(orderBy(crit3Count, -1), orderBy(intentRank, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+  // The hierarchy (user, 4 Dec 2026, latest): 1 criteria met (3/3 > 2/3 > 1/3 > 0/3); 2 a primary Long/Short Equity
+  // strategy; 3 primary AI / Financial Technology / technology themes (AI 4 + FinTech 2 + technology 1, primary only);
+  // 4 Matched before Under review; 5 the effective score (the stored one: a person's locked score, else the rule's).
+  // Secondary mentions (intentRank) only break the remaining ties; incidental mentions count for nothing. Same order
+  // on load, refresh, filters and every view (one comparator).
+  const best = then(orderBy(crit3Count, -1), orderBy(intentLsPrimary, -1), orderBy(intentThemesPrimary, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(intentRank, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -5288,8 +5348,11 @@ function recordHeaderCard(row, opts) {
   const fit = row._alloc ? (row.new_fit_score ?? null) : sortFit(row);
   const label = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available on the platform', rejected: 'Rejected' }[band] || 'Under review';
   card.appendChild(el('div', { class: 'alst-score q-' + band },
-    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Stored decision (set by a person' + (row.verdict_set_at ? ', ' + ymd(row.verdict_set_at) : '') + '): ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%')),
+    (row.verdict_source === 'manual' || Number(row.id) === 1358) && !row._alloc ? el('span', { class: 'mcard-lock', title: 'Locked: a person’s verdict and score. Only a person can change them.' }, 'Locked') : null,
+    el('b', null, (row.verdict_source === 'manual' && !row._alloc ? 'Locked decision (set by a person' + (row.verdict_set_at ? ', ' + ymd(row.verdict_set_at) : '') + '): ' : '') + label + (fit === null || fit === undefined ? '' : ' · ' + Math.round(fit * 100) + '%' + (row.verdict_source === 'manual' && !row._alloc ? ' (locked score)' : ''))),
     '  ·  ' + crit3Count(row) + ' of 3 criteria met'));
+  const wl = weightLine(row);
+  if (wl) card.appendChild(wl);
   card.appendChild(criteriaFacts(row));
   card.appendChild(intentLine(row, { evidence: true }));
   // 4 Dec 2026 (audit): the same criteria-with-evidence block as the Opportunities card (critRows: long/short,
@@ -5583,7 +5646,7 @@ RENDER.opps = function (body) {
 
       const mc = matchCard(m, {
         tone, look: 'alc', extra: contactsLinks(m),
-        controls: [qualificationControl(m, stayOnList(m)),
+        controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),
           techControl(m, () => redrawOpps())],
         actions: [
           { label: 'View the mandate', primary: true, run: () => { markSeen(m).catch(() => {}); openMandate(m); } },
@@ -9632,6 +9695,7 @@ async function openMandate(m) {
         el('div', { style: 'font-size:16px;font-weight:600;line-height:1.5' },
           scoreChip(matchScore(full), full))),
       el('div', { style: 'margin-bottom:14px' }, qualificationControl(full, () => openMandate(full))),
+      el('div', { style: 'margin-bottom:14px' }, scoreOverrideControl(full, () => openMandate(full))),
       field('Approved', full.approved_at
         ? (fmtDate(full.approved_at) + (full.approved_by ? '  by ' + full.approved_by : ''))
         : 'Not approved yet'),
