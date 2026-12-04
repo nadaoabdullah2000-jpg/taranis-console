@@ -2635,7 +2635,9 @@ function critMeter(m, opts) {
     opts && opts.intent ? intentLine(m) : null,
     el('div', { class: 'mcard-score' },
       el('span', { class: 'mcard-q' }, qLabel),
-      fit === null ? null : el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + pct(fit))),
+      // No data available reads as zeros (0%, with 0/3 on the pills), as the user asked (4 Dec 2026).
+      fit === null ? (q === 'needs_data' ? el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + '0%') : null)
+        : el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + pct(fit))),
     differs ? el('div', { class: 'mcard-calc' }, 'Latest calculated score: ' + (calc.s === null ? 'none' : pct(calc.s)) + (calc.q !== q ? ' (' + calcLabel + ')' : '')) : null,
     weightLine(m),
     q === 'matched' && !sortHf(m) ? el('div', { class: 'mcard-hfnote' }, 'Hedge fund investing not confirmed') : null,
@@ -5446,17 +5448,21 @@ RENDER.opps = function (body) {
 
   // 4 Dec 2026: Opportunities shows Matched and Under review. Low fit and "no data available on the platform" are not
   // Opportunities; they stay one click away ("other"), so no investor is lost from view.
-  const modeOf = (m) => { if (scoreBand(m) === 'matched') return 'matched'; const b = bandOf(m); return b === 'low' || b === 'needs_data' ? 'other' : 'review'; };
-  if (!['all', 'matched', 'review', 'other'].includes(oppsMode)) oppsMode = 'all';
-  const inMode = (m) => oppsMode === 'all' ? modeOf(m) !== 'other' : modeOf(m) === oppsMode;
+  // 4 Dec 2026 (user): Low fit and No data available are two separate sections; No data available holds only records
+  // with nothing to score (0%, 0/3).
+  const modeOf = (m) => { if (scoreBand(m) === 'matched') return 'matched'; const b = bandOf(m); return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review'; };
+  if (oppsMode === 'other') oppsMode = 'low';
+  if (!['all', 'matched', 'review', 'low', 'nodata'].includes(oppsMode)) oppsMode = 'all';
+  const inMode = (m) => oppsMode === 'all' ? !['low', 'nodata'].includes(modeOf(m)) : modeOf(m) === oppsMode;
 
   const reuse = oppsReuse && OPPS_ROWS;
   oppsReuse = false;
   fill(list, () => reuse ? Promise.resolve(OPPS_ROWS) : loadOpportunities(), (all) => {
     const nMatched = all.filter(m => modeOf(m) === 'matched').length;
     const nReview  = all.filter(m => modeOf(m) === 'review').length;
-    const nOther   = all.length - nMatched - nReview;
-    const nAlloc   = all.filter(m => m._alloc && modeOf(m) !== 'other').length;
+    const nLow     = all.filter(m => modeOf(m) === 'low').length;
+    const nNoData  = all.filter(m => modeOf(m) === 'nodata').length;
+    const nAlloc   = all.filter(m => m._alloc && !['low', 'nodata'].includes(modeOf(m))).length;
     const bigBtn = (mode, label, count, tone) => {
       const on = oppsMode === mode;
       const b = el('button', {
@@ -5475,11 +5481,12 @@ RENDER.opps = function (body) {
       bigBtn('all',     'All opportunities', nMatched + nReview, 'accent'),
       bigBtn('matched', 'Matched',      nMatched, 'good'),
       bigBtn('review',  'Under review', nReview,  'signal'));
-    const otherLink = el('button', { class: 'btn btn-sm btn-quiet', style: 'align-self:center',
-      title: 'Not Opportunities: below 40%, or no long/short, Technology, Space or emerging-manager data on the platform. Kept here so nothing is lost.',
-      onclick: () => { oppsMode = oppsMode === 'other' ? 'all' : 'other'; redrawOpps(); } },
-      oppsMode === 'other' ? '← Back to Opportunities' : 'Low fit and no data available · ' + nOther);
-    modeRow.appendChild(otherLink);
+    const sideLink = (mode, label, n, title) => el('button', { class: 'btn btn-sm' + (oppsMode === mode ? '' : ' btn-quiet'), style: 'align-self:center', title,
+      onclick: () => { oppsMode = oppsMode === mode ? 'all' : mode; redrawOpps(); } }, label + ' · ' + n);
+    modeRow.appendChild(sideLink('low', 'Low fit', nLow, 'Some signal, below 40%.'));
+    modeRow.appendChild(sideLink('nodata', 'No data available', nNoData, 'Nothing to score on the platform: 0%, 0 of 3 criteria.'));
+    if (['low', 'nodata'].includes(oppsMode)) modeRow.appendChild(el('button', { class: 'btn btn-sm btn-quiet', style: 'align-self:center',
+      onclick: () => { oppsMode = 'all'; redrawOpps(); } }, '← Back to Opportunities'));
     if (OPPS_ALLOC_STATS && OPPS_ALLOC_STATS.file) {
       const s = OPPS_ALLOC_STATS;
       modeRow.appendChild(el('p', { class: 'alc-muted', style: 'flex-basis:100%;margin:0;font-size:12.5px' },

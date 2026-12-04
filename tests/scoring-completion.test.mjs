@@ -157,6 +157,11 @@ test('the Score field saves the exact score as a person’s decision (protected 
   assert.ok(src.includes("scoreOverrideControl(full, () => openMandate(full))"));
 });
 
+test('Low fit and No data available are separate sections; a No data card reads 0% (and 0/3 on the pills)', () => {
+  assert.ok(src.includes("return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review';"));
+  assert.ok(src.includes("(q === 'needs_data' ? el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + '0%') : null)"));
+});
+
 test('a kept score shows as the effective score, with the latest calculation on one quiet line only when verdict or score differs', () => {
   assert.ok(/const differs = !!calc && \(calc\.q !== q \|\| calc\.s !== /.test(src));
   assert.ok(src.includes("q === 'needs_data' && !differs ?"), 'a No-data record with a calculated result is not described as having no data');
