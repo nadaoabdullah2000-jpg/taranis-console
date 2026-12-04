@@ -1,0 +1,23 @@
+From cfe657f376350e9523c1b9f909b9a4277a967c02 Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Thu, 3 Dec 2026 14:20:26 +0200
+Subject: [PATCH 7/9] Schema-36 header: applied to the live database on 2 Dec
+ 2026 (comment only)
+
+---
+ schema-36-equity-tag-full-ls.sql | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/schema-36-equity-tag-full-ls.sql b/schema-36-equity-tag-full-ls.sql
+index 6b5593a..def4107 100644
+--- a/schema-36-equity-tag-full-ls.sql
++++ b/schema-36-equity-tag-full-ls.sql
+@@ -1,4 +1,4 @@
+--- Schema 36 (2 Dec 2026, evening; prepared, NOT applied): an "equity" strategy tag alone counts as full long/short (0.40).
++-- Schema 36 (2 Dec 2026, evening; applied to the live database 2 Dec 2026): an "equity" strategy tag alone counts as full long/short (0.40).
+ -- This replaces the earlier decision that an equity tag alone contributes 0 (schema-35 notes, WI 01 draft e48981ac).
+ -- No database function computes the score: the console's rescore() in app.js and WI 01 ("Apply Taranis Hard Criteria",
+ -- "Build Mandate SQL") write it, and the guards (hf_hard_rule, match_rule) only act on the verdict and score they are given.
+-- 
+2.47.3
+

@@ -1,0 +1,280 @@
+From 30da110438c4f251275aa1ed00dcdeca0116ea9e Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Wed, 2 Dec 2026 19:29:25 +0100
+Subject: [PATCH 5/9] An equity tag alone counts as full long/short, 0.40 (2
+ Dec 2026, replaces 'contributes 0')
+
+---
+ README.md                          |  2 +-
+ app.js                             | 24 +++++++-----------------
+ n8n/README.md                      | 10 +++++-----
+ n8n/wi01-apply-hard-criteria.js    | 10 +++++-----
+ n8n/wi01-build-mandate-sql.js      |  4 ++--
+ schema-36-equity-tag-full-ls.sql   | 17 +++++++++++++++++
+ tests/wi01-build-mandate.test.mjs  |  5 +++--
+ tests/wi01-console-parity.test.mjs | 10 +++++-----
+ tests/wi01-manager-news.test.mjs   |  8 ++++----
+ 9 files changed, 49 insertions(+), 41 deletions(-)
+ create mode 100644 schema-36-equity-tag-full-ls.sql
+
+diff --git a/README.md b/README.md
+index b93cdf7..a8200be 100644
+--- a/README.md
++++ b/README.md
+@@ -52,7 +52,7 @@ Each confirmed check adds its weight: L 40%, T 45%, E 10%, S 5% (2 Dec 2026).
+ - Technology from the alert text or a With Intelligence intention counts in full (no cap).
+ - A checked strategy mismatch only removes the 40% for L; the other checks score as usual.
+ - "Equity hedge" in the With Intelligence profile or an intention counts as L.
+-- L from an "equity" tag beside other asset classes counts toward Review, never a match on its own.
++- An "equity" tag alone (also beside other asset classes or a long-only tag) counts as full L, 40%: tag + Technology = 85% Matched, tag alone = 40% Review (2 Dec 2026).
+ - A match whose hedge-fund investing is not yet confirmed stays Matched (with a note) from 85%.
+ - The same rule lives in four places that must change together: the console, WI 01, the database guards and Central Bot.
+   Tests cover each.
+diff --git a/app.js b/app.js
+index c42a7ff..65a5f2e 100644
+--- a/app.js
++++ b/app.js
+@@ -1872,7 +1872,7 @@ const RE_EQ_NOT = /private equity|equity market[- ]neutral|long[- ]only equit(y|
+ //   'quote'  evidence.equity_long_short holds the hedge-fund intention (or the user's decision) -> may match
+ //   'tag'    an "equity" tag, the investor's only asset class is hedge funds, no long-only tag -> may match
+ //   'review' an "equity" tag with other asset classes or a long-only tag beside it, or a row flagged
+-//            evidence.equity_review_only (e.g. a fund vehicle): long/short for Review only, never a match on its own
++//            evidence.equity_review_only (e.g. a fund vehicle): since 2 Dec 2026 counts as full long/short (0.40) too
+ function evidenceObj(m) {
+   let ev = m && (m.evidence_scored || m.evidence);
+   for (let i = 0; i < 2 && typeof ev === 'string'; i++) { try { ev = JSON.parse(ev); } catch (_) { ev = null; } }
+@@ -1907,12 +1907,6 @@ function lsText(m) {
+   return [m.intention_summary, m.requirements_raw, m.appetite_raw, evidenceText(m.evidence),
+     JSON.stringify(jsonArr(m.asset_classes)), m.investor_type].join(' ').toLowerCase().replace(RE_NO_APPETITE, ' ');
+ }
+-// Long/short that rests only on an "equity" strategy tag beside other asset classes (or a long-only tag), with no
+-// long/short wording and no equity hedge in the profile: it contributes 0 (decided 2 Dec 2026).
+-function lsTagOnly(m, t) {
+-  if (t === undefined) t = sigText(m);
+-  return isStrong(m, t) && !isStrongCore(m, t) && !lsFromProfile(m) && equityInHf(m) === 'review';
+-}
+ function isStrongCore(m, t) {
+   if (newestIntentionNoLS(m)) return false;
+   const u = t.replace(RE_NEGATED, ' ');
+@@ -1997,7 +1991,7 @@ function critOf(m) {
+   const t = sigText(m);
+   const assets = jsonArr(m.asset_classes).map(s => String(s).toLowerCase());
+   return [
+-    (isStrong(m, t) && !lsTagOnly(m, t)) || lsFromProfile(m),   // long/short or quant (or equity hedge in the WI profile); an equity tag alone is 0
++    isStrong(m, t) || lsFromProfile(m),                      // long/short or quant (or equity hedge in the WI profile); an equity tag counts in full
+     techOf(m, t),                                            // technology
+     spaceOf(m, t)                                            // space
+   ];
+@@ -2010,7 +2004,7 @@ function critStatus(m) {
+   const strats = jsonArr(m.strategies);
+   const cc = String(m.investor_country || '').trim().toUpperCase().slice(0, 2);
+   return [
+-    (isStrong(m, t) && !lsTagOnly(m, t)) || lsFromProfile(m) ? 'yes' : lsTagOnly(m, t) ? 'unknown' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
++    isStrong(m, t) || lsFromProfile(m) ? 'yes' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
+     techOf(m, t) ? 'yes' : (techSetByPerson(m) ? 'no' : 'unknown'),
+     spaceStatus(m, t)
+   ];
+@@ -2194,7 +2188,7 @@ function rescore(m) {
+   const hf = m && m.hf_evidence ? String(m.hf_evidence) : null;
+   if (hf === 'no' || hf === 'not_allocator') return { band: 'rejected', q: 'rejected', s: 0 };
+   const prof = lsFromProfile(m);
+-  const strong = (isStrong(m, t) && !lsTagOnly(m, t)) || prof;   // an equity tag alone contributes 0
++  const strong = isStrong(m, t) || prof;   // an equity tag counts as full long/short, 0.40 (decided 2 Dec 2026)
+   const techOnly = !!techOf(m, t), space = !!spaceOf(m, t), em = m.open_to_emerging_managers === true;
+   const mismatch = !strong && (RE_EXCL.test(mandateText(m)) || noMatchingStrategy(m));
+   const s = taranisScore(strong, techOnly, space, em);
+@@ -2478,9 +2472,9 @@ function critRows(m) {
+     } else if (st === 'yes' && name === 'Long/short or quant' && !isStrongCore(m, sigText(m))) {
+       const how = equityInHf(m);
+       if (how) row.appendChild(el('span', { class: 'mcard-unk', title: how === 'review'
+-          ? 'An "equity" strategy tag beside other asset classes or a long-only tag contributes 0; this row counts as long/short because of the With Intelligence profile.'
++          ? 'An "equity" strategy tag beside other asset classes or a long-only tag counts as full long/short (0.40; decided 2 Dec 2026).'
+           : 'Long/short from equity in a hedge-fund context' + (evidenceObj(m).equity_long_short ? ': ' + evidenceObj(m).equity_long_short : '.') },
+-        how === 'review' ? '(equity tag: counts 0)' : '(equity in a hedge-fund context)'));
++        how === 'review' ? '(equity tag: counts as long/short)' : '(equity in a hedge-fund context)'));
+     }
+     if (st === 'yes' && name === 'Technology focus' && techTier(m) <= 2) {
+       const hfq = [m].concat(Array.isArray(m._intentions) ? m._intentions : []).map(techHfIntention).find(Boolean) || '';
+@@ -2494,10 +2488,6 @@ function critRows(m) {
+       row.appendChild(el('span', { class: 'mcard-unk', title: 'Technology comes from the alert text; the With Intelligence profile has no quote for it yet.' },
+         '(alert text only, no profile quote)'));
+     }
+-    if (st === 'unknown' && i === 0 && lsTagOnly(m)) {
+-      row.appendChild(el('span', { class: 'mcard-unk', title: 'An "equity" strategy tag beside other asset classes (or a long-only tag) is not confirmed long/short: it contributes 0 to the score (2 Dec 2026).' },
+-        '(equity tag only: counts 0)'));
+-    }
+     if (st === 'no' && i === 0 && newestIntentionNoLS(m)) {
+       row.appendChild(el('span', { class: 'mcard-unk', title: 'The strategy tags still list long/short, but the investor\u2019s newest intention does not ask for it.' },
+         'Not in the newest intention'));
+@@ -9658,7 +9648,7 @@ function mandateSignals(m) {
+   const t = sigText(m);
+   return {
+     tech: techOf(m, t),
+-    strong: isStrong(m, t) && !lsTagOnly(m, t),
++    strong: isStrong(m, t),
+     emerging: m.open_to_emerging_managers === true,
+     country: String(m.investor_country || '').trim().toUpperCase().slice(0, 2)
+   };
+diff --git a/n8n/README.md b/n8n/README.md
+index 272039a..97b0be0 100644
+--- a/n8n/README.md
++++ b/n8n/README.md
+@@ -177,8 +177,8 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+ - Saved as draft version **ac969027-0bd8-4a2d-b41c-236574012410** (replaces draft 40e0e2e9); the live version is still **7e204dd6**
+   (undo after publishing: publish 7e204dd6 again). Publish together with app.js and schema-35, never alone.
+ - "Apply Taranis Hard Criteria" <- `wi01-apply-hard-criteria.js`: "equity hedge" in the With Intelligence profile summary
+-  or a stored intention counts as long/short; outputs `sig_ls_review_only` (long/short only from an equity tag beside
+-  other asset classes) and `sig_mismatch` (checked strategy mismatch). Previous code:
++  or a stored intention counts as long/short; outputs `sig_ls_review_only` (informational since 2 Dec 2026: long/short only from an equity tag beside
++  other asset classes, which now counts in full) and `sig_mismatch` (checked strategy mismatch). Previous code:
+   `wi01-apply-hard-criteria.before-2026-12-02.js` (= 7e204dd6).
+ - "Build Mandate SQL" <- `wi01-build-mandate-sql.js`: additive score L 0.40 + T 0.45 + E 0.10 + S 0.05; Matched 0.85 and
+   up, Review 0.40 to 0.84, Low fit above 0 (or a mismatch with nothing else, at 0), no signals -> needs_data with no
+@@ -189,9 +189,9 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   "Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found." in
+   hard_fail_reasons and fit_reason; ON CONFLICT keeps qualification, fit_score, new_qualification, new_fit_score,
+   fit_reason and hard_fail_reasons of a row whose verdict_source is 'manual'.
+-- Draft (3 Dec change, see below for the id): an "equity" tag beside other asset classes (or a long-only tag) contributes 0 for
+-  long/short (sig_strong false, sig_ls_review_only true); T, E and S score normally (equity tag + T = 0.45 Review). A strategy
+-  mismatch is then evaluated as for any row without long/short.
++- Draft (2 Dec evening, replaces the "equity tag contributes 0" draft e48981ac): an "equity" tag beside other asset classes
++  (or a long-only tag) counts as full long/short, 0.40 (sig_strong true; sig_ls_review_only true is informational only).
++  Equity tag + T = 0.85 Matched; equity tag alone = 0.40 Review; such a row is never a strategy mismatch.
+ - "Merge Score + Mandate" unchanged (it passes every Apply field through; its 0.75 check sets only the legacy
+   `qualification` from the language model's score).
+ - Tests: `tests/wi01-console-parity.test.mjs` (console and WI 01 end to end on every combination),
+diff --git a/n8n/wi01-apply-hard-criteria.js b/n8n/wi01-apply-hard-criteria.js
+index f97807e..d0dd66a 100644
+--- a/n8n/wi01-apply-hard-criteria.js
++++ b/n8n/wi01-apply-hard-criteria.js
+@@ -215,10 +215,10 @@ const eqReviewOnly = !newestNoLS && !strongCore && eqHow === 'review';
+ // same as the console's lsFromProfile).
+ const lsProfile = !newestNoLS && (evObj.wi_summary_equity_hedge === true
+   || /\bequity hedge\b/i.test(String(evObj.wi_summary || '') + ' ' + JSON.stringify(evObj.wi_intentions || '')));
+-// An "equity" tag beside other asset classes (or a long-only tag) is NOT long/short evidence: it contributes 0 to L
+-// (decided 2 Dec 2026). lsReviewOnly flags that case so the row can say so; L is false for it.
++// An "equity" tag beside other asset classes (or a long-only tag) counts as full long/short, 0.40 (decided 2 Dec 2026,
++// replacing the earlier "contributes 0"). lsReviewOnly only flags that case so the row can say so; it no longer lowers L.
+ const lsReviewOnly = strong && eqReviewOnly && !lsProfile;
+-const L = (strong && !lsReviewOnly) || lsProfile;
++const L = strong || lsProfile;
+ // Technology as whole words: not biotech, techniques or technician. Clauses
+ // that turn tech away ("avoid funds overly exposed to software and
+ // technology") and plan or firm names ("Information Technology Industry",
+@@ -280,9 +280,9 @@ if (/^(no|not_allocator)$/.test(String(m.hf_evidence || ''))) {
+ // Additive score (2 Dec 2026): each confirmed signal adds its weight in Build Mandate SQL (L 0.40, T 0.45,
+ // E 0.10, S 0.05; Matched 0.85 and up). Technology from the alert text counts in full. A checked strategy
+ // mismatch has no L; the other signals still score. Long/short from an equity tag beside other asset classes
+-// counts toward Review only (sig_ls_review_only). Same rule as the console's rescore().
++// counts in full (sig_ls_review_only is informational only). Same rule as the console's rescore().
+ const mismatch = !L && (excl || hfStratStated);
+-if (L && tech) { hard_status = lsReviewOnly ? 'uncertain' : 'pass'; band = lsReviewOnly ? 'strong' : 'strong_tech'; notes.push('Long/short and technology' + (lsProfile && !strong ? ' (equity hedge in the With Intelligence profile)' : '') + (lsReviewOnly ? ' - long/short from an equity tag beside other asset classes: review, not a match' : '')); }
++if (L && tech) { hard_status = 'pass'; band = 'strong_tech'; notes.push('Long/short and technology' + (lsProfile && !strong ? ' (equity hedge in the With Intelligence profile)' : '') + (lsReviewOnly ? ' (long/short from an equity tag)' : '')); }
+ else if (L)      { hard_status = 'uncertain'; band = 'strong'; notes.push('Long/short' + (lsProfile && !strong ? ' (equity hedge in the With Intelligence profile)' : '') + ', no technology - review'); }
+ else if (theme)  { hard_status = 'uncertain'; band = 'tech';   notes.push('No long/short stated, ' + (tech ? 'technology' : 'space') + ' interest'); }
+ else if (mismatch) { hard_status = 'uncertain'; band = 'low'; notes.push('Checked, no matching strategy (CTA/macro/market-neutral or other hedge-fund strategies only) - scored on its other signals'); }
+diff --git a/n8n/wi01-build-mandate-sql.js b/n8n/wi01-build-mandate-sql.js
+index bde12c6..49b710e 100644
+--- a/n8n/wi01-build-mandate-sql.js
++++ b/n8n/wi01-build-mandate-sql.js
+@@ -37,7 +37,7 @@ const j = (v) => {
+ //   Low fit above 0 and below 0.40 (or a checked strategy mismatch with nothing else, at 0);
+ //   no signal at all -> needs_data ("No signals", no score; a With Intelligence check is pending).
+ // Technology from the alert text counts in full (no cap). An "equity" tag beside other asset classes
+-// (sig_ls_review_only) contributes 0 for long/short (2 Dec 2026): T, E and S score normally; equity tag + T = 0.45.
++// (sig_ls_review_only) counts as full long/short, 0.40 (2 Dec 2026): equity tag + T = 0.85 Matched; tag alone = 0.40 Review.
+ const SCORE_W = { L: 0.40, T: 0.45, E: 0.10, S: 0.05 };
+ function taranisScore(L, T, S, E) {
+   return Math.round(((L ? SCORE_W.L : 0) + (T ? SCORE_W.T : 0) + (E ? SCORE_W.E : 0) + (S ? SCORE_W.S : 0)) * 100) / 100;
+@@ -52,7 +52,7 @@ let newQ, newS;
+ if (String(m.hard_status || '').toLowerCase() === 'fail' || m.qualification === 'rejected') {
+   newQ = 'rejected'; newS = 0;
+ } else {
+-  const L = m.sig_strong === true && m.sig_ls_review_only !== true, T = m.sig_tech === true, S = m.sig_space === true, E = m.open_to_emerging_managers === true;
++  const L = m.sig_strong === true, T = m.sig_tech === true, S = m.sig_space === true, E = m.open_to_emerging_managers === true;
+   newS = taranisScore(L, T, S, E);
+   newQ = qualOfScore(newS, m.sig_mismatch === true);
+   if (newQ === 'needs_data') newS = null;
+diff --git a/schema-36-equity-tag-full-ls.sql b/schema-36-equity-tag-full-ls.sql
+new file mode 100644
+index 0000000..6b5593a
+--- /dev/null
++++ b/schema-36-equity-tag-full-ls.sql
+@@ -0,0 +1,17 @@
++-- Schema 36 (2 Dec 2026, evening; prepared, NOT applied): an "equity" strategy tag alone counts as full long/short (0.40).
++-- This replaces the earlier decision that an equity tag alone contributes 0 (schema-35 notes, WI 01 draft e48981ac).
++-- No database function computes the score: the console's rescore() in app.js and WI 01 ("Apply Taranis Hard Criteria",
++-- "Build Mandate SQL") write it, and the guards (hf_hard_rule, match_rule) only act on the verdict and score they are given.
++-- The schema-35 definitions therefore stay exactly as they are; this migration only records the rule on the functions,
++-- so the four places (console, WI 01, database, Central Bot) document the same rule.
++-- Equity tag + Technology = 0.85 Matched; equity tag alone = 0.40 Review; equity tag + emerging = 0.50 Review;
++-- an equity-tag row is never a strategy mismatch (it has long/short).
++-- Undo (kept outside this repository): undo_schema36.sql = comments back to null + the live schema-35 definitions.
++begin;
++comment on function public.hf_hard_rule() is
++  'Schema-35 guard (2 Dec 2026). Score written by the console/WI 01: L 0.40 (an equity tag alone counts in full), T 0.45, E 0.10, S 0.05; Matched >= 0.85. Manual and merged rows untouched.';
++comment on function public.match_rule() is
++  'Schema-35 (2 Dec 2026): no technology cap; clears old Low match notes on matched rows. An equity tag alone counts as full long/short (schema-36 note).';
++comment on function public.evidence_scored(wi_mandates) is
++  'Schema-35 (2 Dec 2026): list evidence without the profile summary, plus wi_summary_equity_hedge.';
++commit;
+diff --git a/tests/wi01-build-mandate.test.mjs b/tests/wi01-build-mandate.test.mjs
+index 7597fe5..5c7787e 100644
+--- a/tests/wi01-build-mandate.test.mjs
++++ b/tests/wi01-build-mandate.test.mjs
+@@ -33,8 +33,9 @@ test('the additive score in Build Mandate SQL (2 Dec 2026)', () => {
+   assert.deepEqual(v({ sig_space: true, open_to_emerging_managers: true }), ['low', '0.15']);
+   assert.deepEqual(v({ sig_mismatch: true }), ['low', '0']);
+   assert.deepEqual(v({}), ['needs_data', 'NULL']);
+-  // long/short from an equity tag beside other asset classes: never a match on its own
+-  assert.deepEqual(v({ sig_strong: true, sig_tech: true, sig_ls_review_only: true }), ['uncertain', '0.45']);
++  // long/short from an equity tag beside other asset classes counts in full (2 Dec 2026): + T = 0.85 Matched
++  assert.deepEqual(v({ sig_strong: true, sig_tech: true, sig_ls_review_only: true }), ['matched', '0.85']);
++  assert.deepEqual(v({ sig_strong: true, sig_ls_review_only: true }), ['uncertain', '0.4']);
+   assert.deepEqual(v({ hard_status: 'fail', sig_strong: true, sig_tech: true }), ['rejected', '0']);
+ });
+ 
+diff --git a/tests/wi01-console-parity.test.mjs b/tests/wi01-console-parity.test.mjs
+index dd4fdc1..7d98a57 100644
+--- a/tests/wi01-console-parity.test.mjs
++++ b/tests/wi01-console-parity.test.mjs
+@@ -64,11 +64,11 @@ const additive = {
+   'strategy mismatch + T + E': [[{ strategies: ['CTA', 'Global Macro'] }, TECH, EM], 'uncertain', 0.55],
+   'strategy mismatch only': [[{ strategies: ['CTA', 'Global Macro'] }], 'low', 0],
+   'strategy mismatch + S': [[{ strategies: ['CTA'] }, SPACE], 'low', 0.05],
+-  'equity tag only (beside other asset classes) + T': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH], 'uncertain', 0.45],
+-  'equity tag only (beside other asset classes)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }], 'needs_data', null],
+-  'equity tag + E (tag contributes 0)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, EM], 'low', 0.10],
+-  'equity tag + T + E + S': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH, EM, SPACE], 'uncertain', 0.60],
+-  'equity tag + mismatch strategies': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity', 'CTA', 'Global Macro'] }], 'low', 0],
++  'equity tag only (beside other asset classes) + T': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH], 'matched', 0.85],
++  'equity tag only (beside other asset classes)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }], 'uncertain', 0.40],
++  'equity tag + E (tag counts in full)': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, EM], 'uncertain', 0.50],
++  'equity tag + T + E + S': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity'] }, TECH, EM, SPACE], 'matched', 1.00],
++  'equity tag + mismatch strategies': [[{ asset_classes: ['Hedge Funds', 'Equity', 'Fixed Income'], strategies: ['equity', 'CTA', 'Global Macro'] }], 'uncertain', 0.40],
+   'alert-text tech + L': [[LS, { intention_summary: 'Plans new hedge fund commitments to technology-focused managers.' }], 'matched', 0.85],
+   'alert-text tech only': [[{ intention_summary: 'Plans new hedge fund commitments to technology-focused managers.' }], 'uncertain', 0.45],
+   'equity hedge in the profile + T': [[TECH, { evidence: { wi_investor_id: '1', wi_summary: 'Allocates to equity hedge and event driven funds.' } }], 'matched', 0.85],
+diff --git a/tests/wi01-manager-news.test.mjs b/tests/wi01-manager-news.test.mjs
+index 9ad1a9f..a37305a 100644
+--- a/tests/wi01-manager-news.test.mjs
++++ b/tests/wi01-manager-news.test.mjs
+@@ -51,11 +51,11 @@ test('equity in a hedge-fund context counts toward long/short (11 Nov 2026)', ()
+   assert.equal(onlyHf.sig_strong, true); assert.equal(onlyHf.hard_status, 'pass');
+   // an equity tag beside other asset classes
+   const mixed = run({ ...base, investor_name: 'F3', asset_classes: '["Hedge Funds","Equity","Private Equity"]', strategies: '["macro","equity","multi_strategy","credit"]', intention_summary: 'Focus on technology.' });
+-  // (2 Dec 2026: the tag contributes 0 for long/short; technology still scores, so 0.45 Review)
+-  assert.equal(mixed.sig_strong, false); assert.equal(mixed.sig_ls_review_only, true); assert.equal(mixed.hard_status, 'uncertain'); assert.equal(mixed.score_band, 'tech');
+-  // long-only beside it: contributes 0 as well
++  // (2 Dec 2026: the tag counts as full long/short; with technology a match)
++  assert.equal(mixed.sig_strong, true); assert.equal(mixed.sig_ls_review_only, true); assert.equal(mixed.hard_status, 'pass'); assert.equal(mixed.score_band, 'strong_tech');
++  // long-only beside it: counts in full as well
+   const lo = run({ ...base, investor_name: 'F4', asset_classes: '["Hedge Funds"]', strategies: '["equity","long_only","macro","credit"]', intention_summary: 'Focus on technology.' });
+-  assert.equal(lo.hard_status, 'uncertain'); assert.equal(lo.sig_strong, false);
++  assert.equal(lo.hard_status, 'pass'); assert.equal(lo.sig_strong, true);
+   // private equity / long-only equity in a hedge-fund sentence: not long/short
+   const pe = run({ ...base, investor_name: 'F5', intention_summary: 'New private equity and hedge fund commitments; hedge funds alongside long-only equity.' });
+   assert.equal(pe.sig_strong, false);
+-- 
+2.47.3
+

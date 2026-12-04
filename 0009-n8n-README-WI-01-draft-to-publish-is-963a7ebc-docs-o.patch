@@ -1,0 +1,35 @@
+From b7c9edb888ececfe290a707b13799530e7264aaa Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Thu, 3 Dec 2026 14:36:58 +0200
+Subject: [PATCH 9/9] n8n README: WI 01 draft to publish is 963a7ebc (docs
+ only)
+
+---
+ n8n/README.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/n8n/README.md b/n8n/README.md
+index 4bbe07d..22e31d0 100644
+--- a/n8n/README.md
++++ b/n8n/README.md
+@@ -174,7 +174,7 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   Tests: `tests/grok-ingest.test.mjs`.
+ 
+ ## 2 Dec 2026: WI 01 uses the additive Taranis score (approved by the user) - DRAFT SAVED, NOT YET PUBLISHED
+-- Saved as draft version **ac969027-0bd8-4a2d-b41c-236574012410** (replaces draft 40e0e2e9); the live version is still **7e204dd6**
++- Saved as draft version **963a7ebc-d907-4614-8519-074452ba5eb4** (replaces draft e48981ac); the live version is still **7e204dd6**
+   (undo after publishing: publish 7e204dd6 again). Schema-35 and schema-36 were already applied to the live database on 2 December 2026.
+   The remaining deployment steps are to deploy app.js and publish this updated WI 01 workflow together, never one without the other.
+ - "Apply Taranis Hard Criteria" <- `wi01-apply-hard-criteria.js`: "equity hedge" in the With Intelligence profile summary
+@@ -185,7 +185,7 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   up, Review 0.40 to 0.84, Low fit above 0 (or a mismatch with nothing else, at 0), no signals -> needs_data with no
+   score; no 0.74 cap; technology from the alert text counts in full. Previous code:
+   `wi01-build-mandate-sql.before-2026-12-02.js` (= 7e204dd6).
+-- Draft ac969027 adds: a confirmed hf_evidence (an audited record) or hedge-fund wording in the alert makes a row
++- Draft 963a7ebc also includes: a confirmed hf_evidence (an audited record) or hedge-fund wording in the alert makes a row
+   eligible even when its asset classes leave hedge funds out; a row rejected on asset classes stores
+   "Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found." in
+   hard_fail_reasons and fit_reason; ON CONFLICT keeps qualification, fit_score, new_qualification, new_fit_score,
+-- 
+2.47.3
+

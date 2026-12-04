@@ -34,27 +34,34 @@ Turn a daily flood of investor news into a short, ranked list of the allocators 
 
 The checks are: long/short or quant (L), technology (T), space (S) and open to emerging managers (E).
 
+Each confirmed check adds its weight: L 40%, T 45%, E 10%, S 5% (2 Dec 2026).
+
 | Evidence | Score | Verdict |
 |---|---|---|
-| L + T + S + E | 100% | Matched |
-| L + T with S or E | 95% | Matched |
-| L + T | 90% | Matched |
-| L without T | 60–74% | Review |
-| T without L | 55–70% | Review |
-| Only CTA, macro or market-neutral | 20% | Low fit |
-| Nothing stated | — | Needs data |
+| L + T + E + S | 100% | Matched |
+| L + T + E | 95% | Matched |
+| L + T + S | 90% | Matched |
+| L + T | 85% | Matched |
+| T + E + S, L + E + S, T + E, L + E, T + S, T, L + S, L | 40–60% | Review |
+| E + S, E, S | 5–15% | Low fit |
+| Only CTA, macro or market-neutral, and nothing else | 0% | Low fit |
+| Nothing stated | — | No signals (a With Intelligence check is pending) |
 | Not an allocator, or no hedge funds | 0% | Rejected |
 
-- Technology taken only from the alert text, with no quote from the With Intelligence profile, still matches.
-  It ranks at the bottom of Matched (89% at most).
-- The same rule lives in three places that must change together: the console, WI 01 and the database guard.
+- Matched is 85% and up, Review 40% to 84%, Low fit above 0% and below 40%.
+- Technology from the alert text or a With Intelligence intention counts in full (no cap).
+- A checked strategy mismatch only removes the 40% for L; the other checks score as usual.
+- "Equity hedge" in the With Intelligence profile or an intention counts as L.
+- An "equity" tag alone (also beside other asset classes or a long-only tag) counts as full L, 40%: tag + Technology = 85% Matched, tag alone = 40% Review (2 Dec 2026).
+- A match whose hedge-fund investing is not yet confirmed stays Matched (with a note) from 85%.
+- The same rule lives in four places that must change together: the console, WI 01, the database guards and Central Bot.
   Tests cover each.
 
 **What you see (main tabs)**
 
 | Tab | What it shows |
 |---|---|
-| Opportunities | The live pipeline: Matched, Review, Low fit and Needs data, best match first |
+| Opportunities | The live pipeline: Matched, Review, Low fit and No signals, best match first |
 | Approved | The ones a person has approved (a subset of Opportunities) |
 | iConnections | The enriched file's allocators that have an iConnections profile (86): white cards with a purple edge, With Intelligence and Preqin match ticks, and the enriched-file upload |
 | Preqin | The enriched file's allocators with an iConnections Preqin profile (109), green cards with the Preqin profile text (read from `allocators_view`, not `preqin_import_rows`) |
@@ -107,6 +114,78 @@ The enriched allocator file (`allocators_enriched_<date>.xlsm`, tab "Enriched") 
 `allocators_view`, which joins each allocator to its best `wi_mandates` row by With Intelligence investor id
 (one pass over `wi_mandates`, 30 Nov 2026; the earlier per-allocator join timed out). The Allocators,
 iConnections and Preqin tabs read that view. Loading the file does not create Opportunities.
+
+## Manual verdict protection
+
+**What `verdict_source = 'manual'` means.** A person decided this row's verdict. The console stamps it, together with
+`verdict_set_by` (their email) and `verdict_set_at` (when), whenever someone chooses a verdict: the Qualification control
+on an opportunity card (Rejected included), approving a rejected row, marking a mandate matched or moving it back for a
+decision, "Not an allocator" in To validate, and a Tech "Yes" that raises the verdict (`manualVerdict()` in `app.js`; the
+Telegram "accept" does the same, schema-11). Rows the rules
+scored have `verdict_source` null (or any other value); only the exact text `manual` protects a row.
+
+**The six protected fields.** On a manual row these are never written by an automatic run:
+
+| Field | Meaning |
+|---|---|
+| `qualification` | the legacy verdict (matched / uncertain / rejected) |
+| `fit_score` | the legacy score |
+| `new_qualification` | the verdict the console shows (Matched, Review, Low fit, No signals, Rejected) |
+| `new_fit_score` | the score the console shows |
+| `fit_reason` | the reason text |
+| `hard_fail_reasons` | the rejection reasons |
+
+Nothing an automatic run does changes them: a WI 01 re-run, a re-delivered digest, the console's rescore and field edits
+(they say "the verdict stays as it was set by hand"), the hedge-fund and match guards. The protection is in two layers, so
+either one alone is enough:
+
+1. **WI 01 "Build Mandate SQL"** (`n8n/wi01-build-mandate-sql.js`): in the `ON CONFLICT (record_key) DO UPDATE SET` each of the six
+   is `CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.<field> ELSE EXCLUDED.<field> END`. The upsert never names
+   `verdict_source`, `verdict_set_by`, `verdict_set_at`, `matched` or the approval columns.
+2. **Database triggers.** `wi_keep_manual_verdict` (schema-11, BEFORE UPDATE) puts the six fields (and `matched`, `verdict_source`,
+   `verdict_set_by`) back to their old values unless the update sets a new `verdict_set_at`, i.e. is itself a new decision. It is
+   named so it fires before `zz_hf_hard_rule` and `zz_match_rule`. Those two (schema-35, `hf_hard_rule` and `match_rule`) return at
+   once for a manual row, before their first write; `evidence_scored` writes nothing. Schema-36 is comments only.
+
+**What still updates on a manual row.** A manual verdict does not freeze the investor. The same upsert rules apply as for any
+row: country, city and type (a newer value replaces, an empty one never erases), AUM and band, ticket sizes, strategies and asset
+classes (an empty list keeps the old one), allocation timing, intention summary, "open to emerging managers", the WI links
+(investor, article, intention, `source_links`), LinkedIn, the missing-fields / positive-signals / risks lists, the Space result
+and `updated_at`. A person's Tech choice and a checked `hf_evidence` are never overwritten, manual or not. `contact_name`,
+`organization_name` and `evidence` are not refreshed by the upsert for any row; they change through the console's edit form
+and the enrichment workflows.
+
+**How an authorized person changes a manual verdict.**
+- *Console (the normal way).* Choose a new verdict on the card (Qualification, Approve, Reject, Not an allocator). That writes a new
+  `verdict_set_at`, which the trigger accepts; the row stays manual with the new verdict, and your email in `verdict_set_by`.
+- *Hand the row back to the rules.* The console has no control for this (no code sets `verdict_source` to null). It takes an
+  explicit SQL update by someone with database access, and the trigger only lets it through when `verdict_set_at` is changed in
+  the same statement. Take a backup first, log each row in `wi_fill_log`, and keep the undo, in one transaction:
+
+```sql
+begin;
+create table wi_mandates_backup_YYYYMMDD_manual_release as
+  select * from wi_mandates where id in (/* the ids */) and verdict_source = 'manual';
+with u as (
+  update wi_mandates set verdict_source = null, verdict_set_by = null, verdict_set_at = now()
+   where id in (/* the ids */) and verdict_source = 'manual'
+  returning id, investor_name)
+insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, source)
+select id, investor_name, 'verdict_source', 'manual', NULL, 'Released from manual by <name>, <date>: <reason>' from u;
+commit;
+-- UNDO (one transaction): restore the person's decision from the backup.
+-- begin; update wi_mandates w set verdict_source = b.verdict_source, verdict_set_by = b.verdict_set_by, verdict_set_at = now(),
+--   qualification = b.qualification, fit_score = b.fit_score, new_qualification = b.new_qualification,
+--   new_fit_score = b.new_fit_score, fit_reason = b.fit_reason, hard_fail_reasons = b.hard_fail_reasons, matched = b.matched
+--   from wi_mandates_backup_YYYYMMDD_manual_release b where b.id = w.id; commit;
+```
+
+  After the release the row is an ordinary row: the next WI 01 run or console rescore scores it, and the guards may adjust it
+  at once. Never change a manual verdict by updating the six fields directly: the trigger puts them back.
+
+Tests: `tests/wi01-manual-verdict-protection.test.mjs` (six fields kept on a manual row, rescored on any other `verdict_source`,
+investor data still refreshed; it runs the generated upsert through `tests/helpers/wi01-upsert-emulator.mjs`) and
+`tests/manual-verdict-sql-guard.test.mjs` (static check that every trigger path writes only after the manual guard).
 
 ---
 

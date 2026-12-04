@@ -1,0 +1,42 @@
+From 0daafa97864cf69d4e19b2ed3f6935e1b6544ab6 Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Wed, 2 Dec 2026 18:47:44 +0200
+Subject: [PATCH 3/9] Reason names an audited hedge-fund record when the asset
+ classes leave hedge funds out
+
+---
+ app.js                        | 5 ++++-
+ tests/verdict-reason.test.mjs | 1 +
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/app.js b/app.js
+index 42c867f..e422504 100644
+--- a/app.js
++++ b/app.js
+@@ -2297,7 +2297,10 @@ function verdictReason(m) {
+   const st = critStatus(m);   // long/short or quant, technology, space
+   const hs = hedgeStatus(m, t);
+   const strong = st[0] === 'yes', tech = st[1] === 'yes', space = st[2] === 'yes';
+-  const hedge = hs === 'yes' ? 'buys hedge funds' : hs === 'no' ? 'asset class stated without hedge funds' : 'hedge-fund appetite not stated';
++  const assetsNoHf = jsonArr(m.asset_classes).length > 0 && !RE_HEDGE.test(jsonArr(m.asset_classes).join(' ').toLowerCase());
++  const byRecord = hs === 'yes' && assetsNoHf && !RE_HEDGE.test(t);   // eligible on an audited record only (2 Dec 2026)
++  const hedge = byRecord ? 'buys hedge funds (confirmed by an audited record; the asset classes do not list hedge funds)'
++    : hs === 'yes' ? 'buys hedge funds' : hs === 'no' ? 'asset class stated without hedge funds' : 'hedge-fund appetite not stated';
+   const strongBit = strong ? capFirst(strongTerm(m, t)) + ' stated' : '';
+   const techBit = [tech ? 'technology interest' : '', space ? 'space interest' : ''].filter(Boolean).join(', ');
+   let s;
+diff --git a/tests/verdict-reason.test.mjs b/tests/verdict-reason.test.mjs
+index 8a4e0ea..f217c5b 100644
+--- a/tests/verdict-reason.test.mjs
++++ b/tests/verdict-reason.test.mjs
+@@ -78,6 +78,7 @@ test('a confirmed hf_evidence (audited record) or hedge-fund wording makes a row
+   assert.equal(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed' }).q, 'rejected');
+   assert.notEqual(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed', intention_summary: 'Plans new hedge fund commitments.' }).q, 'rejected');
+   assert.equal(why({ ...nhrs, hf_evidence: 'unconfirmed', new_qualification: 'rejected', hard_fail_reasons: [REJ] }), REJ);
++  assert.match(why({ ...nhrs, new_qualification: 'needs_data', new_fit_score: null }), /^Buys hedge funds \(confirmed by an audited record; the asset classes do not list hedge funds\)/);
+ });
+ test('equity hedge in the With Intelligence profile shows as long/short on the card and in the reason', () => {
+   const m = { investor_type: 'Foundation', asset_classes: ['Hedge Funds'], intention_summary: 'Plans new hedge fund commitments.',
+-- 
+2.47.3
+

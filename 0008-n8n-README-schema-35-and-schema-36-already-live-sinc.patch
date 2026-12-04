@@ -1,0 +1,27 @@
+From c17045db52dae6714653ddad63abdb1a95dd3c58 Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Thu, 3 Dec 2026 14:27:09 +0200
+Subject: [PATCH 8/9] n8n README: schema-35 and schema-36 already live since 2
+ Dec 2026; remaining steps are app.js and WI 01 together (docs only)
+
+---
+ n8n/README.md | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/n8n/README.md b/n8n/README.md
+index e5df506..4bbe07d 100644
+--- a/n8n/README.md
++++ b/n8n/README.md
+@@ -175,7 +175,8 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+ 
+ ## 2 Dec 2026: WI 01 uses the additive Taranis score (approved by the user) - DRAFT SAVED, NOT YET PUBLISHED
+ - Saved as draft version **ac969027-0bd8-4a2d-b41c-236574012410** (replaces draft 40e0e2e9); the live version is still **7e204dd6**
+-  (undo after publishing: publish 7e204dd6 again). Publish together with app.js and schema-35, never alone.
++  (undo after publishing: publish 7e204dd6 again). Schema-35 and schema-36 were already applied to the live database on 2 December 2026.
++  The remaining deployment steps are to deploy app.js and publish this updated WI 01 workflow together, never one without the other.
+ - "Apply Taranis Hard Criteria" <- `wi01-apply-hard-criteria.js`: "equity hedge" in the With Intelligence profile summary
+   or a stored intention counts as long/short; outputs `sig_ls_review_only` (informational since 2 Dec 2026: long/short only from an equity tag beside
+   other asset classes, which now counts in full) and `sig_mismatch` (checked strategy mismatch). Previous code:
+-- 
+2.47.3
+

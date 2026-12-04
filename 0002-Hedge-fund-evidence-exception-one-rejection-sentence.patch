@@ -1,0 +1,332 @@
+From 614ec015bb9241fb020c40546994c1f60f049a6b Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Wed, 2 Dec 2026 18:43:38 +0200
+Subject: [PATCH 2/9] Hedge-fund evidence exception, one rejection sentence,
+ equity hedge shown as L, manual verdicts kept on upsert (2 Dec 2026)
+
+---
+ app.js                             | 34 +++++++++++++++++++++++-------
+ n8n/README.md                      |  7 +++++-
+ n8n/wi01-apply-hard-criteria.js    |  8 +++++--
+ n8n/wi01-build-mandate-sql.js      | 19 +++++++++++------
+ schema-35-additive-score.sql       |  9 ++++++--
+ tests/verdict-reason.test.mjs      | 26 +++++++++++++++++++++--
+ tests/wi01-build-mandate.test.mjs  | 10 +++++++++
+ tests/wi01-console-parity.test.mjs |  5 ++++-
+ 8 files changed, 96 insertions(+), 22 deletions(-)
+
+diff --git a/app.js b/app.js
+index 44aa979..42c867f 100644
+--- a/app.js
++++ b/app.js
+@@ -1716,6 +1716,18 @@ function mandateText(m) {
+     w.length <= 3 ? JSON.stringify(w) : ''].join(' ').toLowerCase().replace(RE_NO_APPETITE, ' ');
+ }
+ const RE_HEDGE = /hedge|alternative|absolute return|liquid alt/;
++// Hedge-fund eligibility (2 Dec 2026, decided by the user). Asset classes stated without hedge funds reject a row
++// only when nothing else qualifies it: a confirmed hf_evidence (an audited record, e.g. the 5 Nov 2026 audit) or
++// hedge-fund wording in the alert / the row's own text establishes eligibility. Same rule as WI 01; the database
++// guards never reject on asset classes.
++const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++function hfEligibleByEvidence(m, t) {
++  return String((m && m.hf_evidence) || '') === 'confirmed' || RE_HEDGE.test(t === undefined ? sigText(m) : t);
++}
++function assetsExcludeHf(m, t) {
++  const a = jsonArr(m.asset_classes).map(x => String(x).toLowerCase());
++  return a.length > 0 && !RE_HEDGE.test(a.join(' ')) && !hfEligibleByEvidence(m, t);
++}
+ // "equity long" is the start of "equity long/short" or "equity long-short",
+ // never of "equity long-only" (the opposite); "quant" is a word, not the start
+ // of "quantitative easing". Same rule as WI 01.
+@@ -1825,8 +1837,9 @@ function spaceStatus(m, t) {
+ function hedgeStatus(m, t) {
+   const assets = jsonArr(m.asset_classes);
+   const u = t === undefined ? sigText(m) : t;
+-  return assets.length ? (assets.some(a => RE_HEDGE.test(String(a).toLowerCase())) ? 'yes' : 'no')
+-                       : (RE_HEDGE.test(u) ? 'yes' : 'unknown');
++  if (assets.some(a => RE_HEDGE.test(String(a).toLowerCase()))) return 'yes';
++  if (hfEligibleByEvidence(m, u)) return 'yes';          // confirmed record or hedge-fund wording (2 Dec 2026)
++  return assets.length ? 'no' : 'unknown';
+ }
+ 
+ // Strategy tags as words: "equity_long_short" -> "equity long short", so
+@@ -1978,7 +1991,7 @@ function critOf(m) {
+   const t = sigText(m);
+   const assets = jsonArr(m.asset_classes).map(s => String(s).toLowerCase());
+   return [
+-    isStrong(m, t),                                          // long/short or quant
++    isStrong(m, t) || lsFromProfile(m),                      // long/short or quant (or equity hedge in the WI profile)
+     techOf(m, t),                                            // technology
+     spaceOf(m, t)                                            // space
+   ];
+@@ -1991,7 +2004,7 @@ function critStatus(m) {
+   const strats = jsonArr(m.strategies);
+   const cc = String(m.investor_country || '').trim().toUpperCase().slice(0, 2);
+   return [
+-    isStrong(m, t) ? 'yes' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
++    isStrong(m, t) || lsFromProfile(m) ? 'yes' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
+     techOf(m, t) ? 'yes' : (techSetByPerson(m) ? 'no' : 'unknown'),
+     spaceStatus(m, t)
+   ];
+@@ -2002,7 +2015,7 @@ function critStatus(m) {
+ // for the others the first wording wins. Geography and emerging managers are
+ // context now, so an older stored reason about either is not shown as a fail.
+ const FAIL_GROUPS = [
+-  { key: 'hedge',    re: /does not buy hedge funds|excludes hedge funds/i, label: 'Does not buy hedge funds' },
++  { key: 'hedge',    re: /does not buy hedge funds|excludes hedge funds|do not include hedge funds/i, label: REJ_ASSET },
+   { key: 'strategy', re: /no long\/short or quant|no eligible strategy/i },
+   { key: 'tech',     re: /no technology focus/i },
+   { key: 'ticket',   re: /ticket below|maximum ticket below/i },
+@@ -2024,7 +2037,7 @@ function rejectFails(m) {
+     if (!seen[k]) { seen[k] = true; out.push(s); }
+   };
+   const st = critStatus(m);
+-  if (hedgeStatus(m) === 'no') add('Does not buy hedge funds');
++  if (hedgeStatus(m) === 'no') add(REJ_ASSET);
+   if (st[0] === 'no') add('No long/short or quant');
+   if (st[1] === 'no') add('No technology focus');
+   const tmax = Number(m.ticket_max_usd || m.ticket_min_usd || 0);
+@@ -2168,7 +2181,7 @@ function rescore(m) {
+   if (NOT_MANDATE_RE.test(String(m.investor_tag || '')) || KNOWN_MANAGERS.test(String(m.investor_name || ''))
+       || RE_NOT_ALLOCATOR.test(String(m.investor_type || '').toLowerCase())
+       || isManagerNews(m, t)
+-      || (assets.length && !RE_HEDGE.test(assets.join(' ')) && !RE_HEDGE.test(t))) {
++      || assetsExcludeHf(m, t)) {
+     return { band: 'rejected', q: 'rejected', s: 0 };
+   }
+   // Hedge fund hard rule: not a hedge fund investor is rejected.
+@@ -2254,6 +2267,7 @@ function handReason(m) {
+ }
+ // The long/short or quant wording that made isStrong() true, named.
+ function strongTerm(m, t) {
++  if (!isStrong(m, t) && lsFromProfile(m)) return 'equity hedge (With Intelligence profile)';   // 2 Dec 2026
+   const sysOk = !RE_EXCL.test(t);
+   const u = t.replace(RE_NEGATED, ' ');
+   const hit = (u.match(RE_STRONG_CORE) || (sysOk && u.match(/systematic/)) || [])[0]
+@@ -2275,6 +2289,7 @@ function verdictReason(m) {
+     if (isNotMandate(m)) s = 'Not an investor mandate' + (m.investor_tag ? ': With Intelligence filed it under ' + m.investor_tag : '');
+     else if (KNOWN_MANAGERS.test(String(m.investor_name || ''))) s = 'A hedge-fund manager, not an allocator';
+     else if (isHedgeFundType(typ) || RE_NOT_ALLOCATOR.test(typ.toLowerCase())) s = 'Not an allocator (' + typ + ')';
++    else if (assetsExcludeHf(m, t)) s = REJ_ASSET;   // one sentence, the same as the stored reason (2 Dec 2026)
+     else if (fails.length) s = fails.map((f, i) => i ? f.charAt(0).toLowerCase() + f.slice(1) : f).join('; ');
+     else s = 'No hedge-fund mandate found';
+     return lead + s.replace(/[.\s]+$/, '') + '.';
+@@ -2452,7 +2467,10 @@ function critRows(m) {
+     const row  = el('div', { class: 'mcard-c' },
+       el('span', { class: 'mk ' + cls }, mark),
+       el('span', ev ? { class: 'mcard-ev', title: ev } : null, name));
+-    if (st === 'yes' && name === 'Long/short or quant' && !isStrongCore(m, sigText(m))) {
++    if (st === 'yes' && name === 'Long/short or quant' && !isStrong(m, sigText(m)) && lsFromProfile(m)) {
++      row.appendChild(el('span', { class: 'mcard-unk', title: '"Equity hedge" in the With Intelligence profile or a stored intention counts as long/short (2 Dec 2026).' },
++        '(equity hedge in the With Intelligence profile)'));
++    } else if (st === 'yes' && name === 'Long/short or quant' && !isStrongCore(m, sigText(m))) {
+       const how = equityInHf(m);
+       if (how) row.appendChild(el('span', { class: 'mcard-unk', title: how === 'review'
+           ? 'Long/short from an "equity" strategy tag beside other asset classes or a long-only tag: counts toward Review, not a match.'
+diff --git a/n8n/README.md b/n8n/README.md
+index fe88ad4..c5cad0e 100644
+--- a/n8n/README.md
++++ b/n8n/README.md
+@@ -174,7 +174,7 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   Tests: `tests/grok-ingest.test.mjs`.
+ 
+ ## 2 Dec 2026: WI 01 uses the additive Taranis score (approved by the user) - DRAFT SAVED, NOT YET PUBLISHED
+-- Saved as draft version **40e0e2e9-bf20-44d5-ac02-6cc6dd7c48c2**; the live version is still **7e204dd6**
++- Saved as draft version **ac969027-0bd8-4a2d-b41c-236574012410** (replaces draft 40e0e2e9); the live version is still **7e204dd6**
+   (undo after publishing: publish 7e204dd6 again). Publish together with app.js and schema-35, never alone.
+ - "Apply Taranis Hard Criteria" <- `wi01-apply-hard-criteria.js`: "equity hedge" in the With Intelligence profile summary
+   or a stored intention counts as long/short; outputs `sig_ls_review_only` (long/short only from an equity tag beside
+@@ -184,6 +184,11 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   up, Review 0.40 to 0.84, Low fit above 0 (or a mismatch with nothing else, at 0), no signals -> needs_data with no
+   score; no 0.74 cap; technology from the alert text counts in full. Previous code:
+   `wi01-build-mandate-sql.before-2026-12-02.js` (= 7e204dd6).
++- Draft ac969027 adds: a confirmed hf_evidence (an audited record) or hedge-fund wording in the alert makes a row
++  eligible even when its asset classes leave hedge funds out; a row rejected on asset classes stores
++  "Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found." in
++  hard_fail_reasons and fit_reason; ON CONFLICT keeps qualification, fit_score, new_qualification, new_fit_score,
++  fit_reason and hard_fail_reasons of a row whose verdict_source is 'manual'.
+ - "Merge Score + Mandate" unchanged (it passes every Apply field through; its 0.75 check sets only the legacy
+   `qualification` from the language model's score).
+ - Tests: `tests/wi01-console-parity.test.mjs` (console and WI 01 end to end on every combination),
+diff --git a/n8n/wi01-apply-hard-criteria.js b/n8n/wi01-apply-hard-criteria.js
+index 22ec42b..74c17e0 100644
+--- a/n8n/wi01-apply-hard-criteria.js
++++ b/n8n/wi01-apply-hard-criteria.js
+@@ -141,7 +141,11 @@ const acText = assets.join(' ');
+ const HEDGE = /(hedge|alternative|absolute return|liquid alt)/;
+ const itype = norm(m.investor_type);
+ const INELIGIBLE_T = /(private equity|venture capital|service provider|placement agent|law firm|real estate|infrastructure|data provider)/;
+-const notHedge = (assets.length > 0 && !HEDGE.test(acText) && !HEDGE.test(txt));
++// A confirmed hf_evidence (an audited record, e.g. the 5 Nov 2026 audit; inherited above when the investor is
++// stored) or hedge-fund wording in the alert establishes eligibility even when the asset classes leave hedge funds
++// out (2 Dec 2026; same rule as the console's assetsExcludeHf).
++const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++const notHedge = (assets.length > 0 && !HEDGE.test(acText) && !HEDGE.test(txt) && String(m.hf_evidence || '') !== 'confirmed');
+ if (INELIGIBLE_T.test(itype)) {
+   return { json: { ...m, hard_status: 'fail', us_review: false,
+     hard_fail_reasons: JSON.stringify(['Type not a hedge-fund allocator: ' + m.investor_type]),
+@@ -150,7 +154,7 @@ if (INELIGIBLE_T.test(itype)) {
+ }
+ if (notHedge) {
+   return { json: { ...m, hard_status: 'fail', us_review: false,
+-    hard_fail_reasons: JSON.stringify(['Asset class excludes hedge funds: ' + (arr(m.asset_classes).join(', ') || '?')]),
++    hard_fail_reasons: JSON.stringify([REJ_ASSET]),
+     missing_hard_fields: JSON.stringify([]), soft_flags: JSON.stringify([]),
+     hard_notes: JSON.stringify([]), needs_data_reason: null } };
+ }
+diff --git a/n8n/wi01-build-mandate-sql.js b/n8n/wi01-build-mandate-sql.js
+index 4ac9a52..b47962b 100644
+--- a/n8n/wi01-build-mandate-sql.js
++++ b/n8n/wi01-build-mandate-sql.js
+@@ -59,6 +59,11 @@ if (String(m.hard_status || '').toLowerCase() === 'fail' || m.qualification ===
+   if (newQ === 'needs_data') newS = null;
+ }
+ 
++// A row rejected because its asset classes leave hedge funds out (and nothing else qualifies it) stores the same
++// one-sentence reason the console shows (2 Dec 2026); "Set Rejected Fields" wrote "Hard criteria failure" before.
++const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++if (newQ === 'rejected' && String(m.hard_fail_reasons || '').indexOf(REJ_ASSET) >= 0) m.fit_reason = REJ_ASSET;
++
+ const q = 'INSERT INTO wi_mandates (record_key,raw_email_id,block_index,investor_name,organization_name,contact_name,investor_country,investor_city,investor_type,investor_tag,asset_classes,strategies,ticket_min_usd,ticket_max_usd,aum_usd,aum_band,open_to_emerging_managers,open_to_new_relationships,open_to_emerging_markets,alert_type,alert_date,allocation_timing,intention_summary,requirements_raw,appetite_raw,evidence,qualification,fit_score,fit_reason,hard_fail_reasons,missing_hard_fields,positive_signals,risks,missing_information,view_article_url,view_intention_url,view_investor_url,source_links,linkedin_url,source_message_id,source_email_date,new_qualification,new_fit_score,is_space,space_signal,wi_enriched_at,is_tech_investor,tech_signal,hf_evidence) VALUES ('
+   + [e(m.record_key), n(m.raw_email_id), n(m.block_index),
+      e(m.investor_name), e(m.organization_name), e(m.contact_name),
+@@ -83,12 +88,14 @@ const q = 'INSERT INTO wi_mandates (record_key,raw_email_id,block_index,investor
+   // why an older rule rejected them, so a corrected run still reported the old
+   // grounds in the weekly summary.
+   + ') ON CONFLICT (record_key) DO UPDATE SET '
+-  + 'qualification=EXCLUDED.qualification,'
+-  + 'fit_score=EXCLUDED.fit_score,'
+-  + 'new_qualification=EXCLUDED.new_qualification,'
+-  + 'new_fit_score=EXCLUDED.new_fit_score,'
+-  + 'fit_reason=EXCLUDED.fit_reason,'
+-  + 'hard_fail_reasons=EXCLUDED.hard_fail_reasons,'
++  // A verdict a person set (verdict_source = 'manual') is never written over (2 Dec 2026): its verdict, score,
++  // reason and reasons are kept as they are here, not restored afterwards by the wi_keep_manual_verdict trigger.
++  + 'qualification=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.qualification ELSE EXCLUDED.qualification END,'
++  + 'fit_score=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.fit_score ELSE EXCLUDED.fit_score END,'
++  + 'new_qualification=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.new_qualification ELSE EXCLUDED.new_qualification END,'
++  + 'new_fit_score=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.new_fit_score ELSE EXCLUDED.new_fit_score END,'
++  + 'fit_reason=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.fit_reason ELSE EXCLUDED.fit_reason END,'
++  + 'hard_fail_reasons=CASE WHEN wi_mandates.verdict_source = \'manual\' THEN wi_mandates.hard_fail_reasons ELSE EXCLUDED.hard_fail_reasons END,'
+   + 'missing_hard_fields=EXCLUDED.missing_hard_fields,'
+   + 'positive_signals=EXCLUDED.positive_signals,'
+   + 'risks=EXCLUDED.risks,'
+diff --git a/schema-35-additive-score.sql b/schema-35-additive-score.sql
+index de1144d..18d977e 100644
+--- a/schema-35-additive-score.sql
++++ b/schema-35-additive-score.sql
+@@ -4,7 +4,10 @@
+ -- Matched 0.85 and up, Review 0.40 to 0.84, Low fit above 0 and below 0.40, no signals = needs_data (no score).
+ -- These two guards change to match it:
+ --   hf_hard_rule: a match whose hedge-fund investing is not yet confirmed stays matched (with the note) from 0.85,
+---     not 0.90; below that it is held as before (hf_held_* restore path unchanged).
++--     not 0.90; below that it is held as before (hf_held_* restore path unchanged). A manual row returns at once
++--     (before, a missing hf_evidence was filled on a manual row too).
++--   Asset classes: no guard here rejects on asset classes; a confirmed hf_evidence or hedge-fund wording in the alert
++--     makes a row eligible in the console and WI 01 (2 Dec 2026).
+ --   match_rule: technology from the alert text counts in full: no 0.89 cap and no "Low match" note any more. It only
+ --     removes the old "Low match: ..." / "Technology not backed ..." notes from a matched row.
+ --   evidence_scored: the list rows' evidence, still without the profile summary, now carries
+@@ -21,6 +24,9 @@ AS $function$
+ declare inherited record;
+ begin
+   if coalesce(new.validation_status, '') = 'merged' then return new; end if;
++  -- 2 Dec 2026: a row whose verdict a person set is never altered by this guard, not even to fill a missing
++  -- hf_evidence (that fill used to run before the manual check).
++  if coalesce(new.verdict_source, '') = 'manual' then return new; end if;
+   if new.hf_evidence is null then
+     select hf_evidence, hf_evidence_note into inherited from wi_mandates
+      where new.evidence ->> 'wi_investor_id' is not null and evidence ->> 'wi_investor_id' = new.evidence ->> 'wi_investor_id'
+@@ -36,7 +42,6 @@ begin
+       new.hf_evidence_note := coalesce(new.hf_evidence_note, 'Not yet checked against With Intelligence');
+     end if;
+   end if;
+-  if coalesce(new.verdict_source, '') = 'manual' then return new; end if;
+   if new.hf_evidence = 'confirmed' and new.hf_held_verdict = 'matched'
+      and coalesce(new.new_qualification, '') <> 'rejected' then
+     new.new_qualification := 'matched'; new.qualification := 'matched';
+diff --git a/tests/verdict-reason.test.mjs b/tests/verdict-reason.test.mjs
+index 820edfd..8a4e0ea 100644
+--- a/tests/verdict-reason.test.mjs
++++ b/tests/verdict-reason.test.mjs
+@@ -17,7 +17,7 @@ vm.runInContext([
+   grab('const KNOWN_MANAGERS', '\n'),
+   grab('const REGION_NAMES', '// WI\'s tags and types as words'),
+   grab('const MATCH_CRITERIA', 'function ensureMatchCss'),
+-  'this.verdictReason = verdictReason; this.aiOpinion = aiOpinion;'
++  'this.verdictReason = verdictReason; this.aiOpinion = aiOpinion; this.rescore = rescore; this.critOf = critOf; this.critStatus = critStatus;'
+ ].join('\n'), ctx);
+ const why = (m) => ctx.verdictReason(m);
+ 
+@@ -43,7 +43,8 @@ test('a matched row reads from the rule, not the model', () => {
+ test('rejected, low, review and no signals each say why in the rule\'s terms', () => {
+   assert.equal(why({ strategies: ['high_yield'], asset_classes: ['Fixed Income'], investor_type: 'pension fund',
+     hard_fail_reasons: ['Asset class excludes hedge funds', 'Investor outside GB/CH/US: NL', 'No eligible strategy: high yield'],
+-    new_qualification: 'rejected', fit_reason: 'Hard criteria failure' }), 'Does not buy hedge funds; no long/short or quant.');
++    new_qualification: 'rejected', fit_reason: 'Hard criteria failure' }),
++    'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.');
+   assert.match(why({ strategies: ['multi_strategy'], asset_classes: ['hedge funds'],
+     appetite_raw: 'equity market-neutral and trend-following', new_qualification: 'low', fit_reason: 'Hard criteria failure' }),
+     /^Only market-neutral stated/);
+@@ -67,3 +68,24 @@ test('the model\'s text survives only as the folded AI opinion', () => {
+   assert.notEqual(ctx.aiOpinion(NYU), null);
+   assert.equal(ctx.aiOpinion({ fit_reason: 'Hard criteria failure' }), null);
+ });
++
++// 2 Dec 2026: hedge-fund eligibility exceptions, one rejection sentence, Equity Hedge from the profile shown as L.
++const REJ = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++test('a confirmed hf_evidence (audited record) or hedge-fund wording makes a row eligible whatever its asset classes', () => {
++  const nhrs = { investor_type: 'Public D.B.', asset_classes: ['Private Equity', 'Fixed Income', 'Equity'], strategies: ['Co-investment'],
++    intention_summary: 'Aiming to scale its private markets exposure.', hf_evidence: 'confirmed', hf_evidence_source: 'audit 5 Nov 2026' };
++  assert.notEqual(ctx.rescore(nhrs).q, 'rejected');
++  assert.equal(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed' }).q, 'rejected');
++  assert.notEqual(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed', intention_summary: 'Plans new hedge fund commitments.' }).q, 'rejected');
++  assert.equal(why({ ...nhrs, hf_evidence: 'unconfirmed', new_qualification: 'rejected', hard_fail_reasons: [REJ] }), REJ);
++});
++test('equity hedge in the With Intelligence profile shows as long/short on the card and in the reason', () => {
++  const m = { investor_type: 'Foundation', asset_classes: ['Hedge Funds'], intention_summary: 'Plans new hedge fund commitments.',
++    is_tech_investor: true, tech_signal: 'With Intelligence profile (Grok): "AI."', evidence: { wi_summary: 'Allocates to equity hedge funds.' } };
++  const r = ctx.rescore(m);
++  assert.equal(r.q, 'matched');
++  assert.equal(ctx.critOf(m)[0], true); assert.equal(ctx.critStatus(m)[0], 'yes');
++  assert.match(why({ ...m, new_qualification: r.q, new_fit_score: r.s }), /^Equity hedge \(With Intelligence profile\) stated/);
++  const flag = { ...m, evidence: { wi_summary_equity_hedge: true } };   // the list row's form
++  assert.equal(ctx.critOf(flag)[0], true);
++});
+diff --git a/tests/wi01-build-mandate.test.mjs b/tests/wi01-build-mandate.test.mjs
+index a4404b5..7597fe5 100644
+--- a/tests/wi01-build-mandate.test.mjs
++++ b/tests/wi01-build-mandate.test.mjs
+@@ -61,3 +61,13 @@ test('evidence inherited at intake is saved, logged per field, and never written
+   assert.match(sql, /is_tech_investor=COALESCE\(wi_mandates\.is_tech_investor,EXCLUDED\.is_tech_investor\)/);
+   assert.match(sql, /hf_evidence=COALESCE\(wi_mandates\.hf_evidence,EXCLUDED\.hf_evidence\)/);
+ });
++
++test('a manual verdict is never written over on conflict, and an asset-class reject stores the one sentence (2 Dec 2026)', () => {
++  const sql = q({ hard_status: 'uncertain', sig_strong: true, sig_tech: true });
++  for (const c of ['qualification', 'fit_score', 'new_qualification', 'new_fit_score', 'fit_reason', 'hard_fail_reasons'])
++    assert.match(sql, new RegExp(c + "=CASE WHEN wi_mandates\\.verdict_source = 'manual' THEN wi_mandates\\." + c + ' ELSE EXCLUDED\\.' + c + ' END'));
++  const REJ = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++  const rej = q({ hard_status: 'fail', qualification: 'rejected', fit_reason: 'Hard criteria failure', hard_fail_reasons: JSON.stringify([REJ]) });
++  assert.ok(rej.indexOf("'" + REJ + "'") >= 0);
++  assert.ok(rej.indexOf('Hard criteria failure') < 0);
++});
+diff --git a/tests/wi01-console-parity.test.mjs b/tests/wi01-console-parity.test.mjs
+index 64d2262..e7f8de7 100644
+--- a/tests/wi01-console-parity.test.mjs
++++ b/tests/wi01-console-parity.test.mjs
+@@ -70,7 +70,10 @@ const additive = {
+   'alert-text tech only': [[{ intention_summary: 'Plans new hedge fund commitments to technology-focused managers.' }], 'uncertain', 0.45],
+   'equity hedge in the profile + T': [[TECH, { evidence: { wi_investor_id: '1', wi_summary: 'Allocates to equity hedge and event driven funds.' } }], 'matched', 0.85],
+   'no signals': [[{}], 'needs_data', null],
+-  'hf unconfirmed at 0.85': [[LS, TECH, { hf_evidence: 'unconfirmed' }], 'matched', 0.85]
++  'hf unconfirmed at 0.85': [[LS, TECH, { hf_evidence: 'unconfirmed' }], 'matched', 0.85],
++  'assets without hedge funds, hf confirmed (audited record)': [[{ asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'confirmed' }], 'needs_data', null],
++  'assets without hedge funds, hf confirmed, L+T': [[LS, TECH, { asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'confirmed' }], 'matched', 0.85],
++  'assets without hedge funds, nothing qualifies': [[LS, TECH, { asset_classes: ['Private Equity', 'Fixed Income'], intention_summary: 'Asset allocation review.', hf_evidence: 'unconfirmed' }], 'rejected', 0]
+ };
+ for (const [name, [parts, q, s]] of Object.entries(additive)) {
+   test('additive score, console and WI 01 agree: ' + name, () => {
+-- 
+2.47.3
+

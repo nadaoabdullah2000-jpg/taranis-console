@@ -1,0 +1,599 @@
+From 46457f0fc227938e0ff53064a0b3d6c6ac1fd26e Mon Sep 17 00:00:00 2001
+From: Taranis Quant <research@taranis.net>
+Date: Thu, 3 Dec 2026 13:35:31 +0200
+Subject: [PATCH 6/9] Manual verdict protection: regression tests and docs (3
+ Dec 2026)
+
+A row with verdict_source = 'manual' keeps qualification, fit_score, new_qualification,
+new_fit_score, fit_reason and hard_fail_reasons when WI 01 reprocesses the investor.
+
+- tests/wi01-manual-verdict-protection.test.mjs (21 tests): the generated upsert, run through a
+  small evaluator, keeps the six fields on a manual row, rescores them for any other
+  verdict_source, and still refreshes country, AUM, strategies, links and the other investor data.
+- tests/helpers/wi01-upsert-emulator.mjs: strict evaluator for the INSERT ... ON CONFLICT ... DO UPDATE
+  that Build Mandate SQL writes (rejects expressions it does not know).
+- tests/manual-verdict-sql-guard.test.mjs (12 tests): static check that hf_hard_rule and match_rule
+  (schema-35) return on a manual row before their first write, evidence_scored and schema-36 write
+  nothing, and schema-11 wi_keep_manual_verdict restores all six fields.
+- README.md and n8n/README.md: "Manual verdict protection" (what manual means, the six fields,
+  what still updates, how a person changes or releases a manual verdict).
+
+No scoring, weight, threshold or SQL change.
+---
+ README.md                                     |  72 ++++++
+ n8n/README.md                                 |  11 +
+ tests/helpers/wi01-upsert-emulator.mjs        | 112 +++++++++
+ tests/manual-verdict-sql-guard.test.mjs       | 113 +++++++++
+ tests/wi01-manual-verdict-protection.test.mjs | 219 ++++++++++++++++++
+ 5 files changed, 527 insertions(+)
+ create mode 100644 tests/helpers/wi01-upsert-emulator.mjs
+ create mode 100644 tests/manual-verdict-sql-guard.test.mjs
+ create mode 100644 tests/wi01-manual-verdict-protection.test.mjs
+
+diff --git a/README.md b/README.md
+index a8200be..30bdb71 100644
+--- a/README.md
++++ b/README.md
+@@ -115,6 +115,78 @@ The enriched allocator file (`allocators_enriched_<date>.xlsm`, tab "Enriched")
+ (one pass over `wi_mandates`, 30 Nov 2026; the earlier per-allocator join timed out). The Allocators,
+ iConnections and Preqin tabs read that view. Loading the file does not create Opportunities.
+ 
++## Manual verdict protection
++
++**What `verdict_source = 'manual'` means.** A person decided this row's verdict. The console stamps it, together with
++`verdict_set_by` (their email) and `verdict_set_at` (when), whenever someone chooses a verdict: the Qualification control
++on an opportunity card (Rejected included), approving a rejected row, marking a mandate matched or moving it back for a
++decision, "Not an allocator" in To validate, and a Tech "Yes" that raises the verdict (`manualVerdict()` in `app.js`; the
++Telegram "accept" does the same, schema-11). Rows the rules
++scored have `verdict_source` null (or any other value); only the exact text `manual` protects a row.
++
++**The six protected fields.** On a manual row these are never written by an automatic run:
++
++| Field | Meaning |
++|---|---|
++| `qualification` | the legacy verdict (matched / uncertain / rejected) |
++| `fit_score` | the legacy score |
++| `new_qualification` | the verdict the console shows (Matched, Review, Low fit, No signals, Rejected) |
++| `new_fit_score` | the score the console shows |
++| `fit_reason` | the reason text |
++| `hard_fail_reasons` | the rejection reasons |
++
++Nothing an automatic run does changes them: a WI 01 re-run, a re-delivered digest, the console's rescore and field edits
++(they say "the verdict stays as it was set by hand"), the hedge-fund and match guards. The protection is in two layers, so
++either one alone is enough:
++
++1. **WI 01 "Build Mandate SQL"** (`n8n/wi01-build-mandate-sql.js`): in the `ON CONFLICT (record_key) DO UPDATE SET` each of the six
++   is `CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.<field> ELSE EXCLUDED.<field> END`. The upsert never names
++   `verdict_source`, `verdict_set_by`, `verdict_set_at`, `matched` or the approval columns.
++2. **Database triggers.** `wi_keep_manual_verdict` (schema-11, BEFORE UPDATE) puts the six fields (and `matched`, `verdict_source`,
++   `verdict_set_by`) back to their old values unless the update sets a new `verdict_set_at`, i.e. is itself a new decision. It is
++   named so it fires before `zz_hf_hard_rule` and `zz_match_rule`. Those two (schema-35, `hf_hard_rule` and `match_rule`) return at
++   once for a manual row, before their first write; `evidence_scored` writes nothing. Schema-36 is comments only.
++
++**What still updates on a manual row.** A manual verdict does not freeze the investor. The same upsert rules apply as for any
++row: country, city and type (a newer value replaces, an empty one never erases), AUM and band, ticket sizes, strategies and asset
++classes (an empty list keeps the old one), allocation timing, intention summary, "open to emerging managers", the WI links
++(investor, article, intention, `source_links`), LinkedIn, the missing-fields / positive-signals / risks lists, the Space result
++and `updated_at`. A person's Tech choice and a checked `hf_evidence` are never overwritten, manual or not. `contact_name`,
++`organization_name` and `evidence` are not refreshed by the upsert for any row; they change through the console's edit form
++and the enrichment workflows.
++
++**How an authorized person changes a manual verdict.**
++- *Console (the normal way).* Choose a new verdict on the card (Qualification, Approve, Reject, Not an allocator). That writes a new
++  `verdict_set_at`, which the trigger accepts; the row stays manual with the new verdict, and your email in `verdict_set_by`.
++- *Hand the row back to the rules.* The console has no control for this (no code sets `verdict_source` to null). It takes an
++  explicit SQL update by someone with database access, and the trigger only lets it through when `verdict_set_at` is changed in
++  the same statement. Take a backup first, log each row in `wi_fill_log`, and keep the undo, in one transaction:
++
++```sql
++begin;
++create table wi_mandates_backup_YYYYMMDD_manual_release as
++  select * from wi_mandates where id in (/* the ids */) and verdict_source = 'manual';
++with u as (
++  update wi_mandates set verdict_source = null, verdict_set_by = null, verdict_set_at = now()
++   where id in (/* the ids */) and verdict_source = 'manual'
++  returning id, investor_name)
++insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, source)
++select id, investor_name, 'verdict_source', 'manual', NULL, 'Released from manual by <name>, <date>: <reason>' from u;
++commit;
++-- UNDO (one transaction): restore the person's decision from the backup.
++-- begin; update wi_mandates w set verdict_source = b.verdict_source, verdict_set_by = b.verdict_set_by, verdict_set_at = now(),
++--   qualification = b.qualification, fit_score = b.fit_score, new_qualification = b.new_qualification,
++--   new_fit_score = b.new_fit_score, fit_reason = b.fit_reason, hard_fail_reasons = b.hard_fail_reasons, matched = b.matched
++--   from wi_mandates_backup_YYYYMMDD_manual_release b where b.id = w.id; commit;
++```
++
++  After the release the row is an ordinary row: the next WI 01 run or console rescore scores it, and the guards may adjust it
++  at once. Never change a manual verdict by updating the six fields directly: the trigger puts them back.
++
++Tests: `tests/wi01-manual-verdict-protection.test.mjs` (six fields kept on a manual row, rescored on any other `verdict_source`,
++investor data still refreshed; it runs the generated upsert through `tests/helpers/wi01-upsert-emulator.mjs`) and
++`tests/manual-verdict-sql-guard.test.mjs` (static check that every trigger path writes only after the manual guard).
++
+ ---
+ 
+ ## Technical notes: the original migration from Telegram
+diff --git a/n8n/README.md b/n8n/README.md
+index 97b0be0..e5df506 100644
+--- a/n8n/README.md
++++ b/n8n/README.md
+@@ -196,3 +196,14 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026
+   `qualification` from the language model's score).
+ - Tests: `tests/wi01-console-parity.test.mjs` (console and WI 01 end to end on every combination),
+   `tests/wi01-build-mandate.test.mjs`.
++
++## Manual verdict protection (3 Dec 2026)
++A row with `verdict_source = 'manual'` is a person's decision. WI 01 never overwrites its `qualification`, `fit_score`,
++`new_qualification`, `new_fit_score`, `fit_reason` or `hard_fail_reasons`: "Build Mandate SQL" assigns each of the six
++`CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.<field> ELSE EXCLUDED.<field> END` in its `ON CONFLICT ... DO UPDATE`
++(from the 2 Dec 2026 draft, see above), and the trigger `wi_keep_manual_verdict` (schema-11) restores them if anything else tries.
++The rest of the investor record (country, city, type, AUM, tickets, strategies, asset classes, links, timing, summaries) still
++refreshes under the normal upsert rules, and any other `verdict_source` is rescored as usual. Do not add a new column to
++`DO UPDATE SET` without deciding whether a manual row may change it. How a person changes or releases a manual verdict is in the
++main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdict-protection.test.mjs`,
++`tests/manual-verdict-sql-guard.test.mjs`.
+diff --git a/tests/helpers/wi01-upsert-emulator.mjs b/tests/helpers/wi01-upsert-emulator.mjs
+new file mode 100644
+index 0000000..6b631b0
+--- /dev/null
++++ b/tests/helpers/wi01-upsert-emulator.mjs
+@@ -0,0 +1,112 @@
++/* A small, strict evaluator for the INSERT ... ON CONFLICT (record_key) DO UPDATE SET ... that WI 01 "Build Mandate SQL"
++   generates, so a test can say what an existing row looks like AFTER a re-run, without a database.
++   It understands only the forms the node writes today: EXCLUDED.col, wi_mandates.col, NOW(), literals,
++   COALESCE(a,b) and CASE WHEN <cond> THEN a ELSE b END, where <cond> is col = literal, col IS NULL or a boolean column.
++   Anything else throws, so a new kind of expression in the upsert cannot slip past the tests unread.
++   SQL three-valued logic: a comparison with NULL is not true, so CASE falls to ELSE. */
++
++// Split on top-level commas (outside quotes and parentheses).
++export function splitTop(s) {
++  const out = []; let depth = 0, cur = '', inQ = false;
++  for (let i = 0; i < s.length; i++) {
++    const c = s[i];
++    if (inQ) { cur += c; if (c === "'") { if (s[i + 1] === "'") { cur += "'"; i++; } else inQ = false; } continue; }
++    if (c === "'") { inQ = true; cur += c; continue; }
++    if (c === '(') depth++;
++    if (c === ')') depth--;
++    if (c === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue; }
++    cur += c;
++  }
++  if (cur.trim()) out.push(cur.trim());
++  return out;
++}
++
++// Read a SQL literal as the node writes it.
++function literal(t) {
++  t = t.trim();
++  if (t === 'NULL') return null;
++  if (t === 'NOW()') return '<now>';
++  if (t === 'true') return true;
++  if (t === 'false') return false;
++  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
++  let m = /^'((?:[^']|'')*)'::jsonb$/.exec(t); if (m) return { json: m[1].replace(/''/g, "'") };
++  m = /^'((?:[^']|'')*)'$/.exec(t); if (m) return m[1].replace(/''/g, "'");
++  throw new Error('literal not understood: ' + t);
++}
++
++// The INSERT part: column -> incoming (EXCLUDED) value.
++export function incomingOf(sql) {
++  const a = sql.indexOf('INSERT INTO wi_mandates (');
++  if (a < 0) throw new Error('no INSERT INTO wi_mandates');
++  const cols0 = a + 'INSERT INTO wi_mandates ('.length;
++  const cols1 = sql.indexOf(') VALUES (', cols0);
++  const vals0 = cols1 + ') VALUES ('.length;
++  const vals1 = sql.indexOf(') ON CONFLICT (record_key) DO UPDATE SET ', vals0);
++  if (cols1 < 0 || vals1 < 0) throw new Error('INSERT shape not understood');
++  const cols = sql.slice(cols0, cols1).split(',').map(x => x.trim());
++  const vals = splitTop(sql.slice(vals0, vals1));
++  if (cols.length !== vals.length) throw new Error('columns ' + cols.length + ' vs values ' + vals.length);
++  const row = {}; cols.forEach((c, i) => { row[c] = literal(vals[i]); });
++  return row;
++}
++
++// The SET part: column -> expression text (in the order written).
++export function assignmentsOf(sql) {
++  const a = sql.indexOf(') ON CONFLICT (record_key) DO UPDATE SET ') + ') ON CONFLICT (record_key) DO UPDATE SET '.length;
++  const b = sql.indexOf(' RETURNING ', a);
++  const out = {};
++  for (const part of splitTop(sql.slice(a, b))) {
++    const k = part.indexOf('=');
++    out[part.slice(0, k).trim()] = part.slice(k + 1).trim();
++  }
++  return out;
++}
++
++const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
++
++function evalExpr(t, ctx) {
++  t = t.trim();
++  let m;
++  if ((m = /^COALESCE\(([\s\S]*)\)$/.exec(t))) {
++    const [x, y] = splitTop(m[1]);
++    const v = evalExpr(x, ctx);
++    return v !== null && v !== undefined ? v : evalExpr(y, ctx);
++  }
++  if (/^CASE WHEN /.test(t)) {
++    const i = t.indexOf(' THEN '), j = t.lastIndexOf(' ELSE '), k = t.lastIndexOf(' END');
++    if (i < 0 || j < 0 || k !== t.length - 4) throw new Error('CASE shape not understood: ' + t);
++    return evalCond(t.slice('CASE WHEN '.length, i), ctx) === true
++      ? evalExpr(t.slice(i + 6, j), ctx) : evalExpr(t.slice(j + 6, k), ctx);
++  }
++  return evalAtom(t, ctx);
++}
++function evalAtom(t, ctx) {
++  t = t.trim();
++  let m;
++  if ((m = /^EXCLUDED\.(\w+)$/.exec(t))) return ctx.excluded[m[1]] === undefined ? null : ctx.excluded[m[1]];
++  if ((m = /^wi_mandates\.(\w+)$/.exec(t))) return ctx.existing[m[1]] === undefined ? null : ctx.existing[m[1]];
++  return literal(t);
++}
++function evalCond(t, ctx) {
++  t = t.trim();
++  let m;
++  if ((m = /^(\S+) IS NULL$/.exec(t))) return evalAtom(m[1], ctx) === null;
++  if ((m = /^(\S+) = ([\s\S]+)$/.exec(t))) {
++    const l = evalAtom(m[1], ctx), r = evalAtom(m[2], ctx);
++    if (l === null || r === null) return null;      // unknown: not true
++    return same(l, r);
++  }
++  if (/^(EXCLUDED|wi_mandates)\.\w+$/.test(t)) { const v = evalAtom(t, ctx); return v === null ? null : v === true; }
++  throw new Error('condition not understood: ' + t);
++}
++
++/* What the existing row looks like after the statement: every column the DO UPDATE SET does not name is left as it was;
++   updated_at becomes <now>. existing = the stored row (column -> value, same shapes as incomingOf gives). */
++export function applyUpsert(sql, existing) {
++  const excluded = incomingOf(sql);
++  const set = assignmentsOf(sql);
++  const after = { ...existing };
++  const ctx = { excluded, existing };
++  for (const [col, expr] of Object.entries(set)) after[col] = evalExpr(expr, ctx);
++  return { after, excluded, set };
++}
+diff --git a/tests/manual-verdict-sql-guard.test.mjs b/tests/manual-verdict-sql-guard.test.mjs
+new file mode 100644
+index 0000000..4e19746
+--- /dev/null
++++ b/tests/manual-verdict-sql-guard.test.mjs
+@@ -0,0 +1,113 @@
++/* Run with: npm test
++   Static check of the database side of the manual-verdict protection (3 Dec 2026). Nothing is executed: the SQL files are
++   parsed. A row whose verdict_source is 'manual' is a person's decision; no trigger path may write these six columns on it:
++     qualification, fit_score, new_qualification, new_fit_score, fit_reason, hard_fail_reasons
++   Paths covered:
++     schema-11  wi_keep_manual_verdict  restores the six columns (and matched, verdict_source, verdict_set_by) unless the
++                update is a new decision (verdict_set_at changed). BEFORE UPDATE, named so it runs before the zz_ guards.
++     schema-35  hf_hard_rule, match_rule  return before their first write when verdict_source is 'manual';
++                evidence_scored  writes nothing.
++     schema-36  comments only.
++   The WI 01 upsert side is tested in wi01-manual-verdict-protection.test.mjs. */
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++
++const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
++const SIX = ['qualification', 'fit_score', 'new_qualification', 'new_fit_score', 'fit_reason', 'hard_fail_reasons'];
++const noComments = (s) => s.replace(/--[^\n]*/g, '');
++// The body of one function: between its $function$ (or $$) delimiters, comments removed.
++function body(sql, name) {
++  const m = new RegExp('create or replace function (?:public\\.)?' + name + '\\s*\\([^)]*\\)[\\s\\S]*?\\$(function)?\\$([\\s\\S]*?)\\$\\1?\\$', 'i').exec(sql);
++  assert.ok(m, 'function ' + name + ' found');
++  return noComments(m[2]);
++}
++// The first "if <condition> then return new;" whose condition tests verdict_source = 'manual'.
++function manualGuard(b) {
++  const re = /if\b([^;]*?)\bthen\s+return\s+new\s*;/gi;
++  let m;
++  while ((m = re.exec(b))) if (/coalesce\(new\.verdict_source,\s*''\)\s*=\s*'manual'/i.test(m[1])) return { cond: m[1], end: m.index + m[0].length };
++  return null;
++}
++// Statements split at ';' outside single quotes.
++const statements = (sql) => { const out = []; let cur = '', q = false; for (const c of sql) { if (c === "'") q = !q; if (c === ';' && !q) { out.push(cur.trim()); cur = ''; } else cur += c; } if (cur.trim()) out.push(cur.trim()); return out.filter(Boolean); };
++const writes = (b) => [...b.matchAll(/\bnew\.(\w+)\s*:=/g)].map(m => ({ col: m[1], at: m.index }));
++
++const S35 = read('schema-35-additive-score.sql');
++
++for (const fn of ['hf_hard_rule', 'match_rule']) {
++  test(fn + ' (schema-35): returns before its first write when verdict_source is manual', () => {
++    const b = body(S35, fn);
++    const g = manualGuard(b);
++    assert.ok(g, 'a manual guard "if ... verdict_source = manual ... then return new" exists');
++    // The guard must be unconditional on the manual marker: an OR chain of reasons to return, never an AND.
++    assert.doesNotMatch(g.cond, /\band\b/i, 'the guard condition has no AND (it would not return for manual rows in general)');
++    const w = writes(b);
++    assert.ok(w.length > 0, 'the function writes something, so the guard is worth checking');
++    for (const x of w) assert.ok(x.at > g.end, 'new.' + x.col + ' is assigned only after the manual guard');
++  });
++  test(fn + ' (schema-35): changes rows only through NEW (no UPDATE/INSERT/DELETE, no dynamic SQL)', () => {
++    const b = body(S35, fn);
++    assert.doesNotMatch(b, /\b(update\s+\w|insert\s+into|delete\s+from|execute\b|perform\b)/i);
++  });
++}
++
++test('hf_hard_rule writes four of the six protected columns, so its guard matters; match_rule writes fit_reason', () => {
++  const hf = new Set(writes(body(S35, 'hf_hard_rule')).map(x => x.col));
++  for (const c of ['qualification', 'new_qualification', 'new_fit_score', 'fit_reason']) assert.ok(hf.has(c), c);
++  assert.ok(new Set(writes(body(S35, 'match_rule')).map(x => x.col)).has('fit_reason'));
++});
++
++test('hf_hard_rule also fills hf_evidence only after the manual guard (earlier versions filled it on manual rows too)', () => {
++  const b = body(S35, 'hf_hard_rule');
++  const g = manualGuard(b);
++  assert.ok(b.indexOf('new.hf_evidence := ') > g.end);
++});
++
++test('evidence_scored (schema-35) is a read-only SQL function: no assignment, no write', () => {
++  const m = /create or replace function public\.evidence_scored\([^)]*\)[\s\S]*?\$function\$([\s\S]*?)\$function\$/i.exec(S35);
++  assert.ok(m);
++  const b = noComments(m[1]);
++  assert.match(S35, /returns jsonb language sql stable/i);
++  assert.doesNotMatch(b, /\bnew\.|:=|\b(update|insert|delete)\b/i);
++  assert.match(b, /^\s*select\b/i);
++});
++
++test('schema-35 only (re)defines the three functions: it attaches no trigger and rewrites no data', () => {
++  const rest = noComments(S35).replace(/\$function\$[\s\S]*?\$function\$/g, '$function$$function$');
++  const stmts = rest.split(';').map(s => s.trim()).filter(Boolean);
++  assert.ok(stmts.length >= 3);
++  for (const s of stmts) assert.match(s, /^create or replace function public\.(hf_hard_rule|match_rule|evidence_scored)\b/i, s.slice(0, 60));
++});
++
++test('schema-36 is comments only (no function, trigger or data change)', () => {
++  const stmts = statements(noComments(read('schema-36-equity-tag-full-ls.sql')));
++  const real = stmts.filter(s => !/^(begin|commit)$/i.test(s));
++  assert.equal(real.length, 3);
++  for (const s of real) assert.match(s, /^comment on function public\.\w+\([^)]*\) is\s+'[\s\S]*'$/i, s.slice(0, 60));
++});
++
++// ---- schema-11: the trigger that restores the six fields ----
++const S11 = read('schema-11-manual-verdict.sql');
++test('wi_keep_manual_verdict (schema-11) restores all six protected columns unless the update is a new decision', () => {
++  const b = body(S11, 'wi_keep_manual_verdict');
++  assert.match(b, /old\.verdict_source\s*=\s*'manual'\s+and\s+new\.verdict_set_at is not distinct from old\.verdict_set_at/i);
++  for (const c of SIX) assert.match(b, new RegExp('new\\.' + c + '\\s*:=\\s*old\\.' + c + '\\s*;'), c + ' restored');
++  for (const c of ['matched', 'verdict_source', 'verdict_set_by']) assert.match(b, new RegExp('new\\.' + c + '\\s*:=\\s*old\\.' + c + '\\s*;'), c);
++  assert.match(noComments(S11), /create trigger wi_keep_manual_verdict\s+before update on wi_mandates\s+for each row/i);
++});
++
++test('trigger order: wi_keep_manual_verdict fires before the zz_ guards (Postgres fires BEFORE triggers by name)', () => {
++  const names = ['wi_keep_manual_verdict', 'zz_hf_hard_rule', 'zz_match_rule'];
++  assert.deepEqual([...names].sort(), names);
++  assert.match(noComments(read('schema-28-match-needs-ls-and-quoted-tech.sql')), /create trigger zz_match_rule before insert or update on public\.wi_mandates/i);
++});
++
++// ---- the three places that name the six columns agree ----
++test('the six protected columns are the same in the WI 01 upsert, the schema-11 trigger and this test', () => {
++  const sql = read('n8n/wi01-build-mandate-sql.js');
++  const inUpsert = [...sql.matchAll(/'(\w+)=CASE WHEN wi_mandates\.verdict_source = \\'manual\\' THEN/g)].map(m => m[1]);
++  assert.deepEqual([...inUpsert].sort(), [...SIX].sort());
++  const trg = body(S11, 'wi_keep_manual_verdict');
++  for (const c of SIX) assert.match(trg, new RegExp('new\\.' + c + '\\b'));
++});
+diff --git a/tests/wi01-manual-verdict-protection.test.mjs b/tests/wi01-manual-verdict-protection.test.mjs
+new file mode 100644
+index 0000000..6f1bda7
+--- /dev/null
++++ b/tests/wi01-manual-verdict-protection.test.mjs
+@@ -0,0 +1,219 @@
++/* Run with: npm test
++   Manual verdict protection in WI 01 (3 Dec 2026). A row whose verdict_source is 'manual' is a decision a person made.
++   When WI 01 reprocesses that investor, the upsert generated by "Build Mandate SQL" (fed by "Apply Taranis Hard
++   Criteria") must leave these six columns exactly as stored:
++     qualification, fit_score, new_qualification, new_fit_score, fit_reason, hard_fail_reasons
++   but it must not freeze the rest of the record, and any other verdict_source is rescored as before.
++   The generated INSERT ... ON CONFLICT ... DO UPDATE is evaluated by tests/helpers/wi01-upsert-emulator.mjs (no database).
++   All rows here are fictional. */
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { applyUpsert, assignmentsOf, incomingOf } from './helpers/wi01-upsert-emulator.mjs';
++
++const apply = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.meta.url), 'utf8');
++const build = readFileSync(new URL('../n8n/wi01-build-mandate-sql.js', import.meta.url), 'utf8');
++
++const SIX = ['qualification', 'fit_score', 'new_qualification', 'new_fit_score', 'fit_reason', 'hard_fail_reasons'];
++
++// WI 01 for one alert, as the workflow runs it: Apply Taranis Hard Criteria, "Set Rejected Fields" on the fail route
++// (unchanged node), then Build Mandate SQL. Returns both nodes' output and the SQL.
++function wi01(alert) {
++  let a = new Function('$json', apply)(Object.assign({}, alert,
++    { strategies: JSON.stringify(alert.strategies || []), asset_classes: JSON.stringify(alert.asset_classes || []) })).json;
++  if (a.hard_status === 'fail') a = { ...a, qualification: 'rejected', fit_score: 0, fit_reason: 'Hard criteria failure' };
++  const out = new Function('$json', build)(Object.assign({ record_key: 'rk-fictional' }, a)).json;
++  return { apply: a, out, sql: out._query };
++}
++
++// Two fictional alerts: one the rules score Matched (long/short + technology), one they reject (no hedge funds).
++const MATCH_ALERT = {
++  investor_name: 'Fictional Pension A', investor_type: 'Public D.B.', investor_country: 'US', investor_city: 'Springfield',
++  asset_classes: ['Hedge Funds'], strategies: ['long/short equity'],
++  intention_summary: 'Plans new hedge fund commitments to technology-focused managers.',
++  qualification: 'matched', fit_score: 0.9, fit_reason: 'Model reason for A',   // from "Merge Score + Mandate"
++  aum_usd: 5000000000, aum_band: '$5bn-$10bn', ticket_min_usd: 20000000, ticket_max_usd: 50000000,
++  linkedin_url: 'https://linkedin.example/in/a', view_investor_url: 'https://wi.example/investor/a',
++  view_article_url: 'https://wi.example/article/a', view_intention_url: 'https://wi.example/intention/a',
++  source_links: JSON.stringify([{ label: 'View investor', url: 'https://wi.example/investor/a' }]),
++  open_to_emerging_managers: true, allocation_timing: 'Within 6 months'
++};
++const REJECT_ALERT = {
++  investor_name: 'Fictional Fund B', investor_type: 'Corporation', investor_country: 'GB',
++  asset_classes: ['Private Equity'], strategies: [], intention_summary: 'Plans private equity commitments.'
++};
++const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
++
++// What is stored for the investor before the re-run. The six columns hold values the rules would NOT produce now.
++const stored = (verdictSource, six) => ({
++  record_key: 'rk-fictional', verdict_source: verdictSource, verdict_set_by: verdictSource === 'manual' ? 'analyst@example.test' : null,
++  verdict_set_at: verdictSource === 'manual' ? '2026-11-17T09:00:00Z' : null,
++  qualification: six.qualification, fit_score: six.fit_score, new_qualification: six.new_qualification,
++  new_fit_score: six.new_fit_score, fit_reason: six.fit_reason, hard_fail_reasons: six.hard_fail_reasons,
++  // investor data as it was stored on the first alert
++  contact_name: 'Old Contact', organization_name: 'Old Org', investor_country: 'CA', investor_city: 'Oldtown', investor_type: 'Endowment',
++  aum_usd: 1000000000, aum_band: '$1bn-$5bn', ticket_min_usd: 5000000, ticket_max_usd: 10000000,
++  strategies: { json: '["macro"]' }, asset_classes: { json: '["Hedge Funds"]' },
++  source_links: { json: '[{"label":"old","url":"https://old.example"}]' }, linkedin_url: 'https://linkedin.example/in/old',
++  view_investor_url: 'https://old.example/investor', view_article_url: 'https://old.example/article', view_intention_url: 'https://old.example/intention',
++  allocation_timing: 'Next year', intention_summary: 'Old summary.', open_to_emerging_managers: false,
++  is_tech_investor: null, tech_signal: null, hf_evidence: null, evidence: { json: '{"old":true}' }, updated_at: '<old>'
++});
++// A person decided "Review 0.74" for A and "Matched 0.90" for B; neither is what the rules give for these alerts.
++const SIX_A = { qualification: 'uncertain', fit_score: 0.74, new_qualification: 'uncertain', new_fit_score: 0.74,
++  fit_reason: 'Review (decided 17 Nov 2026): fictional reason written by a person', hard_fail_reasons: { json: '["Decided by hand: criteria mismatch"]' } };
++const SIX_B = { qualification: 'matched', fit_score: 0.9, new_qualification: 'matched', new_fit_score: 0.9,
++  fit_reason: 'Matched by hand: fictional person overrode the rule', hard_fail_reasons: { json: '[]' } };
++const SCENARIOS = [['a matched alert over a manual Review', MATCH_ALERT, SIX_A], ['a rejected alert over a manual Match', REJECT_ALERT, SIX_B]];
++
++// ---- 1. a manual verdict keeps all six fields, in the JS output and in the generated SQL ----
++
++test('the alerts really would change the six fields (so the protection below is a real test)', () => {
++  for (const [name, alert, six] of SCENARIOS) {
++    const { sql } = wi01(alert);
++    const inc = incomingOf(sql);
++    const differing = SIX.filter(c => JSON.stringify(inc[c]) !== JSON.stringify(six[c]));
++    assert.deepEqual(differing, SIX, name + ': each of the six incoming values differs from what the person stored');
++  }
++});
++
++test('JS output: WI 01 carries the six fields to the upsert, so the protection must live in the SQL', () => {
++  const { out } = wi01(MATCH_ALERT);
++  assert.equal(out._skipped, false);
++  const inc = incomingOf(out._query);
++  assert.equal(inc.qualification, 'matched'); assert.equal(inc.new_qualification, 'matched'); assert.equal(inc.new_fit_score, 0.95);   // L 0.40 + T 0.45 + E 0.10
++  assert.equal(inc.fit_score, 0.9); assert.equal(inc.fit_reason, 'Model reason for A');
++  assert.deepEqual(inc.hard_fail_reasons, { json: '[]' });
++  const rej = incomingOf(wi01(REJECT_ALERT).sql);
++  assert.equal(rej.new_qualification, 'rejected'); assert.equal(rej.new_fit_score, 0); assert.equal(rej.fit_reason, REJ_ASSET);
++  assert.deepEqual(rej.hard_fail_reasons, { json: JSON.stringify([REJ_ASSET]) });
++});
++
++test('SQL: each of the six columns is assigned CASE WHEN wi_mandates.verdict_source = \'manual\' THEN <stored> ELSE EXCLUDED', () => {
++  for (const alert of [MATCH_ALERT, REJECT_ALERT]) {
++    const set = assignmentsOf(wi01(alert).sql);
++    for (const c of SIX) {
++      assert.equal(set[c], `CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.${c} ELSE EXCLUDED.${c} END`, c);
++    }
++  }
++});
++
++for (const [name, alert, six] of SCENARIOS) {
++  test('a manual verdict is kept on reprocessing: ' + name, () => {
++    const { after } = applyUpsert(wi01(alert).sql, stored('manual', six));
++    for (const c of SIX) assert.deepEqual(after[c], six[c], c + ' unchanged');
++    // and the markers of the decision are not touched by the upsert either
++    assert.equal(after.verdict_source, 'manual');
++    assert.equal(after.verdict_set_by, 'analyst@example.test');
++    assert.equal(after.verdict_set_at, '2026-11-17T09:00:00Z');
++  });
++}
++
++test('a manual verdict is kept when the alert carries a WI 01b name correction (the statement is wrapped in WITH up AS (...))', () => {
++  const alert = { ...MATCH_ALERT, _wi_name_corrected: true, _wi_name_from_alert: 'Fictional Pension A (alert spelling)', _wi_investor_id: '77' };
++  const { sql } = wi01(alert);
++  assert.match(sql, /^WITH up AS \(INSERT INTO wi_mandates/);
++  const { after } = applyUpsert(sql, stored('manual', SIX_A));
++  for (const c of SIX) assert.deepEqual(after[c], SIX_A[c], c);
++});
++
++test('the upsert never names the decision markers or the legacy flag, so it cannot overwrite them', () => {
++  const set = assignmentsOf(wi01(MATCH_ALERT).sql);
++  for (const c of ['verdict_source', 'verdict_set_by', 'verdict_set_at', 'matched', 'approved_at', 'approved_by', 'validation_status', 'id', 'record_key']) {
++    assert.equal(c in set, false, c + ' is not in DO UPDATE SET');
++  }
++});
++
++// ---- 2. any other verdict_source is rescored with the current rules ----
++
++const NOT_MANUAL = [['null (never decided)', null], ['an empty string', ''], ['auto', 'auto'], ['rule', 'rule'], ['telegram', 'telegram'], ['Manual (other case is not the marker)', 'Manual']];
++for (const [label, vs] of NOT_MANUAL) {
++  test('verdict_source ' + label + ': the six fields take the current scoring', () => {
++    for (const [, alert, six] of SCENARIOS) {
++      const { sql } = wi01(alert);
++      const inc = incomingOf(sql);
++      const { after } = applyUpsert(sql, stored(vs, six));
++      for (const c of SIX) assert.deepEqual(after[c], inc[c], c + ' = the incoming value');
++    }
++  });
++}
++
++test('automated rescoring uses the current additive scoring (L 0.40 + T 0.45 + E 0.10): Matched 0.95, rejection sentence from asset classes', () => {
++  let r = applyUpsert(wi01(MATCH_ALERT).sql, stored(null, SIX_A)).after;
++  assert.equal(r.new_qualification, 'matched'); assert.equal(r.new_fit_score, 0.95);
++  r = applyUpsert(wi01(REJECT_ALERT).sql, stored(null, SIX_B)).after;
++  assert.equal(r.new_qualification, 'rejected'); assert.equal(r.new_fit_score, 0); assert.equal(r.fit_reason, REJ_ASSET);
++  assert.deepEqual(r.hard_fail_reasons, { json: JSON.stringify([REJ_ASSET]) });
++});
++
++// ---- 3. a manual verdict does not freeze the record ----
++
++test('a manual verdict still refreshes country, city, type, AUM, tickets, strategies, asset classes, links and timing', () => {
++  const { sql } = wi01(MATCH_ALERT);
++  const { after } = applyUpsert(sql, stored('manual', SIX_A));
++  assert.equal(after.investor_country, 'US');
++  assert.equal(after.investor_city, 'Springfield');
++  assert.equal(after.investor_type, 'Public D.B.');
++  assert.equal(after.aum_usd, 5000000000);
++  assert.equal(after.aum_band, '$5bn-$10bn');
++  assert.equal(after.ticket_min_usd, 20000000);
++  assert.equal(after.ticket_max_usd, 50000000);
++  assert.deepEqual(after.strategies, { json: '["long/short equity"]' });
++  assert.deepEqual(after.asset_classes, { json: '["Hedge Funds"]' });
++  assert.deepEqual(after.source_links, { json: JSON.stringify([{ label: 'View investor', url: 'https://wi.example/investor/a' }]) });
++  assert.equal(after.view_investor_url, 'https://wi.example/investor/a');
++  assert.equal(after.view_article_url, 'https://wi.example/article/a');
++  assert.equal(after.view_intention_url, 'https://wi.example/intention/a');
++  assert.equal(after.linkedin_url, 'https://linkedin.example/in/a');
++  assert.equal(after.allocation_timing, 'Within 6 months');
++  assert.equal(after.intention_summary, 'Plans new hedge fund commitments to technology-focused managers.');
++  assert.equal(after.open_to_emerging_managers, true);
++  assert.equal(after.updated_at, '<now>');
++});
++
++test('the supporting lists (missing fields, positive signals, risks, missing information) are refreshed on a manual row too', () => {
++  const set = assignmentsOf(wi01(MATCH_ALERT).sql);
++  for (const c of ['missing_hard_fields', 'positive_signals', 'risks', 'missing_information']) assert.equal(set[c], 'EXCLUDED.' + c, c);
++});
++
++test('a later alert that reads less never erases what a manual row already has (COALESCE, empty lists keep the old value)', () => {
++  const thin = { investor_name: 'Fictional Pension A', investor_type: 'Public D.B.', asset_classes: [], strategies: [], intention_summary: '',
++    qualification: 'matched', fit_score: 0.9, fit_reason: 'x' };
++  const { after } = applyUpsert(wi01(thin).sql, stored('manual', SIX_A));
++  assert.equal(after.investor_city, 'Oldtown'); assert.equal(after.aum_usd, 1000000000); assert.equal(after.linkedin_url, 'https://linkedin.example/in/old');
++  assert.equal(after.view_investor_url, 'https://old.example/investor'); assert.equal(after.intention_summary, 'Old summary.');
++  assert.deepEqual(after.strategies, { json: '["macro"]' }); assert.deepEqual(after.asset_classes, { json: '["Hedge Funds"]' });
++  assert.equal(after.investor_country, 'CA');
++  for (const c of SIX) assert.deepEqual(after[c], SIX_A[c], c);
++});
++
++test('the only difference a manual verdict makes to the upsert is the six verdict columns', () => {
++  for (const [, alert, six] of SCENARIOS) {
++    const { sql } = wi01(alert);
++    const m = applyUpsert(sql, stored('manual', six)).after;
++    const a = applyUpsert(sql, stored('auto', six)).after;
++    const differing = Object.keys({ ...m, ...a }).filter(k => JSON.stringify(m[k]) !== JSON.stringify(a[k]));
++    assert.deepEqual(differing.filter(k => !SIX.includes(k) && k !== 'verdict_source' && k !== 'verdict_set_by' && k !== 'verdict_set_at'), [],
++      'no investor-data column differs between a manual and a non-manual row');
++  }
++});
++
++test('columns the upsert has never refreshed (contact_name, organization_name, evidence) are not refreshed for a manual row either: same rule as any row', () => {
++  const set = assignmentsOf(wi01(MATCH_ALERT).sql);
++  for (const c of ['contact_name', 'organization_name', 'evidence']) assert.equal(c in set, false, c + ' is not in DO UPDATE SET (existing rule, any verdict_source)');
++  const { after } = applyUpsert(wi01(MATCH_ALERT).sql, stored('manual', SIX_A));
++  assert.equal(after.contact_name, 'Old Contact'); assert.equal(after.organization_name, 'Old Org'); assert.deepEqual(after.evidence, { json: '{"old":true}' });
++});
++
++test('a person\'s Tech choice and a checked hf_evidence are never written over, manual or not (existing rule)', () => {
++  const s = stored('manual', SIX_A); s.is_tech_investor = false; s.tech_signal = 'Set by a person: analyst@example.test'; s.hf_evidence = 'confirmed';
++  const { after } = applyUpsert(wi01({ ...MATCH_ALERT, is_tech_investor: true, tech_signal: 'With Intelligence profile (Grok): "AI."', hf_evidence: 'unconfirmed' }).sql, s);
++  assert.equal(after.is_tech_investor, false); assert.equal(after.tech_signal, 'Set by a person: analyst@example.test'); assert.equal(after.hf_evidence, 'confirmed');
++});
++
++// ---- the emulator is strict: it must not pass an upsert it does not understand ----
++test('the upsert evaluator rejects an expression it does not know (a new kind of SET expression needs a new test)', () => {
++  const sql = wi01(MATCH_ALERT).sql.replace("fit_reason=CASE WHEN wi_mandates.verdict_source = 'manual' THEN wi_mandates.fit_reason ELSE EXCLUDED.fit_reason END",
++    "fit_reason=lower(EXCLUDED.fit_reason)");
++  assert.throws(() => applyUpsert(sql, stored('manual', SIX_A)), /not understood/);
++});
+-- 
+2.47.3
+

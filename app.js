@@ -499,10 +499,10 @@ function scoreChip(v, m) {
     box.appendChild(el('p', { class: 'mono', style: 'font-size:10px;letter-spacing:.14em;'
       + 'text-transform:none;--lbl:1;color:var(--ink-3);margin:22px 0 8px' }, 'What the number means'));
     for (const [k, d] of [
-      ['Matched',       '0.90 and up (0.89 when Technology is from the alert text only). Long/short and Technology; Space and emerging managers add 5 points each, 1.00 with all four.'],
-      ['Review',        '0.40 to 0.74. Long/short without Technology (0.60 to 0.74), Technology without long/short (0.55 to 0.70), or Space only. A person decides.'],
-      ['Low',           'Below 0.30. CTA, macro or market-neutral only. The wrong fit, but kept, not turned away.'],
-      ['Needs data',    'No score. A hedge-fund allocator whose strategy the alert never stated.'],
+      ['Matched',       '0.85 and up. Each signal adds its weight: long/short 40, Technology 45, emerging managers 10, Space 5. Long/short + Technology 85, + Space 90, + emerging managers 95, all four 100.'],
+      ['Review',        '0.40 to 0.84. Technology without long/short (45 to 60) or long/short without Technology (40 to 55). A person decides.'],
+      ['Low',           'Above 0 and below 0.40: only emerging managers and/or Space, or a checked strategy that does not match.'],
+      ['No signals',    'No score. No long/short, Technology, Space or emerging-manager signal yet; a With Intelligence check is pending.'],
       ['Rejected',      'Not a hedge-fund allocator, or not an investor mandate at all. The only reject.']
     ]) {
       box.appendChild(el('div', { style: 'display:flex;gap:14px;margin:0 0 8px;font-size:13.5px' },
@@ -1684,7 +1684,8 @@ function contextLines(m) {
 // (wi_themes_line; it already decided Tech / Space through the fields) and the discovery record
 // (discovery; its "via fund" names, e.g. "... Long Short Fund", are not the investor's mandate).
 const EVIDENCE_NOT_SCORED = ['passage', 'from_report', 'page', 'wi_summary', 'wi_industries', 'wi_intentions', 'wi_themes_line', 'discovery',
-  'equity_not_long_short', 'equity_long_short', 'equity_review_only', 'tech_hf_intention', 'tech_quote_older', 'tech_not_hf_intention', 'no_matching_strategy'];
+  'equity_not_long_short', 'equity_long_short', 'equity_review_only', 'tech_hf_intention', 'tech_quote_older', 'tech_not_hf_intention', 'no_matching_strategy',
+  'wi_summary_equity_hedge'];
 // "does not state hedge fund appetite" is silence, not a hedge-fund signal.
 const RE_NO_APPETITE = /(does not state|doesn't state|no) hedge.fund appetite( stated)?|hedge.fund appetite (is )?not stated/g;
 function evidenceText(ev) {
@@ -1715,6 +1716,18 @@ function mandateText(m) {
     w.length <= 3 ? JSON.stringify(w) : ''].join(' ').toLowerCase().replace(RE_NO_APPETITE, ' ');
 }
 const RE_HEDGE = /hedge|alternative|absolute return|liquid alt/;
+// Hedge-fund eligibility (2 Dec 2026, decided by the user). Asset classes stated without hedge funds reject a row
+// only when nothing else qualifies it: a confirmed hf_evidence (an audited record, e.g. the 5 Nov 2026 audit) or
+// hedge-fund wording in the alert / the row's own text establishes eligibility. Same rule as WI 01; the database
+// guards never reject on asset classes.
+const REJ_ASSET = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
+function hfEligibleByEvidence(m, t) {
+  return String((m && m.hf_evidence) || '') === 'confirmed' || RE_HEDGE.test(t === undefined ? sigText(m) : t);
+}
+function assetsExcludeHf(m, t) {
+  const a = jsonArr(m.asset_classes).map(x => String(x).toLowerCase());
+  return a.length > 0 && !RE_HEDGE.test(a.join(' ')) && !hfEligibleByEvidence(m, t);
+}
 // "equity long" is the start of "equity long/short" or "equity long-short",
 // never of "equity long-only" (the opposite); "quant" is a word, not the start
 // of "quantitative easing". Same rule as WI 01.
@@ -1764,8 +1777,8 @@ function techSetByPerson(m) { return TECH_BY_PERSON.test(String((m && m.tech_sig
 // Grok's profile quote, or a With Intelligence "investment themes" line (11 Nov 2026).
 const TECH_QUOTE = /^With Intelligence profile \((Grok|theme line)\): "/;
 // A match whose technology is in the alert text only ranks at the bottom of Matched (11 Nov 2026).
-const LOW_MATCH_CAP = 0.89;
-function lowMatch(m) { return !!m && bandOf(m) === 'matched' && m.verdict_source !== 'manual' && techOf(m) && !techQuoted(m); }
+// 2 Dec 2026: technology from the alert text counts in full, so there is no "low match" any more.
+function lowMatch(m) { return false; }
 function techQuoted(m) {
   if (!m) return false;
   if (techSetByPerson(m)) return m.is_tech_investor === true;
@@ -1824,8 +1837,9 @@ function spaceStatus(m, t) {
 function hedgeStatus(m, t) {
   const assets = jsonArr(m.asset_classes);
   const u = t === undefined ? sigText(m) : t;
-  return assets.length ? (assets.some(a => RE_HEDGE.test(String(a).toLowerCase())) ? 'yes' : 'no')
-                       : (RE_HEDGE.test(u) ? 'yes' : 'unknown');
+  if (assets.some(a => RE_HEDGE.test(String(a).toLowerCase()))) return 'yes';
+  if (hfEligibleByEvidence(m, u)) return 'yes';          // confirmed record or hedge-fund wording (2 Dec 2026)
+  return assets.length ? 'no' : 'unknown';
 }
 
 // Strategy tags as words: "equity_long_short" -> "equity long short", so
@@ -1858,7 +1872,7 @@ const RE_EQ_NOT = /private equity|equity market[- ]neutral|long[- ]only equit(y|
 //   'quote'  evidence.equity_long_short holds the hedge-fund intention (or the user's decision) -> may match
 //   'tag'    an "equity" tag, the investor's only asset class is hedge funds, no long-only tag -> may match
 //   'review' an "equity" tag with other asset classes or a long-only tag beside it, or a row flagged
-//            evidence.equity_review_only (e.g. a fund vehicle): long/short for Review only, never a match on its own
+//            evidence.equity_review_only (e.g. a fund vehicle): since 2 Dec 2026 counts as full long/short (0.40) too
 function evidenceObj(m) {
   let ev = m && (m.evidence_scored || m.evidence);
   for (let i = 0; i < 2 && typeof ev === 'string'; i++) { try { ev = JSON.parse(ev); } catch (_) { ev = null; } }
@@ -1977,7 +1991,7 @@ function critOf(m) {
   const t = sigText(m);
   const assets = jsonArr(m.asset_classes).map(s => String(s).toLowerCase());
   return [
-    isStrong(m, t),                                          // long/short or quant
+    isStrong(m, t) || lsFromProfile(m),                      // long/short or quant (or equity hedge in the WI profile); an equity tag counts in full
     techOf(m, t),                                            // technology
     spaceOf(m, t)                                            // space
   ];
@@ -1990,7 +2004,7 @@ function critStatus(m) {
   const strats = jsonArr(m.strategies);
   const cc = String(m.investor_country || '').trim().toUpperCase().slice(0, 2);
   return [
-    isStrong(m, t) ? 'yes' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
+    isStrong(m, t) || lsFromProfile(m) ? 'yes' : (strats.length || newestIntentionNoLS(m) ? 'no' : 'unknown'),
     techOf(m, t) ? 'yes' : (techSetByPerson(m) ? 'no' : 'unknown'),
     spaceStatus(m, t)
   ];
@@ -2001,7 +2015,7 @@ function critStatus(m) {
 // for the others the first wording wins. Geography and emerging managers are
 // context now, so an older stored reason about either is not shown as a fail.
 const FAIL_GROUPS = [
-  { key: 'hedge',    re: /does not buy hedge funds|excludes hedge funds/i, label: 'Does not buy hedge funds' },
+  { key: 'hedge',    re: /does not buy hedge funds|excludes hedge funds|do not include hedge funds/i, label: REJ_ASSET },
   { key: 'strategy', re: /no long\/short or quant|no eligible strategy/i },
   { key: 'tech',     re: /no technology focus/i },
   { key: 'ticket',   re: /ticket below|maximum ticket below/i },
@@ -2023,7 +2037,7 @@ function rejectFails(m) {
     if (!seen[k]) { seen[k] = true; out.push(s); }
   };
   const st = critStatus(m);
-  if (hedgeStatus(m) === 'no') add('Does not buy hedge funds');
+  if (hedgeStatus(m) === 'no') add(REJ_ASSET);
   if (st[0] === 'no') add('No long/short or quant');
   if (st[1] === 'no') add('No technology focus');
   const tmax = Number(m.ticket_max_usd || m.ticket_min_usd || 0);
@@ -2099,7 +2113,7 @@ function scoreBand(m) {
   if (nq === 'matched')  return 'matched';
   if (nq) return 'review';
   if (String(m.qualification || '').toLowerCase() === 'rejected') return 'rejected';
-  return matchScore(m) >= 0.75 ? 'matched' : 'review';
+  return matchScore(m) >= MATCH_LINE ? 'matched' : 'review';
 }
 
 /* The re-score rule in the browser — the same rule WI 01 (Apply Taranis Hard
@@ -2121,30 +2135,43 @@ function noMatchingStrategy(m) {
 }
 const RE_NOT_ALLOCATOR = /private equity|venture capital|service provider|placement agent|law firm|real estate|infrastructure|data provider/;
 const IN_MARKET = new Set(['GB', 'UK', 'GBR', 'CH', 'CHE', 'US', 'USA', 'UNITEDSTATES', 'UNITEDKINGDOM', 'ENGLAND', 'SCOTLAND', 'SWITZERLAND']);
-// The Taranis score (17 Nov 2026, decided by the user; replaces the 6 Nov table). L = long/short or quant,
-// T = technology, S = space, E = invests in emerging managers (true; unknown counts as no).
-//   L+T+S+E 1.00 - the only way to 100%
-//   L+T+S 0.95   L+T+E 0.95   L+T 0.90                      -> Matched (above 0.75)
-//   L+S+E 0.74   L+S 0.70     L+E 0.65     L 0.60            -> Review (no Technology)
-//   T+S+E 0.70   T+S 0.65     T+E 0.60     T 0.55            -> Review (no long/short)
-//   S+E 0.45     S 0.40                                       -> Review
-//   low 0.20, needs data no score.
-// Long/short always ranks above the same evidence without it. No country bonus: geography is shown as
-// context, not scored. A People alert (an allocator's hire) is scored on its evidence like any other row.
-// Same table as WI 01 (Build Mandate SQL).
-const BAND_SCORE = { strong_tech: 1, strong: 0.60, tech: 0.55, low: 0.20 };
-function taranisScore(band, L, T, S, E) {
-  if (band === 'needs_data') return null;
-  if (band === 'low') return 0.20;
-  let s;
-  if (L && T)  s = 0.90 + (S ? 0.05 : 0) + (E ? 0.05 : 0);
-  else if (L)  s = S && E ? 0.74 : S ? 0.70 : E ? 0.65 : 0.60;
-  else if (T)  s = S && E ? 0.70 : S ? 0.65 : E ? 0.60 : 0.55;
-  else if (S)  s = E ? 0.45 : 0.40;
-  else return null;
-  return Math.round(s * 100) / 100;
+// The Taranis score (2 Dec 2026, decided by the user; replaces the 17 Nov table). Additive: each confirmed
+// signal adds its weight. L = long/short or quant 0.40, T = technology 0.45, E = invests in emerging
+// managers 0.10 (true; unknown counts as no), S = space 0.05.
+//   L+T+E+S 1.00   L+T+E 0.95   L+T+S 0.90   L+T 0.85                          -> Matched (0.85 and up)
+//   T+E+S 0.60   L+E+S 0.55   T+E 0.55   L+E 0.50   T+S 0.50   T 0.45   L+S 0.45   L 0.40  -> Review (0.40 to 0.84)
+//   E+S 0.15   E 0.10   S 0.05                                                 -> Low fit (above 0, below 0.40)
+//   nothing                                                                     -> No signals (no score; a With
+//                                                                                  Intelligence check is pending)
+// Technology from the alert text, a With Intelligence intention or the profile counts in full (no cap, no
+// "low match"). A checked strategy mismatch (CTA / macro / market-neutral only, or hedge-fund strategies stated
+// and none long/short) has no L; the other signals score as usual, and with none it is Low fit at 0.
+// Long/short from an "equity" tag beside other asset classes counts toward Review but never makes a match on its
+// own: when it would, the score is taken without it. "Equity hedge" in the With Intelligence profile summary or a
+// stored intention counts as long/short. No country bonus. Same rule as WI 01 (Apply Taranis Hard Criteria +
+// Build Mandate SQL) and the database guards (hf_hard_rule, match_rule; schema-35).
+const SCORE_W = { L: 0.40, T: 0.45, E: 0.10, S: 0.05 };
+const MATCH_LINE = 0.85, REVIEW_LINE = 0.40;
+function taranisScore(L, T, S, E) {
+  return Math.round(((L ? SCORE_W.L : 0) + (T ? SCORE_W.T : 0) + (E ? SCORE_W.E : 0) + (S ? SCORE_W.S : 0)) * 100) / 100;
 }
-const BAND_QUAL  = { strong_tech: 'matched', strong: 'matched', tech: 'uncertain', low: 'low', needs_data: 'needs_data' };
+// The verdict for a score: matched / uncertain (Review) / low / needs_data (stored key for "No signals").
+function qualOfScore(s, mismatch) {
+  if (s >= MATCH_LINE) return 'matched';
+  if (s >= REVIEW_LINE) return 'uncertain';
+  if (s > 0 || mismatch) return 'low';
+  return 'needs_data';
+}
+// "Equity hedge" in the With Intelligence profile summary or a stored intention (2 Dec 2026): long/short.
+// The list rows carry evidence_scored, without wi_summary; the database adds wi_summary_equity_hedge = true there
+// when the summary says it (schema-35), so the list and the full row read the same.
+const RE_LS_PROFILE = /\bequity hedge\b/i;
+function lsFromProfile(m) {
+  if (!m || newestIntentionNoLS(m)) return false;
+  const ev = evidenceObj(m);
+  return ev.wi_summary_equity_hedge === true
+    || RE_LS_PROFILE.test(String(ev.wi_summary || '') + ' ' + JSON.stringify(ev.wi_intentions || ''));
+}
 
 function rescore(m) {
   const t = sigText(m);
@@ -2154,35 +2181,22 @@ function rescore(m) {
   if (NOT_MANDATE_RE.test(String(m.investor_tag || '')) || KNOWN_MANAGERS.test(String(m.investor_name || ''))
       || RE_NOT_ALLOCATOR.test(String(m.investor_type || '').toLowerCase())
       || isManagerNews(m, t)
-      || (assets.length && !RE_HEDGE.test(assets.join(' ')) && !RE_HEDGE.test(t))) {
+      || assetsExcludeHf(m, t)) {
     return { band: 'rejected', q: 'rejected', s: 0 };
   }
-  const strong = isStrong(m, t), techOnly = !!techOf(m, t), space = !!spaceOf(m, t), tech = techOnly || space;
-  let band = strong ? (tech ? 'strong_tech' : 'strong') : tech ? 'tech'
-    : (RE_EXCL.test(mandateText(m)) || noMatchingStrategy(m)) ? 'low' : 'needs_data';
-  // A People alert (an allocator's hire) is scored on its evidence like any other row (17 Nov 2026); the
-  // flat "hire" cap is gone.
-  let s = taranisScore(band, strong, techOnly, space, m.open_to_emerging_managers === true);
-  // Hedge fund hard rule: only a confirmed hedge fund investor can be matched.
+  // Hedge fund hard rule: not a hedge fund investor is rejected.
   const hf = m && m.hf_evidence ? String(m.hf_evidence) : null;
   if (hf === 'no' || hf === 'not_allocator') return { band: 'rejected', q: 'rejected', s: 0 };
-  let q = BAND_QUAL[band];
-  // Matched requires long/short (or quant) AND technology (decided 11 Nov 2026):
-  // one of the two waits for a decision, at 74% at most. Space is not technology.
-  // Long/short + technology is a match even when hedge fund investing is not
-  // confirmed; the card says so.
-  // The technology tick only counts toward a match with a With Intelligence quote
-  // (Grok's, from the profile) or a person's own Tech choice; a tick from the alert
-  // text alone waits for a decision.
-  // Low match (11 Nov 2026): long/short + technology from the alert text only (no With
-  // Intelligence profile quote, no person's choice) is still a match, but ranked at the bottom of
-  // Matched: capped at 89%, below every quoted match (90% and up). Same as the database guard.
-  let low = false;
-  if (q === 'matched' && !(strong && techOnly)) { q = 'uncertain'; if (s !== null) s = Math.min(s, 0.74); }
-  // Long/short only from an "equity" tag in a mixed or long-only context counts toward Review, never a match.
-  else if (q === 'matched' && equityInHf(m) === 'review' && !isStrongCore(m, t)) { q = 'uncertain'; if (s !== null) s = Math.min(s, 0.74); }
-  else if (q === 'matched' && !techQuoted(m)) { low = true; if (s !== null) s = Math.min(s, LOW_MATCH_CAP); }
-  return { band: band, q: q, s: s === null ? null : Math.round(s * 100) / 100, low: low };
+  const prof = lsFromProfile(m);
+  const strong = isStrong(m, t) || prof;   // an equity tag counts as full long/short, 0.40 (decided 2 Dec 2026)
+  const techOnly = !!techOf(m, t), space = !!spaceOf(m, t), em = m.open_to_emerging_managers === true;
+  const mismatch = !strong && (RE_EXCL.test(mandateText(m)) || noMatchingStrategy(m));
+  const s = taranisScore(strong, techOnly, space, em);
+  const q = qualOfScore(s, mismatch);
+  // band names the signals (as WI 01's score_band); q is the verdict, s the score.
+  const reviewOnly = strong && techOnly && s < MATCH_LINE;
+  const band = strong && techOnly && !reviewOnly ? 'strong_tech' : strong ? 'strong' : (techOnly || space) ? 'tech' : q === 'low' ? 'low' : 'needs_data';
+  return { band, q, s: q === 'needs_data' ? null : s, low: false };
 }
 
 // The coarse qualification the workflow routes on, from the fine-grained band.
@@ -2195,19 +2209,19 @@ function verdictPatch(m, to) {
   if (to === 'rejected') return { new_qualification: 'rejected', new_fit_score: 0 };
   const r = rescore(m);
   if (to === 'matched') {
-    // Matched sits at 0.75 and up. A score already there is kept; otherwise
+    // Matched sits at 0.85 and up. A score already there is kept; otherwise
     // the rule's own score if it reaches the line, else the line itself. A
     // rejected row carries 0, and "matched at 0" would sort last under
     // "Best match first" and contradict its own verdict.
     const cur = m.new_fit_score === null || m.new_fit_score === undefined || m.new_fit_score === ''
       ? NaN : Number(m.new_fit_score);
-    const s = isFinite(cur) && cur >= 0.75 ? cur : Math.max(0.75, Number(r.s) || 0);
+    const s = isFinite(cur) && cur >= MATCH_LINE ? cur : Math.max(MATCH_LINE, Number(r.s) || 0);
     return { new_qualification: 'matched', new_fit_score: s };
   }
-  // Any other choice is "a person should look": keep the signal's review band,
-  // and keep the score under the matched line so the two never disagree.
+  // Any other choice is "a person should look": keep the rule's own band below a match, and its score
+  // (2 Dec 2026: no 0.74 cap; the person's verdict decides the list).
   const nq = (r.q === 'low' || r.q === 'needs_data') ? r.q : 'uncertain';
-  return { new_qualification: nq, new_fit_score: r.s === null ? null : Math.min(r.s, 0.74) };
+  return { new_qualification: nq, new_fit_score: r.s === null ? null : r.s };
 }
 
 // A verdict a person chose. The database keeps it from then on: a workflow
@@ -2226,7 +2240,7 @@ function verdictGroup(m) {
 }
 
 // Display label + tone for the fine-grained verdict.
-const BAND_LABEL = { matched: 'matched', uncertain: 'review', low: 'low fit', needs_data: 'needs data', rejected: 'rejected' };
+const BAND_LABEL = { matched: 'matched', uncertain: 'review', low: 'low fit', needs_data: 'no signals', rejected: 'rejected' };
 function bandOf(m) {
   return String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase();
 }
@@ -2249,6 +2263,7 @@ function handReason(m) {
 }
 // The long/short or quant wording that made isStrong() true, named.
 function strongTerm(m, t) {
+  if (!isStrong(m, t) && lsFromProfile(m)) return 'equity hedge (With Intelligence profile)';   // 2 Dec 2026
   const sysOk = !RE_EXCL.test(t);
   const u = t.replace(RE_NEGATED, ' ');
   const hit = (u.match(RE_STRONG_CORE) || (sysOk && u.match(/systematic/)) || [])[0]
@@ -2270,6 +2285,7 @@ function verdictReason(m) {
     if (isNotMandate(m)) s = 'Not an investor mandate' + (m.investor_tag ? ': With Intelligence filed it under ' + m.investor_tag : '');
     else if (KNOWN_MANAGERS.test(String(m.investor_name || ''))) s = 'A hedge-fund manager, not an allocator';
     else if (isHedgeFundType(typ) || RE_NOT_ALLOCATOR.test(typ.toLowerCase())) s = 'Not an allocator (' + typ + ')';
+    else if (assetsExcludeHf(m, t)) s = REJ_ASSET;   // one sentence, the same as the stored reason (2 Dec 2026)
     else if (fails.length) s = fails.map((f, i) => i ? f.charAt(0).toLowerCase() + f.slice(1) : f).join('; ');
     else s = 'No hedge-fund mandate found';
     return lead + s.replace(/[.\s]+$/, '') + '.';
@@ -2277,7 +2293,10 @@ function verdictReason(m) {
   const st = critStatus(m);   // long/short or quant, technology, space
   const hs = hedgeStatus(m, t);
   const strong = st[0] === 'yes', tech = st[1] === 'yes', space = st[2] === 'yes';
-  const hedge = hs === 'yes' ? 'buys hedge funds' : hs === 'no' ? 'asset class stated without hedge funds' : 'hedge-fund appetite not stated';
+  const assetsNoHf = jsonArr(m.asset_classes).length > 0 && !RE_HEDGE.test(jsonArr(m.asset_classes).join(' ').toLowerCase());
+  const byRecord = hs === 'yes' && assetsNoHf && !RE_HEDGE.test(t);   // eligible on an audited record only (2 Dec 2026)
+  const hedge = byRecord ? 'buys hedge funds (confirmed by an audited record; the asset classes do not list hedge funds)'
+    : hs === 'yes' ? 'buys hedge funds' : hs === 'no' ? 'asset class stated without hedge funds' : 'hedge-fund appetite not stated';
   const strongBit = strong ? capFirst(strongTerm(m, t)) + ' stated' : '';
   const techBit = [tech ? 'technology interest' : '', space ? 'space interest' : ''].filter(Boolean).join(', ');
   let s;
@@ -2290,12 +2309,15 @@ function verdictReason(m) {
     else s = 'Held for a person to look at: ' + [strongBit, techBit, hedge].filter(Boolean).join(', ');
   } else if (band === 'low') {
     const x = mandateText(m).match(RE_EXCL);
-    s = 'Only ' + (x ? x[0] : 'CTA, macro or market-neutral') + ' stated, no long/short, quant or technology signal: the wrong fit for a long-biased L/S equity fund';
+    const em = m.open_to_emerging_managers === true;
+    const bits = [em ? 'open to emerging managers' : '', space ? 'space interest' : ''].filter(Boolean).join(', ');
+    if (x || noMatchingStrategy(m)) s = 'Only ' + (x ? x[0] : 'hedge-fund strategies other than long/short') + ' stated, no long/short, quant or technology signal: the wrong fit for a long-biased L/S equity fund' + (bits ? ' (' + bits + ')' : '');
+    else s = capFirst(bits || 'weak signals only') + ', but no long/short or technology stated: below the review line';
   } else {
     const w = stratWords(m);
     s = capFirst(hedge) + (hs === 'yes' ? ', but ' : '; ') + (newestIntentionNoLS(m) ? 'its newest intention does not ask for long/short, quant or technology'
       : w.length ? 'its strategy (' + w.slice(0, 3).join(', ') + ') is not long/short, quant or technology'
-      : 'no strategy or technology stated') + ': needs data';
+      : 'no strategy or technology stated') + ': no signals yet';
   }
   const where = geoText(m);
   const ctx = [where !== 'not stated' ? where : '',
@@ -2444,12 +2466,15 @@ function critRows(m) {
     const row  = el('div', { class: 'mcard-c' },
       el('span', { class: 'mk ' + cls }, mark),
       el('span', ev ? { class: 'mcard-ev', title: ev } : null, name));
-    if (st === 'yes' && name === 'Long/short or quant' && !isStrongCore(m, sigText(m))) {
+    if (st === 'yes' && name === 'Long/short or quant' && !isStrong(m, sigText(m)) && lsFromProfile(m)) {
+      row.appendChild(el('span', { class: 'mcard-unk', title: '"Equity hedge" in the With Intelligence profile or a stored intention counts as long/short (2 Dec 2026).' },
+        '(equity hedge in the With Intelligence profile)'));
+    } else if (st === 'yes' && name === 'Long/short or quant' && !isStrongCore(m, sigText(m))) {
       const how = equityInHf(m);
       if (how) row.appendChild(el('span', { class: 'mcard-unk', title: how === 'review'
-          ? 'Long/short from an "equity" strategy tag beside other asset classes or a long-only tag: counts toward Review, not a match.'
+          ? 'An "equity" strategy tag beside other asset classes or a long-only tag counts as full long/short (0.40; decided 2 Dec 2026).'
           : 'Long/short from equity in a hedge-fund context' + (evidenceObj(m).equity_long_short ? ': ' + evidenceObj(m).equity_long_short : '.') },
-        how === 'review' ? '(equity tag only: review)' : '(equity in a hedge-fund context)'));
+        how === 'review' ? '(equity tag: counts as long/short)' : '(equity in a hedge-fund context)'));
     }
     if (st === 'yes' && name === 'Technology focus' && techTier(m) <= 2) {
       const hfq = [m].concat(Array.isArray(m._intentions) ? m._intentions : []).map(techHfIntention).find(Boolean) || '';
@@ -4955,7 +4980,7 @@ RENDER.opps = function (body) {
       },
         el('span', { style: 'font-family:var(--font-display);font-weight:600' }, label),
         el('span', { style: 'font-size:12px;opacity:.8;letter-spacing:.02em' },
-          count + (mode === 'matched' ? ' clear strategy fit' : ' review, low fit or needs data')));
+          count + (mode === 'matched' ? ' clear strategy fit' : ' review, low fit or no signals')));
       return b;
     };
     modeRow.append(
@@ -6809,15 +6834,15 @@ function reportPageUrl(url, page) {
   return page ? u.replace(/#.*$/, '') + '#page=' + encodeURIComponent(page) : u;
 }
 
-const SUGGEST_LABEL = { strong_tech: 'Matched', strong: 'Matched', tech: 'Review (technology)',
-  hire: 'Review (an allocator\u2019s hire)', low: 'Low fit', needs_data: 'Needs data', rejected: 'Rejected' };
+const SUGGEST_LABEL = { matched: 'Matched', uncertain: 'Review', strong_tech: 'Matched', strong: 'Matched', tech: 'Review (technology)',
+  hire: 'Review (an allocator\u2019s hire)', low: 'Low fit', needs_data: 'No signals', rejected: 'Rejected' };
 
 // The To validate sections, strongest first, keyed by rescore()'s verdict.
 const VALIDATE_GROUPS = [
   { q: 'matched',    tone: 'good',   open: true, label: 'Strong fit',   note: 'Would be matched: a hedge-fund allocator with a long/short or quant signal.' },
   { q: 'uncertain',  tone: 'signal', open: true, label: 'Worth a look', note: 'Would go to review: technology interest, or an allocator\u2019s hire.' },
   { q: 'low',        tone: 'muted',  label: 'Low fit',      note: 'CTA, macro or market-neutral only.' },
-  { q: 'needs_data', tone: 'muted',  label: 'Needs data',   note: 'No clear strategy signal in what the report said.' },
+  { q: 'needs_data', tone: 'muted',  label: 'No signals',   note: 'No long/short, technology, space or emerging-manager signal in what the report said.' },
   { q: 'rejected',   tone: 'bad',    label: 'Rule would reject', note: 'A manager, news, or not a hedge-fund allocator. Confirm still files it as rejected.' }
 ];
 
@@ -6938,7 +6963,7 @@ RENDER.validate = function (body) {
     const decided = !isLead && row.verdict_source === 'manual';
     const handVerdict = BAND_LABEL[bandOf(row)] || bandOf(row);
     const suggest = isLead ? 'Prospect \u2014 no mandate stated'
-      : (SUGGEST_LABEL[r.band] || r.band) + (r.s === null ? '' : '  \u00B7  ' + num(r.s));
+      : (SUGGEST_LABEL[r.q] || r.q) + (r.s === null ? '' : '  \u00B7  ' + num(r.s));
     const where = [row.investor_city, row.investor_country].filter(Boolean).join(', ');
 
     const actions = decided ? [
@@ -6948,7 +6973,7 @@ RENDER.validate = function (body) {
     ] : [
       { label: 'Confirm', primary: true, run: () => decide(table, row,
           isLead ? validationStamp('confirmed') : confirmPatch(row),
-          isLead ? 'Confirmed as a prospect.' : 'Confirmed \u2014 it is in the pipeline as ' + (SUGGEST_LABEL[r.band] || r.band).toLowerCase() + '.') },
+          isLead ? 'Confirmed as a prospect.' : 'Confirmed \u2014 it is in the pipeline as ' + (SUGGEST_LABEL[r.q] || r.q).toLowerCase() + '.') },
       { label: 'Not an allocator', run: () => {
           if (!confirm('Mark ' + (row.investor_name || 'this') + ' as not an allocator? It is rejected and leaves this list.')) return;
           decide(table, row, isLead ? validationStamp('not_an_allocator') : notAllocatorPatch(), 'Marked as not an allocator.');
@@ -8011,7 +8036,7 @@ RENDER.find = function (body) {
   /* EDIT 9 — Outcome dropdown on the fine-grained re-score bands. */
   const FIND_OUTCOMES = [['', 'Any outcome'], ['matched', 'Matched'],
     ['uncertain', 'Review / tech-only'], ['low', 'Low fit (macro / CTA)'],
-    ['needs_data', 'Needs data'], ['rejected', 'Rejected'],
+    ['needs_data', 'No signals'], ['rejected', 'Rejected'],
     ['approved', 'Approved by a person'], ['notapproved', 'Not approved yet'],
     ['unread', 'Unread']];
   const fAsset = sel(FIND_ASSETS);
@@ -10167,13 +10192,13 @@ function fillSheetOn(m, listRow) {
           } else {
             sp = { new_qualification: r.q, new_fit_score: r.s, qualification: legacyQual(r.q) };
             if (r.s !== null) sp.fit_score = r.s;
-            scoreMsg = r.s === null ? '  Still needs data: no strategy or technology signal.'
+            scoreMsg = r.s === null ? '  No signals yet: no long/short, technology, space or emerging-manager signal.'
                                     : '  Score is now ' + scoreText(r.s) + ' (' + BAND_LABEL[r.q] + ').';
           }
         } else {
           const ns = Math.round(matchScore(m) * 100) / 100;
           sp = { fit_score: ns };
-          if (!isRej) sp.qualification = ns >= 0.75 ? 'matched' : 'uncertain';
+          if (!isRej) sp.qualification = ns >= MATCH_LINE ? 'matched' : 'uncertain';
           scoreMsg = '  Score is now ' + scoreText(ns) + '.';
         }
         if (sp) {
@@ -10659,7 +10684,7 @@ const yesNoBadge = (v) => {
 function tierBadge(t) { const m = TIER_META[t] || TIER_META[4]; return el('span', { class: 'alc-tier ' + m.cls }, m.label); }
 function fitChip(a) {
   const f = a.fit_score === null || a.fit_score === undefined ? null : Number(a.fit_score);
-  const tone = f === null ? 'unk' : f >= 0.9 ? 'hi' : f >= 0.55 ? 'mid' : 'lo';
+  const tone = f === null ? 'unk' : f >= MATCH_LINE ? 'hi' : f >= REVIEW_LINE ? 'mid' : 'lo';
   return el('span', { class: 'alc-fit ' + tone, title: a.verdict ? 'Opportunity verdict: ' + a.verdict : 'Not scored: not in Opportunities' },
     f === null ? 'Not scored' : (Math.round(f * 1000) / 10) + '%');
 }
@@ -11703,7 +11728,7 @@ function iconnRep(f) {
 // Verdict words on this page, the same as the filters: "Review" for
 // uncertain (the name-match states now live under Checks, 11 Nov 2026).
 const ICONN_VERDICT = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'],
-                       ['needs_data', 'Needs data'], ['rejected', 'Rejected']];
+                       ['needs_data', 'No signals'], ['rejected', 'Rejected']];
 const iconnVerdictLabel = (v) => ((ICONN_VERDICT.find(x => x[0] === v) || [])[1] || String(v || '').replace(/_/g, ' '));
 const ICONN_TIER = { matched: 0, review: 1, none: 2 };
 
@@ -11807,7 +11832,7 @@ function iconnFitCell(f, fx) {
   } else if (fx.fit !== null) {
     btn.appendChild(el('span', { class: 'ic-score' + (fx.whose === 'candidate' ? ' cand' : '') }, Math.round(fx.fit * 100) + '%'));
   } else {
-    btn.appendChild(el('span', { class: 'ic-dash' }, needsData ? 'needs data' : 'no score'));
+    btn.appendChild(el('span', { class: 'ic-dash' }, needsData ? 'no signals' : 'no score'));
   }
   if (fx.whose === 'candidate') btn.appendChild(el('div', { class: 'ic-meth' }, 'candidate\u2019s, not confirmed'));
   btn.appendChild(el('div', { class: 'ic-meth ic-why' }, 'details'));
@@ -11836,7 +11861,7 @@ function iconnFitDetail(fx) {
   box.appendChild(el('div', null, 'Status: ' + (iconnVerdictLabel(status) || '\u2014')));
   if (m) {
     box.appendChild(el('div', { class: 'ic-fitk', style: 'margin-top:8px' },
-      status === 'needs_data' ? 'What the record shows (needs data)' : 'Criteria in the record'));
+      status === 'needs_data' ? 'What the record shows (no signals yet)' : 'Criteria in the record'));
     box.appendChild(critRows(m));
   } else if (!DEMO) {
     box.appendChild(el('div', { class: 'ic-meth' }, 'Criteria not loaded. Open the opportunity to see them.'));
@@ -12010,7 +12035,7 @@ function iconnResults(body) {
   const wiCertain = (f) => { const w = iconnWiOf(f) || {}; return !!w.wi_id && w.certain !== false; };
   const onWi = (f) => !inList(f) && wiCertain(f);
   const notFound = (f) => !inList(f) && !wiCertain(f);
-  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'], ['needs_data', 'Needs data'], ['rejected', 'Rejected']];
+  const VERDICTS = [['matched', 'Matched'], ['uncertain', 'Review'], ['low', 'Low fit'], ['needs_data', 'No signals'], ['rejected', 'Rejected']];
   const keepBy = { all: () => true, list: inList, wi: onWi, notfound: notFound,
     'chk:dup': ICONN_DUP, 'chk:conflict': (f) => !!f.conflicts, 'chk:review': (f) => f.bucket === 'review' };
   for (const [v] of VERDICTS) keepBy['list:' + v] = (f) => inList(f) && verdictOf(f) === v;
