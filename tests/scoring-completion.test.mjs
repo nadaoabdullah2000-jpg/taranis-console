@@ -81,8 +81,22 @@ test('"No data available on the platform" replaces "No signals" in every label t
   assert.ok(src.includes("['needs_data', 'No data available on the platform']"));
 });
 
-test('best match first: verdict, then the three criteria (Strong, Tech, Emerging Managers), then fit, then alert-text-only last', () => {
-  assert.ok(/const best = then\(orderBy\(sortVerdict, 1\), orderBy\(crit3Count, -1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
+test('best match first: the three criteria (Strong, Tech, Emerging Managers), then the verdict, then fit, then alert-text-only last', () => {
+  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(softLast, 1\)/.test(src));
+});
+
+test('one Opportunities card: allocators from the file go through matchCard like pipeline mandates (no second layout)', () => {
+  assert.ok(!/if \(m\._alloc\) \{ grid\.appendChild\(allocOppCard\(m\)\); continue; \}/.test(src));
+  assert.ok(/grid\.appendChild\(matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\)/.test(src));
+  assert.ok(/const mc = matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\)/.test(src));
+});
+
+test('the 28 Central Bot quotes count as profile-confirmed technology, not alert text only', () => {
+  const m = { investor_tag: 'Intentions', hf_evidence: 'confirmed', is_tech_investor: true,
+    tech_signal: 'With Intelligence profile (Central Bot): "Defense and Space, Security, Artificial Intelligence, Energy Generation"', evidence: {} };
+  assert.equal(ctx.techQuoted(m), true);
+  assert.equal(ctx.techAlertOnly(m), false);
+  assert.equal(ctx.techOf(m), true);
 });
 
 test('WI 01 has the same fourth technology step as the console', () => {

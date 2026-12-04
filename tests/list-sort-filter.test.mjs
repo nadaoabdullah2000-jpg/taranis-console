@@ -160,16 +160,16 @@ test('best match first: within Matched, long/short equity before equity hedge be
   assert.deepEqual(out, [2, 3, 1]);
 });
 
-test('best match first: the three criteria first (3/3 above 2/3 whatever the score), then the fit score, then alert-text-only technology as the tie-break (4 Dec 2026)', () => {
+test('best match first: criteria met first (3/3 > 2/3 > 1/3 > 0/3), then the verdict (Matched before Under review), then the fit score; alert-text-only technology last among equals (4 Dec 2026)', () => {
   const rows = [
-    { id: 40, new_qualification: 'matched', new_fit_score: 1,    _c3: 2 },
-    { id: 41, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3 },
-    { id: 42, new_qualification: 'matched', new_fit_score: 0.85, _c3: 3 },
-    { id: 43, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, _soft: true },
-    { id: 44, new_qualification: 'matched', new_fit_score: 0.9,  _c3: 1 },
-    { id: 45, new_qualification: 'uncertain', new_fit_score: 0.6, _c3: 3 },
-    { id: 46, new_qualification: 'uncertain', new_fit_score: 0.45, _c3: 0 }
+    { id: 40, new_qualification: 'matched',   new_fit_score: 1,    _c3: 2 },
+    { id: 41, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3 },
+    { id: 42, new_qualification: 'uncertain', new_fit_score: 0.6,  _c3: 3 },   // 3/3 Review above 2/3 Matched
+    { id: 43, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3, _soft: true },
+    { id: 44, new_qualification: 'matched',   new_fit_score: 0.9,  _c3: 1 },
+    { id: 45, new_qualification: 'uncertain', new_fit_score: 0.55, _c3: 2 },
+    { id: 46, new_qualification: 'uncertain', new_fit_score: 0.45, _c3: 0 },
+    { id: 47, new_qualification: 'matched',   new_fit_score: 1,    _c3: 3 }
   ];
-  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [41, 43, 42, 40, 44, 45, 46]);
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [47, 41, 43, 42, 40, 45, 44, 46]);
 });
-
