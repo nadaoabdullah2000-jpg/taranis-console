@@ -11851,6 +11851,66 @@ function allocFilterBar(rows, render) {
 const allocPass = (r) => (ALLOC.filter === 'all' || (ALLOC.filter === 'review' ? r.needs_review : r.tier === Number(ALLOC.filter.slice(1))))
   && (!ALLOC.q || String(r.name).toLowerCase().includes(ALLOC.q.toLowerCase().trim()));
 
+/* Filters for the iConnections and Preqin tabs (6 Dec 2026). Every group is [key, label, options, test(row, value)];
+   options are [value, label]; 'any' passes all. A row is shown when it passes every group and the search. Each option's
+   count is the rows that pass every OTHER group and the search plus that option, so a count is exactly what picking it
+   shows (one function for both). Values come from the same functions the cards use (allocScore for the verdict and
+   criteria, the view's needs_review / review_reasons, the file's tier). */
+const PF_COUNTRY = (r) => { const c = String(r.investor_country || '').toUpperCase(); return !c ? 'unk' : ['CH', 'GB', 'AE', 'US'].includes(c) ? c : 'other'; };
+const PF_CRIT = (r) => { const s = allocScore(r); return !s || s.L === null || s.L === undefined ? 'unk' : String([s.L, s.T, s.E].filter(Boolean).length); };
+const PF_REASON = (r, v) => { const rs = Array.isArray(r.review_reasons) ? r.review_reasons.join(' | ') : String(r.review_reasons || '');
+  return v === 'none' ? !r.needs_review : v === 'notopps' ? /Not in Opportunities/i.test(rs) : v === 'wimatch' ? /With Intelligence match/i.test(rs) && !/Not in Opportunities/i.test(rs) : v === 'preqin' ? /Preqin not confirmed/i.test(rs) : true; };
+function platformFilterGroups(tab) {
+  return [
+    ['tier', 'Tier (from the file)', [['any', 'Any tier'], ['1', 'File tier 1'], ['2', 'File tier 2'], ['3', 'File tier 3'], ['4', 'File tier 4']], (r, v) => String(r.tier) === v],
+    ['verdict', 'Verdict', [['any', 'Any verdict'], ['matched', 'Matched'], ['uncertain', 'Under review'], ['low', 'Low fit'], ['needs_data', 'No data available'], ['rejected', 'Rejected']], (r, v) => (allocScore(r) || {}).q === v],
+    ['crit', 'Criteria met', [['any', 'Any'], ['3', '3 of 3'], ['2', '2 of 3'], ['1', '1 of 3'], ['0', '0 of 3'], ['unk', 'Not scored yet']], (r, v) => PF_CRIT(r) === v],
+    ['opps', 'In Opportunities', [['any', 'Any'], ['in', 'Has an Opportunities record'], ['file', 'File only']], (r, v) => v === 'in' ? r.mandate_id != null : r.mandate_id == null],
+    ['review', 'Needs review', [['any', 'Any'], ['none', 'No review needed'], ['notopps', 'Not in Opportunities'], ['wimatch', 'With Intelligence match not confirmed'], ['preqin', 'Preqin not confirmed']], PF_REASON],
+    ['country', 'Country', [['any', 'Any country'], ['CH', 'Switzerland'], ['GB', 'United Kingdom'], ['AE', 'UAE'], ['US', 'United States'], ['other', 'Other'], ['unk', 'Not stated']], (r, v) => PF_COUNTRY(r) === v],
+    ['contacts', 'Contacts', [['any', 'Any'], ['yes', 'Has contacts'], ['no', 'No contacts']], (r, v) => ((Array.isArray(r.contacts) ? r.contacts.length : 0) + (Array.isArray(r.iconn_contacts) ? r.iconn_contacts.length : 0) > 0) === (v === 'yes')],
+    tab === 'preqin'
+      ? ['other', 'iConnections', [['any', 'Any'], ['yes', 'Also on iConnections'], ['no', 'Not on iConnections']], (r, v) => !!r.iconn_url === (v === 'yes')]
+      : ['other', 'Preqin', [['any', 'Any'], ['yes', 'Has a Preqin link'], ['no', 'No Preqin link']], (r, v) => !!r.preqin_url === (v === 'yes')]
+  ].concat(tab === 'preqin' ? [['prof', 'Preqin profile text', [['any', 'Any'], ['yes', 'With profile text'], ['no', 'Without profile text']], (r, v) => hasPreqinProfile(r) === (v === 'yes')]] : []);
+}
+function platformPass(r, S, groups, except) {
+  for (const [k, , , fn] of groups) if (k !== except && S[k] && S[k] !== 'any' && !fn(r, S[k])) return false;
+  return !S.q || String(r.name || '').toLowerCase().includes(String(S.q).toLowerCase().trim());
+}
+// The panel: one dropdown per group with exact counts, the active filters as removable chips, Clear all, the count.
+function platformFilterPanel(rows, S, groups, render, noun) {
+  const panel = el('div', { class: 'card find-panel pf-panel' });
+  const q = el('input', { class: 'search', type: 'search', placeholder: 'Find an allocator', value: S.q || '' });
+  q.addEventListener('input', () => { S.q = q.value; render(true); });
+  const clearBtn = el('button', { type: 'button', class: 'find-clear' }, 'Clear all');
+  clearBtn.disabled = !Object.keys(S).some(k => S[k] && S[k] !== 'any');
+  clearBtn.addEventListener('click', () => { for (const k of Object.keys(S)) S[k] = k === 'q' ? '' : 'any'; render(); });
+  panel.appendChild(el('div', { class: 'find-top' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), q), clearBtn));
+  const grid = el('div', { class: 'find-grid' });
+  const chips = el('div', { class: 'find-active' });
+  for (const [k, label, opts, fn] of groups) {
+    const base = rows.filter(r => platformPass(r, S, groups, k));
+    const sel = el('select', { class: 'search', 'data-pf': k, 'aria-label': label });
+    for (const [v, text] of opts) {
+      const n = v === 'any' ? base.length : base.filter(r => fn(r, v)).length;
+      sel.appendChild(el('option', { value: v }, text + '  (' + n + ')'));
+    }
+    sel.value = S[k] || 'any';
+    sel.addEventListener('change', () => { S[k] = sel.value; render(); });
+    grid.appendChild(el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, label), sel));
+    if (S[k] && S[k] !== 'any') chips.appendChild(el('button', { type: 'button', class: 'find-chip', onclick: () => { S[k] = 'any'; render(); } },
+      label + ': ' + ((opts.find(o => o[0] === S[k]) || [])[1] || S[k]), el('span', { 'aria-hidden': 'true' }, ' ×')));
+  }
+  panel.append(grid, chips);
+  chips.hidden = !chips.childNodes.length;
+  const shown = rows.filter(r => platformPass(r, S, groups));
+  panel.appendChild(el('div', { class: 'find-count', style: 'margin:10px 0 0' }, el('span', { class: 'find-count-n' }, shown.length + ' of ' + rows.length), el('span', null, ' ' + noun)));
+  return { panel, shown };
+}
+const ICF = { tier: 'any', verdict: 'any', crit: 'any', opps: 'any', review: 'any', country: 'any', contacts: 'any', other: 'any', q: '' };
+const PQF = { tier: 'any', verdict: 'any', crit: 'any', opps: 'any', review: 'any', country: 'any', contacts: 'any', other: 'any', prof: 'any', q: '' };
+
 /* Allocators tab (30 Nov 2026): every allocator in the enriched file, one compact card each, read live from
    allocators_view. Read only: no upload here, no Opportunity is opened (opening one marks it seen), nothing is
    written. Filters: tier, Tech, Emerging, and the file's long/short assessment, the first clause of the
@@ -12088,30 +12148,15 @@ function renderPreqinAllocators(body) {
   const rows = (ALLOC.rows || []).filter(r => r.preqin_url).sort(allocBest);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'Allocators with an iConnections Preqin profile appear here once the enriched file is loaded.')); return; }
   const host = el('div', { class: 'pq-tab' });
-  const pass = (r, except) => (except === 'tier' || PQ.tier === 'all' || String(r.tier) === PQ.tier)
-    && (except === 'prof' || PQ.prof === 'any' || (PQ.prof === 'yes' ? hasPreqinProfile(r) : !hasPreqinProfile(r)))
-    && alistQ(r, PQ.q);
+  const groups = platformFilterGroups('preqin');
   const draw = (keepFocus) => {
     clear(host);
-    const bar = el('div', { class: 'alc-bar' });
-    const chip = (k, v, text, n) => bar.appendChild(el('button', { class: 'alc-chip' + (PQ[k] === v ? ' on' : ''),
-      onclick: () => { PQ[k] = v; draw(); } }, text + ' · ' + n));
-    const bt = rows.filter(r => pass(r, 'tier'));
-    chip('tier', 'all', 'All', bt.length);
-    for (const t of [1, 2, 3, 4]) { const n = bt.filter(r => r.tier === t).length; if (n) chip('tier', String(t), TIER_META[t].label, n); }
-    const bp = rows.filter(r => pass(r, 'prof'));
-    chip('prof', 'yes', 'With Preqin profile text', bp.filter(hasPreqinProfile).length);
-    if (PQ.prof !== 'any') chip('prof', 'any', 'Any', bp.length);
-    const q = el('input', { class: 'alc-q', type: 'search', placeholder: 'Find an allocator', value: PQ.q || '' });
-    q.addEventListener('input', () => { PQ.q = q.value; draw(true); });
-    bar.appendChild(q);
-    host.appendChild(bar);
-    const shown = rows.filter(r => pass(r));
-    host.appendChild(el('p', { class: 'alst-count' }, 'Showing ' + shown.length + ' of ' + rows.length + ' allocators with a Preqin profile'));
+    const { panel, shown } = platformFilterPanel(rows, PQF, groups, draw, 'allocators with a Preqin profile');
+    host.appendChild(panel);
     const grid = el('div', { class: 'icn-grid' });
     for (const r of shown) grid.appendChild(preqinCard(r));
     host.appendChild(grid);
-    if (keepFocus) { const qq = host.querySelector('.alc-q'); if (qq) { qq.focus(); qq.setSelectionRange(qq.value.length, qq.value.length); } }
+    if (keepFocus) { const qq = host.querySelector('.pf-panel input[type=search]'); if (qq) { qq.focus(); qq.setSelectionRange(qq.value.length, qq.value.length); } }
   };
   draw();
   body.appendChild(host);
@@ -12164,13 +12209,15 @@ function renderIconnAllocators(body) {
   const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocBest);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'iConnections allocators appear here once the enriched file is uploaded.')); return; }
   const host = el('div', { class: 'icn-tab' });
+  const groups = platformFilterGroups('iconn');
   const draw = (keepFocus) => {
     clear(host);
-    host.appendChild(allocFilterBar(rows, () => draw()));
+    const { panel, shown } = platformFilterPanel(rows, ICF, groups, draw, 'allocators on iConnections');
+    host.appendChild(panel);
     const grid = el('div', { class: 'icn-grid' });
-    for (const r of rows.filter(allocPass)) grid.appendChild(iconnAllocCard(r));
+    for (const r of shown) grid.appendChild(iconnAllocCard(r));
     host.appendChild(grid);
-    if (keepFocus) { const q = host.querySelector('.alc-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+    if (keepFocus) { const q = host.querySelector('.pf-panel input[type=search]'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
   };
   draw();
   body.appendChild(host);
