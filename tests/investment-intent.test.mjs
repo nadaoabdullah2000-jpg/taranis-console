@@ -47,6 +47,20 @@ test('an incidental mention of AI (operational use, a redemption) is not a prima
   assert.equal(io({ intention_summary: 'Seeking managers in Dubai and Shanghai.' }).ai.level, 'none');
 });
 
+test('restrictive wording is a restriction, not an interest (Albacore): it ranks 0 and never counts as AI interest', () => {
+  const albacore = io({ intention_summary: 'Interested in FoHFs. • Avoids excessive sector concentration, particularly in IT and AI, and instead looks for exposure to durable areas such as healthcare, essential software, and technologies that are likely to remain relevant.' });
+  assert.equal(albacore.ai.level, 'restricted');
+  assert.match(albacore.ai.quote, /^Avoids excessive sector concentration, particularly in IT and AI/);
+  assert.equal(io({ intention_summary: 'Underweight artificial intelligence after a strong run.' }).ai.level, 'restricted');
+  assert.equal(io({ intention_summary: 'Not interested in fintech managers.' }).fin.level, 'restricted');
+  // A positive statement elsewhere still wins: the restriction never hides a stated interest.
+  assert.equal(io({ intention_summary: 'Avoids concentration in AI. Seeking artificial intelligence managers with a long record.' }).ai.level, 'primary');
+  // A restriction about something else does not touch the theme.
+  assert.equal(io({ intention_summary: 'Seeking AI managers; avoids crypto.' }).ai.level, 'primary');
+  // Conditional restriction: it is not a rejection; nothing here changes the score (tested in scoring-completion).
+  assert.equal(albacore.rank, 0);
+});
+
 test('an older stored intention counts as secondary at most', () => {
   const r = io({ evidence: { wi_intentions: [{ note: 'Seeking artificial intelligence managers.' }] } });
   assert.equal(r.ai.level, 'secondary');

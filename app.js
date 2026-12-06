@@ -1930,7 +1930,18 @@ const RE_I_PRIMARY_LINE = /\b(?:primary|key|main|core|principal)\b[^.;]{0,40}\b(
 const RE_I_SEEK = /\b(?:seek(?:s|ing)?|look(?:s|ing)? (?:for|to)|invest(?:s|ing)? in|allocat\w* to|focus(?:es|ed|ing)? on|target(?:s|ing)?|plans? to (?:invest|allocate|commit)|commit\w* to|wants?|interested in|searching for|eyeing|prefers?|favou?rs?)\b/i;
 const RE_I_SECONDARY = /\b(?:other opportunities|also (?:consider|look|open)|(?:are|is|be) considered|as well as|alongside|opportunistic(?:ally)?|among others|may also|could also)\b/i;
 const RE_I_INCIDENTAL = /\b(?:redeem\w*|redemption|exit\w*|dropped|terminat\w*|reduc\w* (?:beta|exposure|its)|cut(?:ting)? back|using (?:ai|artificial intelligence|technology) (?:for|to|in))\b/i;
-const I_LEVEL = { none: 0, incidental: 1, secondary: 2, primary: 3 };
+// 6 Dec 2026 (Albacore): a theme named after restrictive wording ("Avoids excessive sector concentration,
+// particularly in IT and AI") is a restriction, not an interest: level 'restricted'. It never counts toward the
+// intention rank and is shown in red; it is not a rejection and changes no score.
+const RE_I_RESTRICT = /\b(?:avoid\w*|underweight\w*|limit(?:s|ed|ing)?|restrict\w*|cautious|wary|not interested|exclud\w*|steer\w* clear|away from|reduc\w* (?:exposure|allocation)|concentration limits?)\b/i;
+const I_LEVEL = { none: 0, restricted: 0.5, incidental: 1, secondary: 2, primary: 3 };
+// The restrictive clause of a sentence that names the theme after the restriction ("Avoids ... IT and AI"), or null.
+function restrictClause(s, re) {
+  const m = RE_I_RESTRICT.exec(s);
+  if (!m) return null;
+  const after = s.slice(m.index).split(/,\s*(?:and\s+)?(?:instead|but|while|whereas|rather)\b/i)[0];
+  return re.test(after) ? after.trim() : null;
+}
 const I_WEIGHT = { ls: 8, ai: 4, fin: 2, tech: 1 };
 // The allocator across platforms (schema-42, 6 Dec 2026): With Intelligence, iConnections, Preqin (as shown in
 // iConnections' External Allocators) and Taranis research, one column each, every value with its source. Where two
@@ -1973,6 +1984,24 @@ function platformFactsBlock(full) {
   })();
   return sec;
 }
+// Restrictive wording about a Taranis theme, in red inside the source text (6 Dec 2026, Albacore: "Avoids excessive
+// sector concentration, particularly in IT and AI"). Only the clause is marked; the text itself is unchanged.
+// Case: the restrictive words in any case; "AI" and "IT" only in capitals (so "it" the pronoun never matches).
+const ci = (w) => w.split('').map(c => /[a-z]/.test(c) ? '[' + c + c.toUpperCase() + ']' : c).join('');
+const RE_MARK_NEG = new RegExp('\\b(?:' + ['avoid', 'underweight', 'limit', 'restrict', 'exclud', 'steer clear', 'away from', 'cautious', 'wary', 'not interested'].map(ci).join('|') + ')[A-Za-z]*'
+  + '[^.;•]*?\\b(?:AI|IT|' + ['artificial intelligence', 'technolog', 'tech', 'software', 'fintech', 'financial technolog'].map(ci).join('|') + ')[A-Za-z]*[^.;•,]*', 'g');
+function markRestrictive(node) {
+  const t = node.textContent || '';
+  const parts = [];
+  let last = 0;
+  const re = new RegExp(RE_MARK_NEG.source, 'g');
+  for (const m of t.matchAll(re)) { parts.push(t.slice(last, m.index), el('mark', { class: 'neg-mark', title: 'Restrictive wording: not an interest in this theme' }, m[0])); last = m.index + m[0].length; }
+  if (!parts.length) return node;
+  parts.push(t.slice(last));
+  node.textContent = '';
+  node.append(...parts.filter(x => x !== ''));
+  return node;
+}
 // Display tidy for source text (6 Dec 2026): no space before punctuation ("here ." -> "here."), and a lone closing
 // quotation mark with no opening one is dropped. The stored source text is never changed.
 function tidyText(s) {
@@ -1997,8 +2026,10 @@ function intentLevel(m, re) {
   // character cut left "digital i" at the end of Jasper Ridge's themes line.
   const take = (level, src, quote) => { if (I_LEVEL[level] > I_LEVEL[best.level]) { best.level = level; best.src = src; best.quote = cutWords(quote, 600); } };
   const own = [m.intention_summary, m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' ');
-  for (const s of intentSentences(own)) {
+  for (const s of intentSentences(own.replace(/\s*•\s*/g, '. '))) {
     if (!re.test(s)) continue;
+    const rc = restrictClause(s, re);
+    if (rc) { if (best.level === 'none') { best.level = 'restricted'; best.src = 'the intention'; best.quote = cutWords(rc, 600); } continue; }
     if (RE_I_INCIDENTAL.test(s)) take('incidental', 'the intention', s);
     else if (RE_I_SECONDARY.test(s)) take('secondary', 'the intention', s);
     else if (RE_I_PRIMARY_LINE.test(s) || RE_I_SEEK.test(s)) take('primary', 'the intention', s);
@@ -3375,9 +3406,13 @@ function sortMandates(rows, mode) {
   // first, United Arab Emirates, then the rest), then verified Preqin information. A missing value sorts after every
   // stated one and is never filled in. None of these can lift a record over a higher criteria count, intention,
   // qualification or score.
-  const best = then(orderBy(crit3Count, -1), orderBy(intentLsPrimary, -1), orderBy(intentThemesPrimary, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1),
+  // 6 Dec 2026 (user, IAS / Albacore): 1 the score (the effective score shown on the card), highest first; 2 criteria
+  // met; 3 affirmative thematic interest (intentRank: primary Long/Short Equity, AI, FinTech, technology; a theme named
+  // after restrictive wording such as "avoids ... AI" counts nothing); 4 smaller minimum ticket; 5 smaller minimum fund
+  // size; 6 Switzerland, UK (London first), UAE, others; 7 Preqin information. No later key can lift a lower score.
+  const best = then(orderBy(sortFit, -1), orderBy(crit3Count, -1), orderBy(intentRank, -1),
     orderBy(sortTicketMin, 1), orderBy(sortFundMin, 1), orderBy(geoRank, 1), orderBy(hasPreqinInfo, -1),
-    orderBy(intentRank, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+    orderBy(sortVerdict, 1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -9759,7 +9794,7 @@ function investorView(full, m) {
   const profile = ev && typeof ev === 'object' ? htmlToText(ev.wi_summary) : '';
   box.appendChild(section('Summary',
     who ? para(who, true) : null,
-    summary ? para(summary) : para('The alert gave no summary.', true),
+    summary ? markRestrictive(para(summary)) : para('The alert gave no summary.', true),
     profile && profile !== summary ? profileBlocks(profile) : null));
 
   // Intentions: every distinct intention when the investor has several,
@@ -12332,6 +12367,10 @@ function intentLine(m, opts) {
   const prim = ['ai', 'fin'].filter(k => r[k].level === 'primary'), sec = ['ai', 'fin'].filter(k => r[k].level === 'secondary');
   if (prim.length) row('Primary themes', prim.map(k => INTENT_NAMES[k]).join(', '), prim.map(k => INTENT_NAMES[k] + ' — ' + src(r[k])).join('\n'));
   if (sec.length) row('Secondary themes', sec.map(k => INTENT_NAMES[k]).join(', '), sec.map(k => INTENT_NAMES[k] + ' — ' + src(r[k])).join('\n'));
+  // A theme named after restrictive wording, in red (6 Dec 2026): not an interest, not a rejection.
+  const rst = ['ls', 'ai', 'fin'].filter(k => r[k].level === 'restricted');
+  if (rst.length) box.appendChild(el('div', { class: 'mi-row mi-neg', title: rst.map(k => INTENT_NAMES[k] + ' — ' + src(r[k])).join('\n') },
+    el('span', { class: 'mi-k' }, 'Restricted'), el('span', { class: 'mi-v' }, rst.map(k => INTENT_NAMES[k]).join(', ') + ' — “' + cutWords(r[rst[0]].quote, 90) + '”')));
   const techTxt = techSetByPerson(m) ? (m.is_tech_investor === true ? 'Confirmed by a person' : 'No (set by a person)')
     : r.tech.level === 'primary' ? 'Confirmed (stated interest)' : r.tech.level === 'secondary' ? 'Themes line'
     : r.tech.level === 'incidental' ? 'Alert text only' : 'Not stated';
@@ -12341,7 +12380,8 @@ function intentLine(m, opts) {
   // The record page lists the evidence in full.
   if (opts && opts.evidence) {
     const ev = el('ul', { class: 'mi-ev' });
-    for (const k of ['ls', 'ai', 'fin']) if (r[k].level !== 'none') ev.appendChild(el('li', null, el('b', null, INTENT_NAMES[k] + ' (' + r[k].level + '): '), src(r[k])));
+    for (const k of ['ls', 'ai', 'fin']) if (r[k].level !== 'none') ev.appendChild(el('li', r[k].level === 'restricted' ? { class: 'mi-neg' } : null,
+      el('b', null, INTENT_NAMES[k] + ' (' + (r[k].level === 'restricted' ? 'restricted: not an interest' : r[k].level) + '): '), src(r[k])));
     if (r.tech.level !== 'none') ev.appendChild(el('li', null, el('b', null, 'Technology (' + r.tech.level + '): '), 'From ' + r.tech.src));
     if (ev.childNodes.length) box.appendChild(ev);
   }

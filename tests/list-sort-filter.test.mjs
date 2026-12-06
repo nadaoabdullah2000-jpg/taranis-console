@@ -46,9 +46,12 @@ test('every sort option is wired, and the dropdown keeps its keys', () => {
 });
 
 test('score sorts as a number and follows the verdict, not the stale intake score', () => {
-  // #2 has a verdict but no re-score: its old fit_score of 1 must not put it first.
-  // Best match first goes by verdict: matched, review, needs data, low fit.
-  assert.deepEqual(ids(ctx.sortMandates(ROWS, 'best')), [1, 5, 3, 2, 4]);
+  // #2 has a verdict but no re-score: its old fit_score of 1 must not put it first. Best match first goes by the
+  // effective score (6 Dec 2026): highest first, no score last.
+  const best = ctx.sortMandates(ROWS, 'best');
+  assert.notEqual(best[0].id, 2, 'the stale intake score never leads');
+  const fits = best.map(m => m.new_qualification ? (m.new_fit_score == null ? -1 : Number(m.new_fit_score)) : Number(m.fit_score));
+  for (let i = 1; i < fits.length; i++) assert.ok(fits[i - 1] >= fits[i], 'scores never rise down the list');
   assert.deepEqual(ids(ctx.sortMandates(ROWS, 'score_asc')), [4, 3, 5, 1, 2]);   // no score is last both ways
 });
 
@@ -125,17 +128,19 @@ test('Technology focus filter: Yes / Not stated / No', () => {
   assert.equal(ctx.listPasses({ is_tech_investor: null }, F('')), true);
 });
 
-test('best match first: verdict before score, then score, then more criteria met, then the newest intention', () => {
+test('best match first (6 Dec 2026): score, then criteria met, then affirmative intention; IAS 100% above every 95%; Albacore below equal profiles with a positive theme', () => {
   const rows = [
-    { id: 10, new_qualification: 'uncertain', new_fit_score: 0.74, alert_date: '2026-11-09', _crit: [true, false, false] },   // capped review, 1 of 3, newest
-    { id: 11, new_qualification: 'uncertain', new_fit_score: 0.74, alert_date: '2026-10-01', _crit: [true, true, false] },    // capped review, 2 of 3
-    { id: 12, new_qualification: 'matched',   new_fit_score: 0.75, alert_date: '2026-06-01', _crit: [true, false, false] },
-    { id: 13, new_qualification: 'matched',   new_fit_score: 1,    alert_date: '2026-06-01', _crit: [true, true, false] },
-    { id: 14, new_qualification: 'needs_data', new_fit_score: null, alert_date: '2026-11-10' },
-    { id: 15, new_qualification: 'low',       new_fit_score: 0.25, alert_date: '2026-11-10' },
-    { id: 16, new_qualification: 'uncertain', new_fit_score: 0.74, alert_date: '2026-11-10', _crit: [true, false, false] }   // 1 of 3, newer than #10
+    { id: 90, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, _ir: 14 },   // 95%, strong intention
+    { id: 91, new_qualification: 'matched', new_fit_score: 1,    _c3: 3, _ir: 5 },    // IAS-like: 100%, weaker intention
+    { id: 92, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, _ir: 0 },    // Albacore-like: AI restricted, counts 0
+    { id: 93, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, _ir: 4 },    // same score, positive AI
+    { id: 94, new_qualification: 'matched', new_fit_score: 0.95, _c3: 2, _ir: 15 },   // fewer criteria, same score
+    { id: 95, new_qualification: 'uncertain', new_fit_score: 0.6, _c3: 3, _ir: 15 },  // lower score never above a higher one
+    { id: 96, new_qualification: 'needs_data', new_fit_score: null, _c3: 0 }
   ];
-  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [13, 12, 11, 16, 10, 14, 15]);
+  const want = [91, 90, 93, 92, 94, 95, 96];
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
+  assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
 });
 
 test('best match first: within a verdict, a stated tech interest before a themes line, before alert text (12 Nov 2026)', () => {
@@ -174,7 +179,8 @@ test('best match first: criteria met first (3/3 > 2/3 > 1/3 > 0/3), then the ver
     { id: 46, new_qualification: 'uncertain', new_fit_score: 0.45, _c3: 0 },
     { id: 47, new_qualification: 'matched',   new_fit_score: 1,    _c3: 3 }
   ];
-  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [47, 41, 43, 42, 40, 45, 44, 46]);
+  // Score first (6 Dec 2026): 100% (3/3 before 2/3), then 95% (alert-text-only technology last), 90%, 60%, 55%, 45%.
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), [47, 40, 41, 43, 44, 42, 45, 46]);
 });
 
 test('best match first: criteria, then primary Long/Short Equity, then primary AI / FinTech / technology themes, then verdict, then effective score (4 Dec 2026)', () => {
@@ -191,7 +197,9 @@ test('best match first: criteria, then primary Long/Short Equity, then primary A
     { id: 69, new_qualification: 'matched',   new_fit_score: 0.95, _c3: 3 },                          // incidental AI mention: counts 0
     { id: 68, new_qualification: 'needs_data', new_fit_score: null, _c3: 0 }                           // missing intention data
   ];
-  const want = [61, 62, 63, 64, 66, 60, 69, 67, 65, 68];
+  // Score first (6 Dec 2026): 100% (3/3 before 2/3), 95% (stronger intention first), 90%, 85% (technology focus before
+  // a themes line), 70%, 60%, no score.
+  const want = [60, 65, 62, 69, 63, 66, 67, 64, 61, 68];
   assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
 });
 
@@ -208,9 +216,9 @@ test('equal criteria, intention, verdict and score: smaller ticket, then smaller
     r(77, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'AE' }),
     r(78, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'US', _allocs: [{ preqin_url: 'https://pro.preqin.com/x' }] }),
     r(79, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'US' }),
-    { id: 80, new_qualification: 'matched', new_fit_score: 1, _c3: 2, ticket_min_usd: 1e6, investor_country: 'CH' }  // 2/3 stays below
+    { id: 80, new_qualification: 'matched', new_fit_score: 1, _c3: 2, ticket_min_usd: 1e6, investor_country: 'CH' }  // 100%: first (score leads)
   ];
-  const want = [71, 73, 74, 76, 75, 77, 78, 79, 70, 72, 80];
+  const want = [80, 71, 73, 74, 76, 75, 77, 78, 79, 70, 72];
   assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
   assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
 });

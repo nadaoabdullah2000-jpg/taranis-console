@@ -81,7 +81,8 @@ test('"No data available on the platform" replaces "No signals" in every label t
 });
 
 test('best match first: criteria, primary Long/Short Equity, primary themes, verdict, effective score; secondary mentions only break ties', () => {
-  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentLsPrimary, -1\), orderBy\(intentThemesPrimary, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\),\s+orderBy\(sortTicketMin, 1\), orderBy\(sortFundMin, 1\), orderBy\(geoRank, 1\), orderBy\(hasPreqinInfo, -1\),\s+orderBy\(intentRank, -1\), orderBy\(softLast, 1\)/.test(src));
+  // 6 Dec 2026 (IAS / Albacore): score, criteria met, affirmative intention, ticket, fund minimum, geography, Preqin.
+  assert.ok(/const best = then\(orderBy\(sortFit, -1\), orderBy\(crit3Count, -1\), orderBy\(intentRank, -1\),\s+orderBy\(sortTicketMin, 1\), orderBy\(sortFundMin, 1\), orderBy\(geoRank, 1\), orderBy\(hasPreqinInfo, -1\),/.test(src));
 });
 
 test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers), one qualification + effective score, the four score parts; no "Strong", no "Locked"', () => {
