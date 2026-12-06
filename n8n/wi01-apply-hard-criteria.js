@@ -265,7 +265,9 @@ const hfStratStated = !!evObj.no_matching_strategy || (stratWords.length > 0 && 
 // Space (4 Nov 2026; security & defence counts too, 11 Nov 2026): replaces "buys hedge funds" as a scored point; scores
 // like technology. Explicit space wording only: not "office space", "in the AI
 // space" or "satellite allocations". Same rule as the console (RE_SPACE).
-const SPACE = /\b(space (economy|technology|technologies|tech|sector|industry|exploration|infrastructure|companies|startups?|ventures?|investing|investments?|theme)|spacetech|new space|outer space|satellite (operators?|compan(y|ies)|communications|constellations?|launch(es)?|imagery|broadband|internet|networks?)|aerospace|orbital|launch vehicles?|space-related|space and defen[cs]e|security (?:and|&) defen[cs]e|security & defen[cs]e)\b/i;
+// 6 Dec 2026: Industrials stated as a sector / industry of interest counts as Space, and explicit space terms (launch
+// services, satellites, earth observation, geospatial, spaceflight) were added: same as the console's RE_SPACE.
+const SPACE = /\b(space (economy|technology|technologies|tech|sector|industry|exploration|infrastructure|companies|startups?|ventures?|investing|investments?|theme)|spacetech|new space|outer space|satellite (operators?|compan(y|ies)|communications|constellations?|launch(es)?|imagery|broadband|internet|networks?)|aerospace|orbital|launch vehicles?|launch (?:services?|providers?)|satellites|earth observation|geospatial(?: intelligence| data| analytics)?|spaceflight|space-related|space and defen[cs]e|security (?:and|&) defen[cs]e|security & defen[cs]e|(?:industr(?:y|ies) of interest|interests?|focus(?:es|ed)? on|prefers?|sectors?|themes?)[^.;]{0,80}\bindustrials|industrials (?:sector|focus))\b/i;
 const spaceHit = (txtS.match(SPACE) || [])[0] || null;
 const space = !!spaceHit || m.is_space === true;   // a profile Space value on the row counts, as in the console (spaceOf)
 const theme = tech || space;

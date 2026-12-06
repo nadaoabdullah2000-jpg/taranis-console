@@ -236,3 +236,9 @@ main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdic
 - Published 8554b3db-e1f1-4d5d-a29b-a107dce0c745: adds `ask_todo` and `ask_answer` (Ask Grok Bot, schema-41).
   Both write only `grok.ask_requests`. Undo: republish f9953e88-18fb-442e-8ca7-60efbf75fb05.
   Code copy `grok-gateway-parse-request.js`; before copy `grok-gateway-parse-request.before-2026-12-05.js`.
+
+## WI 01 (PXfQqCr3fR7H9YQr), 6 Dec 2026
+- Published af637164-4a91-42f3-a3b9-2063e4b62d16, node "Apply Taranis Hard Criteria": SPACE regex = the console's RE_SPACE
+  (Industrials stated as a sector / industry of interest; launch services, satellites, earth observation, geospatial,
+  spaceflight). Live code verified byte-identical to `wi01-apply-hard-criteria.js` before publishing.
+  Undo: republish 6a8f1c91-fc17-416e-a3e1-5a2b0ea5fd6e; before copy `wi01-apply-hard-criteria.before-2026-12-06.js`.

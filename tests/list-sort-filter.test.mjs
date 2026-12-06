@@ -193,6 +193,32 @@ test('best match first: criteria, then primary Long/Short Equity, then primary A
   ];
   const want = [61, 62, 63, 64, 66, 60, 69, 67, 65, 68];
   assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
+});
+
+test('equal criteria, intention, verdict and score: smaller ticket, then smaller fund minimum, then Switzerland > UK (London first) > UAE > others, then Preqin info; missing values last, never above a higher criteria count (6 Dec 2026)', () => {
+  const r = (id, o) => ({ id, new_qualification: 'matched', new_fit_score: 0.95, _c3: 3, ...o });
+  const rows = [
+    r(70, { ticket_min_usd: 30e6, investor_country: 'CH' }),
+    r(71, { ticket_min_usd: 10e6, investor_country: 'US' }),                              // smaller ticket wins
+    r(72, { ticket_min_usd: null, investor_country: 'CH' }),                              // no ticket: after stated ones
+    r(73, { ticket_min_usd: 30e6, min_manager_aum_usd: 5e8, investor_country: 'US' }),    // fund minimum 500m before 1bn
+    r(74, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'CH' }),
+    r(75, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'GB', investor_city: 'Manchester' }),
+    r(76, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'GB', investor_city: 'London' }),
+    r(77, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'AE' }),
+    r(78, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'US', _allocs: [{ preqin_url: 'https://pro.preqin.com/x' }] }),
+    r(79, { ticket_min_usd: 30e6, min_manager_aum_usd: 1e9, investor_country: 'US' }),
+    { id: 80, new_qualification: 'matched', new_fit_score: 1, _c3: 2, ticket_min_usd: 1e6, investor_country: 'CH' }  // 2/3 stays below
+  ];
+  const want = [71, 73, 74, 76, 75, 77, 78, 79, 70, 72, 80];
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
+  assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
+});
+
+test('best match first: a single record sorts to itself, in any input order', () => {
+  const rows = [{ id: 1, new_qualification: 'matched', new_fit_score: 1, _c3: 3 }];
+  const want = [1];
+  assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
   // The same order whatever order the rows arrive in (load, refresh, filter).
   assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
 });

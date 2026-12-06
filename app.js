@@ -1927,12 +1927,70 @@ const RE_I_SECONDARY = /\b(?:other opportunities|also (?:consider|look|open)|(?:
 const RE_I_INCIDENTAL = /\b(?:redeem\w*|redemption|exit\w*|dropped|terminat\w*|reduc\w* (?:beta|exposure|its)|cut(?:ting)? back|using (?:ai|artificial intelligence|technology) (?:for|to|in))\b/i;
 const I_LEVEL = { none: 0, incidental: 1, secondary: 2, primary: 3 };
 const I_WEIGHT = { ls: 8, ai: 4, fin: 2, tech: 1 };
+// The allocator across platforms (schema-42, 6 Dec 2026): With Intelligence, iConnections, Preqin (as shown in
+// iConnections' External Allocators) and Taranis research, one column each, every value with its source. Where two
+// sources give different AUM, emerging-manager, ticket or strategy values both are kept and the row is flagged; none
+// is chosen silently. Loaded on the record page only.
+const PF_PLATFORMS = ['With Intelligence', 'iConnections', 'Preqin', 'Taranis research'];
+const PF_COMPARE = /^(AUM \/ portfolio|Emerging managers|Ticket size|Strategies|Hedge fund allocation)$/;
+function platformFactsBlock(full) {
+  const wi = String((evidenceObj(full) || {}).wi_investor_id || '').trim();
+  if (!wi || DEMO || !session) return null;
+  const sec = el('section', { class: 'alc-card md-sec pf-sec' }, el('h5', { class: 'alc-sub-h' }, 'Across platforms'));
+  const body = el('div', null, el('span', { class: 'alc-muted' }, 'Loading…'));
+  sec.appendChild(body);
+  (async () => {
+    let facts = [];
+    try { facts = await supaRpc('console_platform_facts', { p_wi: wi }); } catch (_) { sec.remove(); return; }
+    if (!Array.isArray(facts) || !facts.length) { sec.remove(); return; }
+    clear(body);
+    const fields = [...new Set(facts.map(f => f.field))];
+    const plats = PF_PLATFORMS.filter(p => facts.some(f => f.platform === p));
+    const val = (fld, p) => facts.filter(f => f.field === fld && f.platform === p);
+    const norm = (v) => String(v || '').toLowerCase().replace(/considered/, 'yes').replace(/[^a-z0-9.%]+/g, ' ').trim();
+    const table = el('table', { class: 'pf-table' },
+      el('thead', null, el('tr', null, el('th', null, 'Field'), ...plats.map(p => el('th', null, p)))),
+      el('tbody', null, ...fields.map(fld => {
+        const vals = plats.map(p => val(fld, p).map(f => f.value).join('; ')).filter(v => v && !/^not (provided|shown)/i.test(v));
+        const differs = PF_COMPARE.test(fld) && new Set(vals.map(norm)).size > 1;
+        return el('tr', { class: differs ? 'pf-diff' : '' },
+          el('td', null, fld, differs ? el('span', { class: 'pf-flag', title: 'The sources disagree: both values are kept.' }, ' differs') : null),
+          ...plats.map(p => {
+            const fs = val(fld, p);
+            return el('td', null, ...fs.map(f => el('div', null, /^https:\/\//.test(f.value) ? extLink(f.value, 'Open profile') : tidyText(f.value),
+              f.note ? el('div', { class: 'pf-note' }, f.note) : null)));
+          }));
+      })));
+    body.appendChild(el('div', { class: 'ic-wrap' }, respTable(table)));
+    const last = facts.map(f => f.entered_at).filter(Boolean).sort().pop();
+    body.appendChild(el('div', { class: 'pf-note', style: 'margin-top:6px' }, 'Values as each platform shows them, entered '
+      + (last ? fmtDate(last) : '') + '. Preqin values are those shown in iConnections’ External Allocators view.'));
+  })();
+  return sec;
+}
+// Display tidy for source text (6 Dec 2026): no space before punctuation ("here ." -> "here."), and a lone closing
+// quotation mark with no opening one is dropped. The stored source text is never changed.
+function tidyText(s) {
+  let t = String(s == null ? '' : s).replace(/[ \t]+([.,;:!?])(?=\s|$)/g, '$1');
+  const straight = (t.match(/"/g) || []).length;
+  if (straight % 2 === 1 && /"\s*$/.test(t)) t = t.replace(/"\s*$/, '');
+  return t;
+}
+// Shorten text for display without ever cutting a word in two; marks the cut with an ellipsis.
+function cutWords(s, n) {
+  const t = tidyText(String(s || '').replace(/\s+/g, ' ').trim());
+  if (t.length <= n) return t;
+  const c = t.slice(0, n), at = Math.max(c.lastIndexOf(' '), c.lastIndexOf(','));
+  return (at > n * 0.6 ? c.slice(0, at) : c).replace(/[\s,;:–-]+$/, '') + '…';
+}
 function intentSentences(t) { return String(t || '').replace(/\s+/g, ' ').split(/(?<=[.;!?])\s+|\.(?=[A-Z])/).map(s => s.trim()).filter(Boolean); }
 // The level of one priority (re) across the record's own sources; returns { level, src, quote }.
 function intentLevel(m, re) {
   const ev = evidenceObj(m);
   const best = { level: 'none', src: '', quote: '' };
-  const take = (level, src, quote) => { if (I_LEVEL[level] > I_LEVEL[best.level]) { best.level = level; best.src = src; best.quote = String(quote || '').slice(0, 240); } };
+  // 6 Dec 2026: the quote is the source sentence, cut only at a word boundary (with "…") when very long. A plain
+  // character cut left "digital i" at the end of Jasper Ridge's themes line.
+  const take = (level, src, quote) => { if (I_LEVEL[level] > I_LEVEL[best.level]) { best.level = level; best.src = src; best.quote = cutWords(quote, 600); } };
   const own = [m.intention_summary, m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' ');
   for (const s of intentSentences(own)) {
     if (!re.test(s)) continue;
@@ -1993,7 +2051,10 @@ function techOf(m, t) {
 // the profile) and the alert text, with space_signal saying where; true /
 // false / null (no information). The alert text alone can also say yes.
 // "Space" on its own is not enough ("office space", "in the AI space").
-const RE_SPACE = /\b(space (economy|technology|technologies|tech|sector|industry|exploration|infrastructure|companies|startups?|ventures?|investing|investments?|theme)|spacetech|new space|outer space|satellite (operators?|compan(y|ies)|communications|constellations?|launch(es)?|imagery|broadband|internet|networks?)|aerospace|orbital|launch vehicles?|space-related|space and defen[cs]e|security (?:and|&) defen[cs]e|security & defen[cs]e)\b/i;
+// 6 Dec 2026 (user): Industrials stated as a sector or industry of interest / focus is a supportive Space signal under
+// the Taranis sector mapping (e.g. TRS, July 2026: "Industries of interest include healthcare, technology, industrials
+// and utilities"). A passing mention ("taps an industrials PM") does not count. Same rule in WI 01 (SPACE).
+const RE_SPACE = /\b(space (economy|technology|technologies|tech|sector|industry|exploration|infrastructure|companies|startups?|ventures?|investing|investments?|theme)|spacetech|new space|outer space|satellite (operators?|compan(y|ies)|communications|constellations?|launch(es)?|imagery|broadband|internet|networks?)|aerospace|orbital|launch vehicles?|launch (?:services?|providers?)|satellites|earth observation|geospatial(?: intelligence| data| analytics)?|spaceflight|space-related|space and defen[cs]e|security (?:and|&) defen[cs]e|security & defen[cs]e|(?:industr(?:y|ies) of interest|interests?|focus(?:es|ed)? on|prefers?|sectors?|themes?)[^.;]{0,80}\bindustrials|industrials (?:sector|focus))\b/i;
 function spaceOf(m, t) {
   if (m && typeof m.is_space === 'boolean' && m.is_space) return true;
   return RE_SPACE.test(t === undefined ? sigText(m) : t);
@@ -2693,7 +2754,7 @@ function staleLine(m) {
       el('div', null, el('b', null, 'Calculated today: ' + st.now + (st.s === null || st.s === undefined ? ' (no score)' : ' ' + Math.round(st.s * 100) + '%')),
         parts ? ' = ' + parts : '', '. Not applied: the decision above was set by a person'
         + (m.verdict_set_at ? ' on ' + ymd(m.verdict_set_at) : '') + (st.sameVerdict ? ' (same verdict, different score).' : '.')),
-      why && why.length > 12 ? el('div', { class: 'mcard-why' }, 'Stored note: “' + (why.length > 180 ? why.slice(0, 178) + '…' : why) + '”') : null,
+      why && why.length > 12 ? el('div', { class: 'mcard-why' }, 'Stored note: “' + cutWords(why, 180) + '”') : null,
       el('div', null, 'To apply the calculation, change it with Qualification.'));
   }
   return el('div', { class: 'mcard-stale', title: 'The stored verdict predates the latest data on this row. It changes only through the approved re-score (backed up and logged).' },
@@ -2851,7 +2912,7 @@ function matchCard(m, opts) {
       for (const row of ints.slice(0, 10)) {
         const it = row.it;
         let sum = row.sum;
-        if (sum.length > 130) sum = sum.slice(0, 128) + '\u2026';
+        sum = cutWords(sum, 130);
         const dt = el('span', { class: 'mcard-int-d' }, it.alert_date ? fmtDate(it.alert_date) : '');
         const tk = el('span', { class: 'mcard-int-t' }, (it.ticket_min_usd && Number(it.ticket_min_usd) > 0) ? money(it.ticket_min_usd) : '');
         const line = el('div', { class: 'mcard-int mcard-int-' + String(it.qualification || 'uncertain'),
@@ -3191,6 +3252,27 @@ const sortFit = (m) => {
   const n = m.new_qualification ? numOrNull(m.new_fit_score) : numOrNull(m.fit_score);
   return n === null ? null : Math.round(n * 10000) / 10000;
 };
+// Practical-fit tie-breakers (6 Dec 2026). Verified values only: a missing one returns null and sorts last.
+// Minimum ticket (USD) and minimum fund size, i.e. the smallest manager AUM the allocator invests with (USD): the record's
+// own values, not its AUM.
+const sortTicketMin = (m) => { const n = m ? numOrNull(m.ticket_min_usd) : null; return n !== null && n > 0 ? n : null; };
+const sortFundMin = (m) => { const n = m ? numOrNull(m.min_manager_aum_usd) : null; return n !== null && n > 0 ? n : null; };
+// Geography (user, 6 Dec 2026): Switzerland 0, United Kingdom 1 (London 0.5, first within it), United Arab Emirates 2,
+// any other stated country 3, no country on file null (last).
+function geoRank(m) {
+  const c = String((m && m.investor_country) || '').trim().toUpperCase();
+  if (!c) return null;
+  if (c === 'CH' || c === 'SWITZERLAND') return 0;
+  if (c === 'GB' || c === 'UK' || c === 'UNITED KINGDOM') return /\blondon\b/i.test(String(m.investor_city || '')) ? 0.5 : 1;
+  if (c === 'AE' || c === 'UAE' || c === 'UNITED ARAB EMIRATES') return 2;
+  return 3;
+}
+// Verified Preqin information: a Preqin profile link, or Preqin facts recorded with the allocator (not a link alone
+// for compatibility, only as the last tie-breaker).
+function hasPreqinInfo(m) {
+  const as = !m ? [] : m._alloc ? [m._alloc] : (Array.isArray(m._allocs) ? m._allocs : []);
+  return as.some(a => a && (a.preqin_url || /\bPreqin\b/.test(String(a.iconn_notes || '')))) ? 1 : 0;
+}
 // Confirmed hedge fund evidence on the card: on its own row or on any alert it folds.
 const sortHf = (m) => {
   if (!m) return 0;
@@ -3270,7 +3352,14 @@ function sortMandates(rows, mode) {
   // 4 Matched before Under review; 5 the effective score (the stored one: a person's locked score, else the rule's).
   // Secondary mentions (intentRank) only break the remaining ties; incidental mentions count for nothing. Same order
   // on load, refresh, filters and every view (one comparator).
-  const best = then(orderBy(crit3Count, -1), orderBy(intentLsPrimary, -1), orderBy(intentThemesPrimary, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1), orderBy(intentRank, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
+  // 6 Dec 2026 (user): records still equal after the effective score are ordered by practical fit: the smaller verified
+  // minimum ticket first, then the smaller minimum fund size, then geography (Switzerland, United Kingdom with London
+  // first, United Arab Emirates, then the rest), then verified Preqin information. A missing value sorts after every
+  // stated one and is never filled in. None of these can lift a record over a higher criteria count, intention,
+  // qualification or score.
+  const best = then(orderBy(crit3Count, -1), orderBy(intentLsPrimary, -1), orderBy(intentThemesPrimary, -1), orderBy(sortVerdict, 1), orderBy(sortFit, -1),
+    orderBy(sortTicketMin, 1), orderBy(sortFundMin, 1), orderBy(geoRank, 1), orderBy(hasPreqinInfo, -1),
+    orderBy(intentRank, -1), orderBy(softLast, 1), orderBy(lsTier, 1), orderBy(techTier, 1), ...ties);
   const cmp = {
     best:       best,
     score_asc:  then(orderBy(sortFit, 1), ...ties),
@@ -9577,7 +9666,7 @@ function investorView(full, m) {
   const who = [typeLabel(full.investor_type), geoText(full) !== 'not stated' ? geoText(full) : '',
     aumText(full) ? 'AUM ' + aumText(full) : (full.aum_band ? 'AUM ' + cleanText(full.aum_band) : '')]
     .filter(Boolean).join('  \u00B7  ');
-  const summary = asText(full.intention_summary);
+  const summary = tidyText(asText(full.intention_summary));
   let ev = full.evidence;
   for (let i = 0; i < 2 && typeof ev === 'string'; i++) { try { ev = JSON.parse(ev); } catch (_) { ev = {}; } }
   // WI sends the profile as HTML (<p>, <em>); show its words, not its tags.
@@ -9748,6 +9837,9 @@ async function openMandate(m) {
     };
 
     host.appendChild(el('section', { class: 'alc-card md-sec' }, el('h5', { class: 'alc-sub-h' }, 'The investor and what they want'), investorView(full, m)));
+    // What each platform says (schema-42), side by side, with the differences flagged (6 Dec 2026).
+    const pf = platformFactsBlock(full);
+    if (pf) host.appendChild(pf);
 
     const grid = el('div', { class: 'alc-grid' });
     const c1 = el('div'), c2 = el('div');
@@ -11257,7 +11349,50 @@ function renderSource(tab, body) {
 // 30 Nov 2026: the Preqin tab reads the enriched file's allocators (renderPreqinAllocators), not preqin_import_rows.
 RENDER.preqin = function (body) { renderPreqinAllocators(body); };
 // 26 Nov 2026: the iConnections tab shows the enriched allocator file's iConnections records (renderIconnAllocators).
-RENDER.oppsiconn = function (body) { renderIconnAllocators(body); };
+RENDER.oppsiconn = function (body) { renderIconnAllocators(body); body.appendChild(missingLinksBlock()); };
+
+// Matched and Under review allocators with a With Intelligence profile but no iConnections or no Preqin link
+// (schema-43, 6 Dec 2026): two lists, each With Intelligence profile a link, and a CSV download. Read only; a link
+// is added only once a person has verified the match (never inferred from a similar name).
+function missingLinksBlock() {
+  const box = el('details', { class: 'alc-card md-sec ml-sec', style: 'margin-top:22px' },
+    el('summary', { class: 'alc-sub-h', style: 'cursor:pointer' }, 'Allocators missing platform links (Matched and Under review)'));
+  const body = el('div', null, el('span', { class: 'alc-muted' }, 'Loading…'));
+  box.appendChild(body);
+  let loaded = false;
+  box.addEventListener('toggle', async () => {
+    if (!box.open || loaded) return;
+    loaded = true;
+    if (DEMO || !session) { clear(body); body.appendChild(el('span', { class: 'alc-muted' }, 'Available when signed in.')); return; }
+    let rows = [];
+    try { rows = await supaRpc('console_missing_platform_links', {}); } catch (e) { clear(body); body.appendChild(el('span', { style: 'color:var(--bad)' }, 'Could not load: ' + e.message)); return; }
+    clear(body);
+    const label = { matched: 'Matched', uncertain: 'Under review' };
+    const tick = (r) => [money(r.ticket_min_usd), money(r.ticket_max_usd)].filter(Boolean).join(' – ') || 'Not stated';
+    const strat = (r) => jsonArr(r.strategies).map(x => String(x).replace(/_/g, ' ')).join(', ') || 'Not stated';
+    const list = (title, rs) => {
+      body.appendChild(el('h4', { class: 'ml-h' }, title + ' · ' + rs.length));
+      const t = el('table', { class: 'pf-table' },
+        el('thead', null, el('tr', null, ...['Allocator', 'With Intelligence', 'Qualification', 'Country', 'Strategy tags', 'Ticket'].map(h => el('th', null, h)))),
+        el('tbody', null, ...rs.map(r => el('tr', null,
+          el('td', null, el('button', { class: 'linkish', onclick: () => openMandateById(r.mandate_id, 'oppsiconn') }, r.name || '—')),
+          el('td', null, extLink(r.wi_url, 'Profile ' + r.wi_id)),
+          el('td', null, (label[r.qualification] || r.qualification) + (r.score == null ? '' : ' · ' + Math.round(r.score * 100) + '%')),
+          el('td', null, r.country ? countryName(r.country) : 'Not stated'), el('td', null, strat(r)), el('td', null, tick(r))))));
+      body.appendChild(el('div', { class: 'ic-wrap' }, respTable(t)));
+    };
+    list('A. No iConnections profile link', rows.filter(r => r.missing_iconn));
+    list('B. No Preqin profile link', rows.filter(r => r.missing_preqin));
+    const csv = [['list', 'allocator', 'wi_id', 'wi_url', 'qualification', 'score', 'country', 'strategy_tags', 'ticket_min_usd', 'ticket_max_usd']]
+      .concat(rows.filter(r => r.missing_iconn).map(r => ['missing iConnections', r.name, r.wi_id, r.wi_url, label[r.qualification], r.score, r.country, strat(r), r.ticket_min_usd, r.ticket_max_usd]))
+      .concat(rows.filter(r => r.missing_preqin).map(r => ['missing Preqin', r.name, r.wi_id, r.wi_url, label[r.qualification], r.score, r.country, strat(r), r.ticket_min_usd, r.ticket_max_usd]))
+      .map(a => a.map(v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
+    const dl = el('button', { class: 'btn btn-sm btn-quiet', style: 'margin-top:10px' }, 'Download both lists (CSV)');
+    dl.addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'allocators-missing-platform-links.csv'; a.click(); });
+    body.appendChild(dl);
+  });
+  return box;
+}
 
 /* ================================================================== Allocators (26 Nov 2026)
    The enriched allocator file (tab "Enriched", read by enriched.js), stored in table allocators and read through
@@ -11646,7 +11781,9 @@ function allocScore(a) {
   const L = lsNote(a).k === 'yes';
   const T = yn(a.tech) === 'yes' || a.is_tech_investor === true;
   const E = yn(a.emerging) === 'yes';
-  const S = a.is_space === true;
+  // 6 Dec 2026: Space from the allocator's own intention text by the same rule as every record (RE_SPACE), not only
+  // from an is_space flag the file rarely carries (Jasper Ridge: "Themes: ... security & defense ..." read as unknown).
+  const S = a.is_space === true || RE_SPACE.test(String(a.intention || ''));
   const s = taranisScore(L, T, S, E);
   const q = qualOfScore(s, false);
   return { q, s: q === 'needs_data' ? null : s, L, T, E, S, techProfile: TECH_QUOTE.test(String(a.tech_signal || '')) };
@@ -12179,7 +12316,9 @@ function contactsLinks(m) {
   if (!links.length) lk.appendChild(el('span', { class: 'alc-muted' }, 'No source links'));
   links.forEach((x, i) => { if (i) lk.appendChild(document.createTextNode('  ·  ')); lk.appendChild(x); });
   box.appendChild(lk);
-  if (!m._alloc && as.length) box.appendChild(el('div', { class: 'alc-src' }, 'Also in the enriched allocator file' + (as[0].tier_label ? ' (' + as[0].tier_label + ')' : '') + '.'));
+  if (!m._alloc && as.length) box.appendChild(el('div', { class: 'alc-src' }, /^user-verified/.test(String(as[0].source_file || ''))
+    ? 'iConnections and Preqin details verified by a person (' + String(as[0].source_file).replace(/^.*?(\d{4}-\d{2}-\d{2})$/, '$1') + ').'
+    : 'Also in the enriched allocator file' + (as[0].tier_label ? ' (' + as[0].tier_label + ')' : '') + '.'));
   if (m._alloc) {
     box.appendChild(el('div', { class: 'alc-src' }, 'From the enriched allocator file: not yet a pipeline record.'));
     if (m._alloc.intention) { const d = el('details', { class: 'alst-more' }, el('summary', null, 'Full intention from the file')); d.appendChild(linkText(m._alloc.intention, { cls: 'alc-pre' })); box.appendChild(d); }

@@ -81,7 +81,7 @@ test('"No data available on the platform" replaces "No signals" in every label t
 });
 
 test('best match first: criteria, primary Long/Short Equity, primary themes, verdict, effective score; secondary mentions only break ties', () => {
-  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentLsPrimary, -1\), orderBy\(intentThemesPrimary, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\), orderBy\(intentRank, -1\), orderBy\(softLast, 1\)/.test(src));
+  assert.ok(/const best = then\(orderBy\(crit3Count, -1\), orderBy\(intentLsPrimary, -1\), orderBy\(intentThemesPrimary, -1\), orderBy\(sortVerdict, 1\), orderBy\(sortFit, -1\),\s+orderBy\(sortTicketMin, 1\), orderBy\(sortFundMin, 1\), orderBy\(geoRank, 1\), orderBy\(hasPreqinInfo, -1\),\s+orderBy\(intentRank, -1\), orderBy\(softLast, 1\)/.test(src));
 });
 
 test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers), one qualification + effective score, the four score parts; no "Strong", no "Locked"', () => {
@@ -155,6 +155,23 @@ test('the Score field saves the exact score as a person’s decision (protected 
   assert.ok(src.includes("const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());"));
   assert.ok(src.includes("controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),"));
   assert.ok(src.includes("scoreOverrideControl(full, () => openMandate(full))"));
+});
+
+test('Space: the console and WI 01 use the same rule; security & defense, stated Industrials and explicit space terms count; defence alone and passing mentions do not (6 Dec 2026)', () => {
+  const wi = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.meta.url), 'utf8');
+  const c = /const RE_SPACE = (\/.*\/i);/.exec(src)[1], w = /const SPACE = (\/.*\/i);/.exec(wi)[1];
+  assert.equal(c, w, 'one Space rule in both places');
+  const re = new Function('return ' + c)();
+  for (const s of ['Themes: artificial intelligence, security & defense, digital infrastructure', 'Industries of interest include healthcare, technology, industrials and utilities.',
+    'invests in satellites and launch services', 'earth observation and geospatial analytics']) assert.ok(re.test(s), s);
+  for (const s of ['Millennium taps Balyasny for senior industrials PM', 'defense technology companies', 'TRS opened a London satellite office', 'a leader in the AI space'])
+    assert.ok(!re.test(s), s);
+});
+
+test('a file allocator gets Space from its own intention text, and quotes are never cut inside a word (6 Dec 2026)', () => {
+  assert.ok(src.includes("const S = a.is_space === true || RE_SPACE.test(String(a.intention || ''));"));
+  assert.ok(src.includes('best.quote = cutWords(quote, 600)'));
+  assert.ok(!/best\.quote = String\(quote \|\| ''\)\.slice\(0, 240\)/.test(src));
 });
 
 test('Low fit and No data available are separate sections; a No data card reads 0% (and 0/3 on the pills)', () => {
