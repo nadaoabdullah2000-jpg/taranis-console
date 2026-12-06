@@ -1013,7 +1013,12 @@ async function readAllRows(table, query, action, payload, max) {
       if (e.message === 'NO_SUPABASE' && off === 0) return readRows(table, query, action, payload);
       throw e;
     }
-    out.push(...(page || []));
+    // 6 Dec 2026: a row inserted while the pages load shifts the offsets, and the row at a page boundary would come
+    // back twice; rows already read (by id) are skipped.
+    for (const r of (page || [])) {
+      if (r && r.id !== undefined && r.id !== null) { if (out._ids && out._ids.has(r.id)) continue; (out._ids = out._ids || new Set()).add(r.id); }
+      out.push(r);
+    }
     if (!page || page.length < PAGE_ROWS) break;
   }
   return out;
@@ -3181,9 +3186,19 @@ function dedupeInvestors(rows) {
   const rank = (m) => [VERDICT_RANK[bandOf(m)] || 0, sortFit(m) || 0,
     m && m.wi_enriched_at ? 1 : 0, Number(m && m.id) || 0];
   const better = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < ra.length; i++) { if (ra[i] !== rb[i]) return ra[i] > rb[i]; } return false; };
+  // 6 Dec 2026 (Find duplicates): one card per investor entity. The key is the With Intelligence investor id when the
+  // row has one; a row without one joins the card of the investor whose name is the same once legal suffixes,
+  // brackets and a leading "the" are set aside ("Tridel Capital Group Ltd" joins "... Limited"); otherwise its own
+  // name. Two different With Intelligence ids are never joined (that needs a person's review), whatever the names say.
+  const nameNorm = (m) => investorKey(m).replace(/\([^)]*\)/g, ' ').replace(/^the /, '')
+    .replace(/\b(s\.?a|llc|l\.?p|ltd|limited|ag|gmbh|inc|plc|corp(oration)?|co)\b\.?/g, ' ').replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const wiOf = (m) => String((evidenceObj(m) || {}).wi_investor_id || '').trim();
+  const nameToWi = new Map();
+  for (const m of rows) { const w = wiOf(m), n = nameNorm(m); if (w && n && !nameToWi.has(n)) nameToWi.set(n, w); }
   const groups = new Map(), unnamed = [];
   for (const m of rows) {
-    const key = investorKey(m);
+    const w = wiOf(m), n = nameNorm(m);
+    const key = w ? 'wi:' + w : (n && nameToWi.has(n) ? 'wi:' + nameToWi.get(n) : (n ? 'n:' + n : ''));
     if (!key) { unnamed.push(m); continue; }
     let g = groups.get(key);
     if (!g) { g = []; groups.set(key, g); }
@@ -3199,7 +3214,10 @@ function dedupeInvestors(rows) {
         if (da !== db) return db < da ? -1 : 1;
         return (Number(b.id) || 0) - (Number(a.id) || 0);
       });
-      best = Object.assign({}, best, { _intentions: sorted });
+      // Distinct alerts: the same alert delivered in several emails (same date, same text) counts once.
+      const seenAlert = new Set();
+      for (const x of sorted) seenAlert.add(String(x.alert_date || '') + '|' + String(x.intention_summary || '').toLowerCase().replace(/\s+/g, ' ').trim());
+      best = Object.assign({}, best, { _intentions: sorted, _alertCount: seenAlert.size });
     }
     out.push(best);
   }
@@ -4335,6 +4353,29 @@ function historySheet(r) {
   });
 }
 
+/* Compact box (6 Dec 2026): the shared small card of the management tabs (Tools & Counterparties, Documents,
+   Meetings, LinkedIn network). Name on top; short label / value sub-lines; small pills; one concise note line;
+   compact actions. Laid out by .cbox-grid: several per row on a wide screen, one column on a phone.
+   opts: { title, sub, pills: [[text, tone]], lines: [[label, value]], note, noteTone, actions: [{label, run, primary, href}],
+           tone, onOpen, attrs } */
+function compactBox(o) {
+  const box = el('article', Object.assign({ class: 'cbox' + (o.tone ? ' t-' + o.tone : '') }, o.attrs || {}));
+  const head = el('div', { class: 'cbox-head' },
+    el('h4', { class: 'cbox-title', title: typeof o.title === 'string' ? o.title : '' }, o.title || '—'));
+  box.appendChild(head);
+  if (o.sub) box.appendChild(el('div', { class: 'cbox-sub' }, o.sub));
+  const pills = (o.pills || []).filter(p => p && p[0]);
+  if (pills.length) box.appendChild(el('div', { class: 'cbox-pills' }, ...pills.map(([t, tone]) => el('span', { class: 'cbox-pill' + (tone ? ' ' + tone : '') }, t))));
+  const lines = (o.lines || []).filter(l => l && l[1] !== null && l[1] !== undefined && l[1] !== '');
+  if (lines.length) box.appendChild(el('dl', { class: 'cbox-lines' }, ...lines.flatMap(([k, v]) => [el('dt', null, k), el('dd', null, v)])));
+  if (o.note) box.appendChild(el('div', { class: 'cbox-note' + (o.noteTone ? ' ' + o.noteTone : ''), title: typeof o.note === 'string' ? o.note : '' }, o.note));
+  const acts = (o.actions || []).filter(Boolean);
+  if (acts.length) box.appendChild(el('div', { class: 'cbox-acts' }, ...acts.map(a => a.href
+    ? el('a', { class: 'cbox-btn' + (a.primary ? ' primary' : ''), href: a.href, target: '_blank', rel: 'noopener noreferrer' }, a.label)
+    : el('button', { type: 'button', class: 'cbox-btn' + (a.primary ? ' primary' : ''), onclick: (e) => { e.stopPropagation(); a.run(e); } }, a.label))));
+  return box;
+}
+
 RENDER.tools = function (body) {
   clear(body);
 
@@ -4414,50 +4455,35 @@ RENDER.tools = function (body) {
             'Add the first tool or counterparty and it starts at Not reviewed.'));
     }
 
+    // 6 Dec 2026: compact boxes in a grid (compactBox), the same information as before in short sub-lines.
+    const grid = el('div', { class: 'cbox-grid' });
+    out.appendChild(grid);
     for (const r of rows) {
       const missing = tcMissing(r);
       const st = TC_STATUS[r.compliance_status] || ['Unknown', ''];
       const rk = TC_RISK[r.risk_level] || ['?', ''];
       const due = tcDue(r);
-
-      let call = null, callLabel = null, callTone = '';
-      if (missing.length) {
-        call = missing.map(m => m.label + (m.why === 'failed' ? ' (failed)' : '')).join('   \u00B7   ');
-        callLabel = missing.length === 1 ? '1 requirement outstanding'
-                                         : missing.length + ' requirements outstanding';
-        callTone = 'bad';
-      } else if (r.compliance_status === 'approved' && due) {
-        call = 'The review date has passed. Approval stands until someone reconsiders it.';
-        callLabel = 'Review overdue';
-        callTone = 'signal';
-      } else if (r.compliance_status === 'approved') {
-        call = 'Approved by ' + (r.approved_by || 'a reviewer')
-             + (r.approval_date ? ' on ' + fmtDate(r.approval_date) : '') + '.';
-        callLabel = 'Cleared';
-        callTone = 'good';
-      } else if (r.compliance_status !== 'rejected') {
-        call = 'Nothing outstanding. It needs a reviewer to record a decision.';
-        callLabel = 'Ready for a decision';
-        callTone = 'signal';
-      }
-
-      out.appendChild(entry({
-        tone: missing.length ? 'bad' : (st[1] || 'accent'),
-        rail: '#' + r.id,
-        action: r.name,
-        who: asText(r.purpose),
-        callout: call,
-        calloutLabel: callLabel,
-        calloutTone: callTone,
-        evidence: [
-          ['type      ', r.entity_type === 'counterparty' ? 'Counterparty' : 'Tool'],
-          ['provider  ', asText(r.provider)],
-          ['owner     ', asText(r.owner)],
-          ['reviewer  ', asText(r.reviewer)],
-          ['last review', r.last_review_date ? fmtDate(r.last_review_date) : null],
-          ['next review', r.next_review_date ? fmtDate(r.next_review_date) : null]
+      const reqLine = missing.length
+        ? missing.length + ' outstanding'
+        : r.compliance_status === 'approved' ? (due ? 'None \u00B7 review overdue' : 'None \u00B7 cleared')
+        : r.compliance_status === 'rejected' ? 'None' : 'None \u00B7 ready for a decision';
+      grid.appendChild(compactBox({
+        tone: missing.length ? 'bad' : (st[1] || ''),
+        title: r.name,
+        // As the user's example: provider, type, status and risk, requirements; owner, reviewer, dates and purpose
+        // are on the box's tooltip and in Open.
+        attrs: { 'data-tc': String(r.id), title: [asText(r.purpose), r.owner ? 'Owner: ' + asText(r.owner) : '', r.reviewer ? 'Reviewer: ' + asText(r.reviewer) : '',
+          r.last_review_date ? 'Last review: ' + fmtDate(r.last_review_date) : ''].filter(Boolean).join('\n') },
+        pills: [[st[0], st[1]], [rk[0] + ' risk', rk[1]], due ? ['Review due', 'signal'] : null],
+        lines: [
+          ['Provider', asText(r.provider) || null],
+          ['Type', r.entity_type === 'counterparty' ? 'Counterparty' : 'Tool'],
+          ['Requirements', reqLine],
+          ['Next review', r.next_review_date ? fmtDate(r.next_review_date) : null]
         ],
-        tags: [[st[0], st[1]], [rk[0] + ' risk', rk[1]]].concat(due ? [['review due', 'signal']] : []),
+        note: missing.length ? missing.map(m => m.label + (m.why === 'failed' ? ' (failed)' : '')).join(' \u00B7 ')
+          : r.compliance_status === 'approved' ? 'Approved by ' + (r.approved_by || 'a reviewer') + (r.approval_date ? ' on ' + fmtDate(r.approval_date) : '') : null,
+        noteTone: missing.length ? 'bad' : '',
         actions: [
           { label: 'Open', primary: true, run: () => toolSheet(r) },
           { label: 'Record a decision', run: () => decisionSheet(r) },
@@ -4465,7 +4491,6 @@ RENDER.tools = function (body) {
         ]
       }));
     }
-
     out.appendChild(el('p', { class: 'mono',
       style: 'color:var(--ink-3);font-size:12px;margin-top:18px' },
       'Showing ' + rows.length + ' of ' + all.length));
@@ -7177,28 +7202,31 @@ RENDER.meetings = function (body) {
               + 'Press Schedule a meeting to book one.'
             : 'Meetings booked from Telegram or from here land in this list.'));
       }
+      // 6 Dec 2026: compact boxes in a grid (compactBox); the same details and the same actions as before.
+      const grid = el('div', { class: 'cbox-grid' });
+      out.appendChild(grid);
+      const ccOf = (m) => { let p = m.cc_people; if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = []; } }
+        return Array.isArray(p) ? p.map(x => (x && (x.name || x.email)) || x).filter(Boolean).join(', ') : ''; };
       for (const m of rows) {
         const past = m.start_utc && new Date(m.start_utc) < new Date();
         const st = String(m.status || '').toLowerCase();
-        out.appendChild(entry({
-          tone: st === 'cancelled' ? 'quiet' : st === 'pending' ? 'signal' : past ? 'quiet' : 'good',
-          rail: st === 'pending' ? 'wait' : past ? 'past' : 'next',
-          action: m.title || 'Meeting',
-          who: people(m),
-          evidence: [
-            ['platform ', providerLabel(m.provider)],
-            ['starts   ', m.start_utc ? fmtInZone(m.start_utc, m.tz) : null],
-            ['minutes  ', m.duration_min],
-            ['zone     ', m.tz ? timezoneLabel(m.tz, m.start_utc) : null],
-            ['fireflies', m.fireflies === true ? 'on' : 'off'],
-            ['join     ', m.meet_url],
-            ['passcode ', m.passcode]
+        const stLabel = { scheduled: past ? 'Held' : 'Scheduled', pending: 'Not issued yet', cancelled: 'Cancelled' }[st] || (st || 'Unknown');
+        grid.appendChild(compactBox({
+          tone: st === 'cancelled' ? '' : st === 'pending' ? 'signal' : past ? '' : 'good',
+          attrs: { 'data-meeting': String(m.id) },
+          title: m.title || 'Meeting',
+          sub: m.start_utc ? fmtInZone(m.start_utc, m.tz) : 'No time set',
+          pills: [[stLabel, st === 'scheduled' && !past ? 'good' : st === 'pending' ? 'signal' : ''],
+            m.provider ? [providerLabel(m.provider), 'accent'] : null, m.fireflies === true ? ['Fireflies notes', ''] : null],
+          lines: [
+            ['With', people(m) || null],
+            ['Copy to', ccOf(m) || null],
+            ['Length', m.duration_min ? m.duration_min + ' min' : null],
+            ['Time zone', m.tz ? timezoneLabel(m.tz, m.start_utc) : null],
+            ['Join', m.meet_url ? cutWords(m.meet_url.replace(/^https?:\/\//, ''), 42) : null],
+            ['Passcode', m.passcode || null],
+            ['Reminder', m.reminder_sent_at ? 'Sent ' + fmtDate(m.reminder_sent_at) : null]
           ],
-          tags: [
-            [st || 'unknown',
-             st === 'scheduled' ? 'good' : st === 'pending' ? 'signal' : 'quiet'],
-            past && st === 'scheduled' ? ['already happened', 'quiet'] : null
-          ].filter(Boolean),
           actions: [
             m.meet_url ? { label: 'Join the meeting', primary: true,
               run: () => openExternal(m.meet_url) } : null,
@@ -7286,17 +7314,19 @@ RENDER.docs = function (body) {
   const prog = el('div', { class: 'bar' }, el('i'));
   prog.style.display = 'none';
 
-  body.append(
-    drop, chosen,
-    el('div', { class: 'grid2', style: 'margin-top:12px' }, title, kind),
-    el('div', { class: 'grid2', style: 'margin-top:10px' }, period, version),
-    el('div', { class: 'toolbar', style: 'margin-top:12px;align-items:center' },
-      el('label', { style: 'display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--ink-2)' },
-        current, 'Make this the current version'),
-      el('label', { style: 'display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--ink-2)' },
-        replace, 'Replace what is there'),
-      send),
-    prog);
+  // 6 Dec 2026: one compact upload form (drop zone beside the fields on a wide screen), then the library as tiles.
+  const fld = (label, node) => el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, label), node);
+  body.append(el('section', { class: 'card doc-upload' },
+    el('h3', { class: 'doc-h' }, 'Add a document'),
+    el('div', { class: 'doc-up-grid' },
+      el('div', { class: 'doc-drop' }, drop, chosen),
+      el('div', { class: 'doc-fields' },
+        fld('Document title', title), fld('Category', kind), fld('Document date', period), fld('Version', version),
+        el('div', { class: 'doc-opts' },
+          el('label', { class: 'doc-check' }, current, 'Make this the current version'),
+          el('label', { class: 'doc-check' }, replace, 'Replace what is there')),
+        el('div', { class: 'doc-send' }, send))),
+    prog));
 
   function show(f) {
     picked = f;
@@ -7376,27 +7406,56 @@ RENDER.docs = function (body) {
     }
   });
 
-  const list = el('div', { style: 'margin-top:26px' });
+  const list = el('div', { style: 'margin-top:20px' });
+  body.appendChild(el('h3', { class: 'doc-h', style: 'margin-top:22px' }, 'Library'));
   body.appendChild(list);
   list.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px' }, 'Loading…'));
 
+  // The library (6 Dec 2026): one tile per document (its current version, else its newest), with its earlier versions
+  // listed inside the tile. Every document is still listed and opens as before; nothing in storage changes.
+  const KIND_LABEL = { tms: 'TMS presentation', gdn: 'GDN monthly report', deck: 'Pitch deck', note: 'Weekly note', other: 'Other' };
   fill(list, () => readRows('documents',
-      'select=doc_key,title,version_label,period_date,public_url,is_current,uploaded_at&order=uploaded_at.desc&limit=40',
+      'select=doc_key,title,version_label,period_date,public_url,is_current,uploaded_at&order=uploaded_at.desc&limit=200',
       'docs.list', {}), (rows) => {
     if (!rows.length) return list.appendChild(empty('The archive is empty', 'Whatever you upload above appears here.'));
-    for (const x of rows) list.appendChild(entry({
-      tone: x.is_current ? 'good' : 'quiet',
-      rail: x.version_label || '',
-      action: x.title,
-      who: x.month_label || (x.period_date ? fmtDate(x.period_date) : ''),
-      evidence: [['link  ', x.public_url], ['added ', fmtDate(x.added_on || x.uploaded_at)]],
-      tags: [x.is_current ? ['current', 'good'] : ['superseded', 'quiet']],
-      actions: x.public_url ? [
-        { label: 'View the report', primary: true,
-          run: () => openExternal(x.public_url) },
-        { label: 'Copy the link', run: () => copy(x.public_url) }
-      ] : []
-    }));
+    // A document is its category plus its title; the "other" category keeps each title apart.
+    const famKey = (x) => (x.doc_key || 'other') + '|' + (x.doc_key === 'other' ? String(x.title || '').toLowerCase().trim() : '');
+    const fams = new Map();
+    for (const x of rows) { const k = famKey(x); if (!fams.has(k)) fams.set(k, []); fams.get(k).push(x); }
+    const grid = el('div', { class: 'cbox-grid' });
+    list.appendChild(grid);
+    for (const [, xs] of fams) {
+      const lead = xs.find(x => x.is_current) || xs[0];
+      const prev = xs.filter(x => x !== lead);
+      const box = compactBox({
+        tone: lead.is_current ? 'good' : '',
+        title: lead.title,
+        pills: [[KIND_LABEL[lead.doc_key] || lead.doc_key || 'Document', 'accent'], lead.is_current ? ['Current', 'good'] : ['Previous', ''],
+          lead.version_label ? [lead.version_label, ''] : null],
+        lines: [
+          ['Document date', lead.month_label || (lead.period_date ? fmtDate(lead.period_date) : null)],
+          ['Uploaded', fmtDate(lead.added_on || lead.uploaded_at)],
+          ['Versions', xs.length > 1 ? xs.length + ' on file' : null]
+        ],
+        actions: lead.public_url ? [
+          { label: 'View the report', primary: true, run: () => openExternal(lead.public_url) },
+          { label: 'Copy the link', run: () => copy(lead.public_url) }
+        ] : []
+      });
+      if (prev.length) {
+        const d = el('details', { class: 'doc-prev' }, el('summary', null, 'Previous versions (' + prev.length + ')'));
+        for (const x of prev) d.appendChild(el('div', { class: 'doc-prev-row' },
+          el('span', null, (x.version_label ? x.version_label + ' · ' : '') + (x.period_date ? fmtDate(x.period_date) : fmtDate(x.uploaded_at))
+            + (x.is_current ? ' · current' : '')),
+          x.public_url ? el('span', { class: 'doc-prev-acts' },
+            el('button', { type: 'button', class: 'cbox-btn', onclick: () => openExternal(x.public_url) }, 'View'),
+            el('button', { type: 'button', class: 'cbox-btn', onclick: () => copy(x.public_url) }, 'Copy link')) : null));
+        box.appendChild(d);
+      }
+      grid.appendChild(box);
+    }
+    list.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px;margin-top:12px' },
+      rows.length + ' file' + (rows.length === 1 ? '' : 's') + ' in ' + fams.size + ' document' + (fams.size === 1 ? '' : 's') + '.'));
   });
 };
 
@@ -8348,7 +8407,7 @@ RENDER.network = function (body) {
 
     const fresh  = rows.filter(r => r.isNew);
     const shared = rows.filter(r => r.via.length > 0);
-    const linked = rows.filter(r => r.mandate);
+    const linked = rows.filter(r => r.mandate || (r.mandates && r.mandates.length));
 
     const inView = connView === 'mutual' ? shared
                  : connView === 'solo'   ? rows.filter(r => !r.via.length)
@@ -8377,44 +8436,40 @@ RENDER.network = function (body) {
       return;
     }
 
+    // 6 Dec 2026: compact boxes in a grid (compactBox). Every linked opportunity is listed (and opens); the route
+    // verdict is a small pill: Reachable (somebody here is connected; Mutual when more than one) or No route.
     const showing = inView.slice(0, 400);
+    const grid = el('div', { class: 'cbox-grid' });
+    out.appendChild(grid);
+    const qLabel = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
     for (const r of showing) {
       const m = r.mandate;
       const c = r.contact;
+      const ms = r.mandates && r.mandates.length ? r.mandates : (m ? [m] : []);
       const warm = r.via.length > 0;
-      out.appendChild(entry({
-        tone: warm ? 'good' : r.isNew ? 'signal' : 'quiet',
-        rail: warm ? r.shared + '\u00D7' : 'cold',
-        action: r.full_name,
-        who: [r.role, r.firm].filter(Boolean).join('  \u00B7  '),
-        callout: warm
-          ? (r.via.length > 1 ? 'Mutual \u2014 known to ' + r.via.join(' and ')
-                              : 'Connected to ' + r.via.join(', '))
-          : 'Nobody here is connected. An approach would be cold.',
-        calloutLabel: warm ? (r.via.length > 1 ? 'Mutual' : 'Via') : 'No route',
-        calloutTone: warm ? 'good' : 'quiet',
-        record: m || c,
-        evidence: [
-          ['profile  ', r.handle],
-          ['known by ', r.via.join(', ')],
-          ['at       ', r.firm],
-          ['verdict  ', m ? m.qualification : null],
-          ['email    ', c ? c.email : null]
+      const band = m ? (m.new_qualification || m.qualification) : null;
+      const opps = ms.length ? el('span', { class: 'cbox-opps' }, ...ms.flatMap((x, i) => [i ? ', ' : null,
+        el('button', { type: 'button', class: 'linkish', onclick: (e) => { e.stopPropagation(); markSeen(x).catch(() => {}); openMandate(x); } }, investorLabel(x))]).filter(Boolean)) : null;
+      grid.appendChild(compactBox({
+        tone: warm ? 'good' : '',
+        attrs: { 'data-handle': r.handle },
+        title: r.full_name,
+        sub: [r.role, r.firm].filter(Boolean).join(' \u00B7 ') || null,
+        pills: [warm ? [r.via.length > 1 ? 'Mutual' : 'Reachable', 'good'] : ['No route', ''],
+          band ? [qLabel[band] || band, band === 'matched' ? 'good' : band === 'rejected' ? 'bad' : 'signal'] : null,
+          m && isApproved(m) ? ['Approved', 'good'] : null, r.isNew ? ['New', 'accent'] : null],
+        lines: [
+          ['Organisation', r.firm || null],
+          ['Opportunities', ms.length ? opps : 'None on file'],
+          ['Route', warm ? (r.via.length > 1 ? 'Known to ' + r.via.join(' and ') : 'Via ' + r.via.join(', ')) : 'Nobody here is connected'],
+          ['Profile', r.handle],
+          ['Email', c && c.email ? c.email : null]
         ],
-        tags: (m ? [[m.qualification, m.qualification === 'matched' ? 'good'
-                    : m.qualification === 'rejected' ? 'bad' : 'signal']] : [])
-          .concat(warm ? [['reachable', 'good']] : [['no route', 'quiet']])
-          .concat(r.isNew ? [['new', 'good']] : [])
-          .concat(m && isApproved(m) ? [['approved', 'good']] : [])
-          .concat(!m ? [['no opportunity on file', 'quiet']] : []),
         actions: [
-          m ? { label: 'Open the opportunity', primary: true,
-                run: () => { markSeen(m).catch(() => {}); openMandate(m); } } : null,
-          { label: 'Open the profile', primary: !m,
-            run: () => openExternal(r.profile_url) },
-          c && c.email ? { label: 'Draft an email',
-            run: () => { PENDING.draft = c.name; go('email'); } } : null
-        ].filter(Boolean)
+          m ? { label: 'Open the opportunity', primary: true, run: () => { markSeen(m).catch(() => {}); openMandate(m); } } : null,
+          { label: 'Open the profile', primary: !m, run: () => openExternal(r.profile_url) },
+          c && c.email ? { label: 'Draft an email', run: () => { PENDING.draft = c.name; go('email'); } } : null
+        ]
       }));
     }
 
@@ -8545,6 +8600,9 @@ RENDER.network = function (body) {
 
 let findState = { from: '', to: '', type: '', country: '', asset: '', strategy: '',
                   tmin: '', status: '', q: '' };
+// 6 Dec 2026: the filters are kept in this browser, so a refresh shows the same search.
+try { const s = JSON.parse(localStorage.getItem('taranis.findState') || 'null'); if (s && typeof s === 'object') for (const k in findState) if (typeof s[k] === 'string') findState[k] = s[k]; } catch (_) {}
+function saveFindState() { try { localStorage.setItem('taranis.findState', JSON.stringify(findState)); } catch (_) {} }
 
 RENDER.find = function (body) {
   clear(body);
@@ -8562,7 +8620,7 @@ RENDER.find = function (body) {
         mk._t = setTimeout(() => { F[key] = node.value; run(); }, 150);
       });
     }
-    return el('label', { class: 'field' }, el('span', null, label), node);
+    return el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, label), node);
   };
   const sel = (opts) => {
     const s = el('select', { class: 'search' });
@@ -8570,7 +8628,9 @@ RENDER.find = function (body) {
     return s;
   };
 
-  const panel = el('div', { class: 'card', style: 'padding:16px;margin-bottom:16px' });
+  // 6 Dec 2026: the Opportunities look: one compact panel, small labels, rounded fields in a grid, the active filters as
+  // removable chips, the result count as a pill. The investor cards below are unchanged.
+  const panel = el('div', { class: 'card find-panel' });
   const findScope = el('span');
   const sortBar = sortControl('find', () => run(), findScope);
   const out   = el('div');
@@ -8657,22 +8717,37 @@ RENDER.find = function (body) {
   const fQ    = el('input', { class: 'search', type: 'search',
     placeholder: 'Name, organisation or what the alert said\u2026' });
 
+  const activeRow = el('div', { class: 'find-active' });
+  const clearBtn = el('button', { class: 'find-clear', type: 'button' }, 'Clear all');
   panel.append(
-    mk('Name or wording', fQ, 'q'),
-    el('div', { class: 'grid2' }, mk('Alert dated from', fFrom, 'from'), mk('to', fTo, 'to')),
-    el('div', { class: 'grid2' }, mk('Investor type', fType, 'type'), mk('Geography', fGeo, 'country')),
-    el('div', { class: 'grid2' }, mk('Asset class', fAsset, 'asset'), mk('Strategy', fStrat, 'strategy')),
-    el('div', { class: 'grid2' }, mk('Minimum ticket', fTick, 'tmin'), mk('Outcome', fStat, 'status')));
+    el('div', { class: 'find-top' }, mk('Name, wording or With Intelligence ID', fQ, 'q'), clearBtn),
+    el('div', { class: 'find-grid' },
+      mk('Alert dated from', fFrom, 'from'), mk('Alert dated to', fTo, 'to'),
+      mk('Investor type', fType, 'type'), mk('Geography', fGeo, 'country'),
+      mk('Asset class', fAsset, 'asset'), mk('Strategy', fStrat, 'strategy'),
+      mk('Minimum ticket', fTick, 'tmin'), mk('Outcome', fStat, 'status')),
+    activeRow);
 
-  const clearBtn = el('button', { class: 'btn btn-sm btn-quiet', style: 'margin-top:10px' }, 'Clear all');
   clearBtn.addEventListener('click', () => {
     // Clear the fields in place (the inputs write into this same object) and
     // redraw from the rows already loaded.
     for (const k of ['from', 'to', 'type', 'country', 'asset', 'strategy', 'tmin', 'status', 'q']) F[k] = '';
-    for (const [node] of fields) node.value = '';
+    for (const [node] of fields) { node.value = ''; if (node._dd) ddSync(node); }
     run();
   });
-  panel.appendChild(clearBtn);
+  // The active filters as chips; × removes one.
+  const FIND_LABELS = { q: 'Search', from: 'From', to: 'To', type: 'Type', country: 'Geography', asset: 'Asset class', strategy: 'Strategy', tmin: 'Ticket', status: 'Outcome' };
+  function paintActive() {
+    clear(activeRow);
+    for (const [node, key] of fields) {
+      if (!F[key]) continue;
+      const txt = node.tagName === 'SELECT' ? String((node.options[node.selectedIndex] || {}).textContent || F[key]).replace(/\s+\(\d+\)$/, '') : F[key];
+      activeRow.appendChild(el('button', { type: 'button', class: 'find-chip', title: 'Remove this filter',
+        onclick: () => { F[key] = ''; node.value = ''; if (node._dd) ddSync(node); run(); } }, FIND_LABELS[key] + ': ' + txt, el('span', { 'aria-hidden': 'true' }, ' ×')));
+    }
+    activeRow.hidden = !activeRow.childNodes.length;
+    clearBtn.disabled = !Object.values(F).some(v => v);
+  }
 
   let all = null, allInvestors = 0;
   const jarr = (v) => {
@@ -8708,9 +8783,12 @@ RENDER.find = function (body) {
     }
     else if (F.status && m.qualification !== F.status) return false;
     if (F.q) {
+      // 6 Dec 2026: also the With Intelligence investor id and the record number ("3951" finds TRS).
+      const q = F.q.toLowerCase().trim();
+      const wi = String((evidenceObj(m) || {}).wi_investor_id || '');
       const hay = [m.investor_name, m.organization_name, m.contact_name,
                    m.intention_summary, m.investor_city, commentsText(m)].join(' ').toLowerCase();
-      if (!hay.includes(F.q.toLowerCase())) return false;
+      if (!hay.includes(q) && !(wi && wi === q) && String(m.id) !== q.replace(/^#/, '')) return false;
     }
     return true;
   }
@@ -8728,22 +8806,24 @@ RENDER.find = function (body) {
   }
   function investorCards(rows) {
     return dedupeInvestors(rows).map(c => c._intentions
-      ? Object.assign({}, bestOf(c._intentions), { _intentions: c._intentions }) : c);
+      ? Object.assign({}, bestOf(c._intentions), { _intentions: c._intentions, _alertCount: c._alertCount }) : c);
   }
 
   function run() {
     if (!all) return;
     clear(out);
+    saveFindState();
     fillFacets();
+    paintActive();
     const matched = all.filter(m => matches(m));
     const rows = sortMandates(investorCards(matched), sortModeOf('find'));
     findScope.textContent = 'Sorts all ' + allInvestors + ' investors';
     const anyFilter = Object.values(findState).some(v => v);
 
-    out.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px;margin:0 0 12px' },
-      anyFilter ? rows.length + ' of ' + allInvestors + ' investors match  \u00B7  '
-                  + matched.length + ' mandate' + (matched.length === 1 ? '' : 's')
-                : allInvestors + ' investors, ' + all.length + ' mandates \u2014 narrow them above'));
+    out.appendChild(el('div', { class: 'find-count' },
+      el('span', { class: 'find-count-n' }, anyFilter ? rows.length + ' of ' + allInvestors : String(allInvestors)),
+      el('span', null, anyFilter ? ' investors match \u00B7 ' + matched.length + ' alert' + (matched.length === 1 ? '' : 's')
+        : ' investors \u00B7 ' + all.length + ' alerts \u2014 narrow them above')));
 
     if (!rows.length) {
       return out.appendChild(empty('Nothing matches',
@@ -8770,7 +8850,9 @@ RENDER.find = function (body) {
         tags: [[BAND_LABEL[q] || q.replace(/_/g, ' '), tone]]
                 .concat(m.seen_at ? [] : [['unread', 'signal']])
                 .concat(isApproved(m) ? [['approved', 'good']] : [])
-                .concat(m._intentions ? [[m._intentions.length + ' mandates', 'quiet']] : []),
+                // Distinct alerts; repeat deliveries of the same alert are counted apart (6 Dec 2026).
+                .concat(m._intentions ? [[(m._alertCount || m._intentions.length) + ' alert' + ((m._alertCount || m._intentions.length) === 1 ? '' : 's')
+                  + (m._alertCount && m._intentions.length > m._alertCount ? ' (' + (m._intentions.length - m._alertCount) + ' repeat deliver' + (m._intentions.length - m._alertCount === 1 ? 'y' : 'ies') + ')' : ''), 'quiet']] : []),
         actions: [{ label: 'View the mandate', primary: true,
                     run: () => { markSeen(m).catch(() => {}); openMandate(m); } }]
                  .concat(verdictActions(m, () => go('find'))),
@@ -9172,28 +9254,27 @@ RENDER.ask = function (body) {
   const log = el('div', { id: 'ask-log' });
 
   let mode = 'local';
-  const modeRow = el('div', { class: 'chips', style: 'margin-bottom:4px' });
+  // 6 Dec 2026: the composer's own toolbar (inside the rounded input box): a two-way switch, the Grok Bot toggle, send.
+  const modeRow = el('div', { class: 'ask-seg', role: 'group', 'aria-label': 'How to answer' });
   const modeBtns = {};
   for (const [k, lbl] of [['local', 'Ask only'], ['agent', 'Ask agent']]) {
-    modeBtns[k] = el('button', { class: 'chip', onclick: () => setMode(k) }, lbl);
+    modeBtns[k] = el('button', { type: 'button', class: 'ask-seg-btn', onclick: () => setMode(k) }, lbl);
     modeRow.appendChild(modeBtns[k]);
   }
-  const modeNote = el('span', { class: 'mono', style: 'font-size:11.5px;color:var(--ink-3);align-self:center' });
-  modeRow.appendChild(modeNote);
+  const modeNote = el('div', { class: 'ask-hint' });
   // Ask Grok Bot (5 Dec 2026, schema-41): off = Ask exactly as before; on = after the database answer, the question,
   // that answer and what it leaves open go to Grok Bot, whose research comes back below it with its sources.
   const grokBox = el('input', { type: 'checkbox', id: 'ask-grok' });
   grokBox.checked = askGrokOn();
   grokBox.addEventListener('change', () => { try { localStorage.setItem('taranis.askGrok', grokBox.checked ? '1' : '0'); } catch (_) {} });
-  modeRow.appendChild(el('label', { class: 'chip ask-grok-toggle', title: 'Also ask Grok Bot. The database answers first; Grok Bot researches what it does not cover and its answer appears below, with sources. Grok Bot cannot change any record.' },
-    grokBox, el('span', null, ' Ask Grok Bot')));
+  const grokToggle = el('label', { class: 'ask-grok-toggle', title: 'Also ask Grok Bot. The database answers first; Grok Bot researches what it does not cover and its answer appears below, with sources. Grok Bot cannot change any record.' },
+    grokBox, el('span', { class: 'ask-switch', 'aria-hidden': 'true' }), el('span', null, 'Ask Grok Bot'));
 
   function setMode(k) {
     mode = k;
     for (const id in modeBtns) {
-      modeBtns[id].style.borderColor = (id === k) ? 'var(--accent)' : '';
-      modeBtns[id].style.color       = (id === k) ? 'var(--accent)' : '';
-      modeBtns[id].style.fontWeight  = (id === k) ? '600' : '';
+      modeBtns[id].classList.toggle('on', id === k);
+      modeBtns[id].setAttribute('aria-pressed', id === k ? 'true' : 'false');
     }
     modeNote.textContent = (k === 'local')
       ? 'reads the database directly — always available'
@@ -9203,28 +9284,33 @@ RENDER.ask = function (body) {
   // Sourcing prompts. Each chip carries the mode it needs: the strategy, tech
   // and emerging-manager questions go to the model (Ask agent), which can read
   // the mandates; the decision queue is answered locally from the database.
-  const chips = el('div', { class: 'chips' });
+  const chips = el('div', { class: 'chips ask-sugg' });
   for (const [s, m] of [
     ['Which investors want long/short equity or quant?', 'agent'],
     ['Show me technology-focused investors',             'agent'],
     ["Who's open to emerging managers?",                 'agent'],
     ["What's waiting on me to decide?",                  'local']
-  ]) chips.appendChild(el('button', { class: 'chip', onclick: () => { setMode(m); input.value = s; send(); } }, s));
+  ]) chips.appendChild(el('button', { class: 'chip ask-pill', onclick: () => { setMode(m); input.value = s; send(); } }, s));
 
-  const input = el('textarea', { id: 'ask-in', rows: '1', placeholder: 'Ask anything you used to type into the bot…' });
+  const input = el('textarea', { id: 'ask-in', rows: '1', placeholder: 'Ask about any investor, opportunity, meeting or document…', 'aria-label': 'Your question' });
   const btn = el('button', { id: 'ask-send', type: 'button', 'aria-label': 'Send', title: 'Send (Enter). Shift+Enter for a new line.', disabled: '' });
   btn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3"/><path d="M3.5 7.5 8 3l4.5 4.5"/></svg>';
-  const bar = el('div', { id: 'ask-bar' }, modeRow, chips, el('div', { id: 'ask-row' }, input, btn));
+  // One composer: the text grows inside a rounded box whose bottom row holds the answer mode, the Grok Bot toggle and
+  // the send arrow (ChatGPT-style). The suggestions sit above it; a one-line hint under it says what the mode does.
+  const bar = el('div', { id: 'ask-bar' }, el('div', { class: 'ask-wrap' }, chips,
+    el('div', { id: 'ask-row', class: 'ask-composer' }, input,
+      el('div', { class: 'ask-tools' }, modeRow, grokToggle, el('span', { class: 'ask-tools-gap' }), btn)),
+    modeNote));
   setMode('local');
   body.append(el('div', { style: 'display:flex;flex-direction:column;height:100%;min-height:0' }, log, bar));
 
   // One line to start; grows with the text up to six lines, then scrolls inside.
-  const ASK_MAX_H = 158;
+  const ASK_MAX_H = 200;
   const fitInput = () => {
     if (!input.value) { input.style.height = ''; input.style.overflowY = ''; btn.disabled = true; return; }
     input.style.height = 'auto';
     const h = input.scrollHeight + 2;
-    input.style.height = Math.min(Math.max(h, 46), ASK_MAX_H) + 'px';
+    input.style.height = Math.min(Math.max(h, 28), ASK_MAX_H) + 'px';
     input.style.overflowY = h > ASK_MAX_H ? 'auto' : 'hidden';
     btn.disabled = !input.value.trim();
   };
@@ -13242,17 +13328,22 @@ function markConnSeen(handles) {
   counts.network = 0; paintCounts();
 }
 
+// 6 Dec 2026 (reconciliation): every eligible profile, from the whole tables. The reads used to be single requests the
+// API cuts at 1,000 rows: the opportunity read (2,480 rows, no URL filter, no order) lost the 3 profiles stored on
+// opportunities and left ~131 contacts with "no opportunity on file". Now every read is paged with a stable order
+// (readAllRows); a profile keeps every opportunity its firm matches (38 profiles have 2 to 5); a profile found both as
+// a contact and on an opportunity is one card that lists both, never two cards and never dropped.
 async function connectionFeed() {
   const [mandates, conns, people] = await Promise.all([
-    supaSelect('wi_mandates',
-      'select=id,investor_name,organization_name,linkedin_url,qualification,'
+    readAllRows('wi_mandates',
+      'select=id,investor_name,organization_name,linkedin_url,qualification,new_qualification,new_fit_score,'
       + 'investor_country,investor_city,fit_score,approved_at,source_kind,alert_date,seen_at'
-      + '&' + NOT_PENDING + '&limit=3000'),
-    supaSelect('linkedin_mutual',
-      'select=full_name,profile_url,mutual_to,mutual_count&limit=20000'),
-    supaSelect('contacts',
+      + '&' + NOT_PENDING + '&order=id.asc', 'wi.mandates.list', {}, 20000),
+    readAllRows('linkedin_mutual',
+      'select=full_name,profile_url,mutual_to,mutual_count&order=profile_url.asc', 'linkedin.mutual', {}, 50000),
+    readAllRows('contacts',
       'select=id,name,company,role,email,linkedin_url,created_at'
-      + '&linkedin_url=not.is.null&limit=20000')
+      + '&linkedin_url=not.is.null&order=id.asc', 'contacts.list', {}, 50000)
   ]);
 
   const byHandle = {};
@@ -13261,11 +13352,13 @@ async function connectionFeed() {
     if (h) byHandle[h] = c;
   }
 
+  // Every opportunity per firm name (was: the first one only).
   const byFirm = {};
   for (const m of mandates || []) {
-    for (const n of [m.investor_name, m.organization_name]) {
-      const k = String(n || '').toLowerCase().trim();
-      if (k && !byFirm[k]) byFirm[k] = m;
+    for (const n of new Set([m.investor_name, m.organization_name].map(x => String(x || '').toLowerCase().trim()))) {
+      if (!n) continue;
+      (byFirm[n] = byFirm[n] || []);
+      if (!byFirm[n].some(x => x.id === m.id)) byFirm[n].push(m);
     }
   }
 
@@ -13273,9 +13366,18 @@ async function connectionFeed() {
   const out = [];
   const used = {};
 
+  // One card per profile handle. A second source for the same handle adds its opportunities to the first card.
   const add = (row) => {
-    if (!row.handle || used[row.handle]) return;
-    used[row.handle] = true;
+    if (!row.handle) return;
+    const prev = used[row.handle];
+    if (prev) {
+      for (const m of row.mandates || []) if (!prev.mandates.some(x => x.id === m.id)) prev.mandates.push(m);
+      if (!prev.mandate) prev.mandate = prev.mandates[0] || null;
+      if (!prev.contact && row.contact) prev.contact = row.contact;
+      return;
+    }
+    row.mandates = row.mandates || [];
+    used[row.handle] = row;
     out.push(row);
   };
 
@@ -13294,7 +13396,8 @@ async function connectionFeed() {
       role: p.role || null,
       firm: p.company || null,
       contact: p,
-      mandate: byFirm[String(p.company || '').toLowerCase().trim()] || null,
+      mandates: (byFirm[String(p.company || '').toLowerCase().trim()] || []).slice(),
+      mandate: (byFirm[String(p.company || '').toLowerCase().trim()] || [])[0] || null,
       via: via,
       shared: via.length ? (Number(hit.mutual_count) || via.length) : 0,
       when: p.created_at || null,
@@ -13317,6 +13420,7 @@ async function connectionFeed() {
       role: null,
       firm: investorLabel(m),
       contact: null,
+      mandates: [m],
       mandate: m,
       via: via,
       shared: via.length ? (Number(hit.mutual_count) || via.length) : 0,
@@ -13336,9 +13440,10 @@ async function newConnectionCount() {
   try {
     const seen = connSeen();
     if (!seen) return 0;
+    // The same complete, paged reads as connectionFeed, so the count and the list agree (6 Dec 2026).
     const [people, mandates] = await Promise.all([
-      supaSelect('contacts', 'select=linkedin_url&linkedin_url=not.is.null&limit=20000'),
-      supaSelect('wi_mandates', 'select=linkedin_url&linkedin_url=not.is.null&limit=3000')
+      readAllRows('contacts', 'select=linkedin_url&linkedin_url=not.is.null&order=id.asc', 'contacts.list', {}, 50000),
+      readAllRows('wi_mandates', 'select=linkedin_url&linkedin_url=not.is.null&' + NOT_PENDING + '&order=id.asc', 'wi.mandates.list', {}, 20000)
     ]);
     const fresh = new Set();
     for (const r of [...(people || []), ...(mandates || [])]) {

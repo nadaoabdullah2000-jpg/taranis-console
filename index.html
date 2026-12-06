@@ -373,20 +373,44 @@ main{
 @keyframes busybar{from{background-position:-40% 0}to{background-position:140% 0}}
 @media (prefers-reduced-motion: reduce){.is-busy::before{animation:none;background-size:100% 100%}}
 .srcs{margin-top:9px;padding-top:8px;border-top:1px solid var(--rule-2);font-family:var(--font-body);font-size:11px;color:var(--ink-3)}
-#ask-bar{border-top:1px solid var(--rule);padding:12px 28px 18px;background:var(--paper);position:sticky;bottom:0;z-index:5;box-shadow:0 -10px 18px -12px rgba(0,0,0,.35)}
-/* The chat input: one line to start, growing with the text up to six lines and
-   then scrolling inside, full width, rounded, the send button inside it. */
-#ask-row{position:relative;display:block;width:100%}
-#ask-in{display:block;width:100%;box-sizing:border-box;margin:0;
-  padding:11px 54px 11px 18px;border:1px solid var(--rule);border-radius:24px;background:var(--card);
-  font:inherit;font-size:15px;line-height:22px;height:46px;min-height:46px;max-height:158px;
-  resize:none;overflow-y:hidden;box-shadow:0 1px 3px rgba(5,42,51,.08)}
-#ask-in::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ask-in:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,161,196,.14)}
-#ask-send{position:absolute;right:7px;bottom:6px;width:34px;height:34px;padding:0;border-radius:50%;
-  display:grid;place-items:center;background:var(--ink);border:0;color:var(--paper);cursor:pointer}
+/* Ask composer (6 Dec 2026), ChatGPT-style: suggestion pills, then one rounded box holding the growing text and a
+   toolbar row (answer mode switch, Ask Grok Bot toggle, send arrow), then a one-line hint. Anchored at the bottom of
+   the Ask panel; the conversation scrolls above it and is never covered. */
+#ask-bar{padding:10px 28px 14px;background:linear-gradient(to top,var(--paper) 78%,transparent);position:sticky;bottom:0;z-index:5}
+.ask-wrap{max-width:860px;margin:0 auto}
+.ask-sugg{margin:0 0 10px;gap:8px}
+.ask-pill{border:1px solid var(--rule);background:var(--card);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--ink-2);line-height:1.3;text-align:left;transition:border-color .15s,background .15s}
+.ask-pill:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+.ask-composer{position:relative;display:flex;flex-direction:column;gap:6px;width:100%;box-sizing:border-box;border:1px solid var(--rule);border-radius:24px;background:var(--card);padding:12px 12px 8px 18px;box-shadow:0 2px 10px rgba(5,42,51,.08)}
+.ask-composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,161,196,.14),0 2px 10px rgba(5,42,51,.08)}
+#ask-row{display:flex}
+#ask-in{display:block;width:100%;box-sizing:border-box;margin:0;padding:2px 4px 2px 0;border:0;background:transparent;
+  font:inherit;font-size:15px;line-height:22px;height:28px;min-height:28px;max-height:200px;resize:none;overflow-y:hidden;color:var(--ink)}
+#ask-in::placeholder{color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ask-in:focus{outline:none;box-shadow:none}
+.ask-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ask-tools-gap{flex:1}
+.ask-seg{display:inline-flex;background:var(--rule-2);border-radius:999px;padding:3px;gap:2px}
+.ask-seg-btn{font:inherit;font-size:12.5px;border:0;background:transparent;color:var(--ink-3);border-radius:999px;padding:4px 12px;cursor:pointer}
+.ask-seg-btn.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(5,42,51,.15)}
+.ask-grok-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2);cursor:pointer;user-select:none}
+.ask-grok-toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.ask-switch{width:30px;height:18px;border-radius:999px;background:var(--rule);position:relative;transition:background .15s;flex:none}
+.ask-switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.ask-grok-toggle input:checked + .ask-switch{background:var(--accent)}
+.ask-grok-toggle input:checked + .ask-switch::after{transform:translateX(12px)}
+.ask-grok-toggle input:focus-visible + .ask-switch{outline:2px solid var(--accent);outline-offset:2px}
+#ask-send{width:34px;height:34px;padding:0;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--ink);border:0;color:var(--paper);cursor:pointer}
 #ask-send svg{width:16px;height:16px;display:block}
-#ask-send:disabled{opacity:.35;cursor:default;box-shadow:none}
+#ask-send:disabled{opacity:.3;cursor:default;box-shadow:none}
+.ask-hint{font-size:11.5px;color:var(--ink-3);text-align:center;margin-top:6px}
+@media (max-width:640px){
+  #ask-bar{padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+  .ask-sugg{gap:6px}
+  .ask-pill{padding:6px 11px;font-size:12.5px}
+  .ask-composer{padding:10px 10px 8px 14px;border-radius:20px}
+  .ask-seg-btn{padding:4px 9px}
+}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px;max-width:900px}
 .chip{border:1px solid var(--rule);background:var(--card);border-radius:14px;padding:4px 11px;
   font-size:12.5px;cursor:pointer;color:var(--ink-2)}
@@ -488,6 +512,61 @@ main{
 .mcard-intent .mi-v{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .mcard-intent .mi-none{color:var(--ink-3)}
 .mcard-intent .mi-ev{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink-2);display:grid;gap:4px}
+/* Compact boxes (6 Dec 2026): Tools & Counterparties, Documents, Meetings, LinkedIn network. */
+.cbox-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start}
+.cbox{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;box-shadow:0 1px 2px rgba(16,35,58,.04)}
+.cbox:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--rule))}
+.cbox.t-bad{border-left:3px solid var(--bad)}.cbox.t-good{border-left:3px solid var(--good)}.cbox.t-signal{border-left:3px solid var(--signal)}
+.cbox-title{margin:0;font-family:var(--font-display);font-size:15.5px;font-weight:500;color:var(--ink);line-height:1.3;overflow-wrap:anywhere}
+.cbox-sub{font-size:12.5px;color:var(--ink-3);line-height:1.4;overflow-wrap:anywhere}
+.cbox-pills{display:flex;flex-wrap:wrap;gap:4px}
+.cbox-pill{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--rule-2);color:var(--ink-2);white-space:nowrap}
+.cbox-pill.good{background:var(--good-soft);color:var(--good)}.cbox-pill.bad{background:var(--bad-soft);color:var(--bad)}
+.cbox-pill.signal{background:var(--signal-soft);color:var(--signal)}.cbox-pill.accent{background:var(--accent-soft);color:var(--accent)}
+.cbox-lines{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:0;font-size:12.5px}
+.cbox-lines dt{color:var(--ink-3)}.cbox-lines dd{margin:0;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+.cbox-note{font-size:12px;color:var(--ink-2);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cbox-note.bad{color:var(--bad)}
+.cbox-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.cbox-btn{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);cursor:pointer;text-decoration:none;white-space:nowrap}
+.cbox-btn:hover{border-color:var(--accent);color:var(--accent)}
+.cbox-btn.primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+@media (max-width:640px){.cbox-grid{grid-template-columns:1fr}}
+
+/* Find an investor: filter area in the Opportunities look (6 Dec 2026). The cards below are unchanged. */
+.find-panel{padding:14px 16px;margin-bottom:14px;border-radius:12px}
+.find-top{display:flex;gap:10px;align-items:flex-end}
+.find-top .find-field{flex:1;margin:0}
+.find-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 12px;margin-top:10px}
+.find-field{margin:0;min-width:0}
+.find-lab{font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--ink-3);margin-bottom:4px;display:block}
+.find-panel .search{border-radius:10px;min-height:38px}
+.find-clear{font:inherit;font-size:12.5px;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);border-radius:999px;padding:7px 14px;cursor:pointer;white-space:nowrap}
+.find-clear:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.find-clear:disabled{opacity:.45;cursor:default}
+.find-active{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.find-chip{font:inherit;font-size:12px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--rule));background:var(--accent-soft);color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer}
+.find-chip:hover{border-color:var(--accent)}
+.find-count{font-size:12.5px;color:var(--ink-3);margin:0 0 12px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.find-count-n{font-weight:700;color:var(--ink);background:var(--rule-2);border-radius:999px;padding:1px 9px}
+@media (max-width:900px){.find-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.find-grid{grid-template-columns:1fr 1fr;gap:8px}.find-top{flex-direction:column;align-items:stretch}.find-clear{align-self:flex-start}}
+
+/* Documents (6 Dec 2026): compact upload form + library tiles. */
+.doc-upload{padding:14px 16px;border-radius:12px}
+.doc-h{margin:0 0 10px;font-family:var(--font-display);font-size:17px;font-weight:500;color:var(--ink)}
+.doc-up-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;align-items:start}
+.doc-up-grid .upzone, .doc-drop > *:first-child{min-height:0}
+.doc-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.doc-opts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px}
+.doc-check{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--ink-2)}
+.doc-send{grid-column:1/-1;display:flex;justify-content:flex-end}
+.doc-prev{font-size:12.5px;border-top:1px solid var(--rule-2);padding-top:6px}
+.doc-prev summary{cursor:pointer;color:var(--ink-3)}
+.doc-prev-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:4px 0;flex-wrap:wrap}
+.doc-prev-acts{display:flex;gap:4px}
+@media (max-width:760px){.doc-up-grid{grid-template-columns:1fr}.doc-fields{grid-template-columns:1fr}}
+
 /* Across platforms (6 Dec 2026). */
 .pf-table{width:100%;border-collapse:collapse;font-size:13px}
 .pf-table th{text-align:left;font-size:12px;color:var(--ink-3);font-weight:600;padding:6px 10px 6px 0;border-bottom:2px solid var(--rule)}
