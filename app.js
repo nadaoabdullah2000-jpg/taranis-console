@@ -8984,6 +8984,90 @@ function askHistory() {
     text: String(t.text || '').slice(0, 1500) + (t.context ? '\n' + t.context : '') }));
 }
 
+/* Ask Grok Bot (5 Dec 2026). The question, the database's answer and what that answer leaves open are stored for
+   Grok Bot (console_grok_ask, schema-41). Grok Bot, the outside research agent, takes them through its gateway
+   (ask_todo), researches with its own browser and research logins, and posts its answer with sources (ask_answer).
+   The app shows it under the database answer, labelled as new research with its sources and dates. No key or URL is
+   in the app: it goes through Supabase with the person's sign-in. Grok Bot cannot change any record this way. */
+function askGrokOn() { try { return localStorage.getItem('taranis.askGrok') === '1'; } catch (_) { return false; } }
+function askGrokPending() { try { const v = JSON.parse(localStorage.getItem('taranis.askGrokPending') || '[]'); return Array.isArray(v) ? v.slice(-10) : []; } catch (_) { return []; } }
+function askGrokKeep(id, q, done) {
+  try {
+    const list = askGrokPending().filter(p => p.id !== id);
+    if (!done) list.push({ id, q });
+    localStorage.setItem('taranis.askGrokPending', JSON.stringify(list.slice(-10)));
+  } catch (_) {}
+}
+function askGrokGaps(dbText) {
+  const t = String(dbText || '').trim();
+  if (!t || t.length < 60 || /^(no |nothing|could not|none)/i.test(t))
+    return 'The Taranis database has no answer to this: research the whole question.';
+  return 'Research only what the Taranis database answer leaves open: recent developments, current investment intentions, '
+    + 'team and contact changes, AUM, strategy, geography and investment focus. Give a source and date for each new fact.';
+}
+const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
+function askGrokBot(log, q, dbText, existingId) {
+  const status = el('div', { class: 'grok-status' }, existingId ? 'Checking for Grok Bot’s answer…' : 'Sending to Grok Bot…');
+  const body = el('div', { class: 'grok-body' });
+  const bub = el('div', { class: 'bub grok-bub' }, el('div', { class: 'grok-h' }, 'Grok Bot · new research, not from the Taranis database'),
+    el('div', { class: 'grok-q' }, q), status, body);
+  log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Grok Bot'), bub));
+  log.scrollTop = log.scrollHeight;
+  if (DEMO || !session) { status.textContent = 'Ask Grok Bot works when signed in. The database answer above stands.'; return; }
+  const started = Date.now();
+  let id = existingId || null, stopped = false;
+  const show = (r) => {
+    clear(body);
+    if (r.status === 'answered') {
+      status.textContent = 'Answered' + (r.answered_at ? ' ' + fmtDate(r.answered_at) : '') + '.';
+      for (const para of String(r.answer || '').split(/\n{2,}/)) if (para.trim()) body.appendChild(el('p', null, para.trim()));
+      const srcs = Array.isArray(r.sources) ? r.sources : [];
+      if (srcs.length) {
+        const ul = el('ul', { class: 'grok-srcs' });
+        for (const s of srcs) ul.appendChild(el('li', null, el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title || s.url),
+          s.retrieved_at ? el('span', { class: 'grok-date' }, ' · read ' + s.retrieved_at) : null));
+        body.appendChild(el('div', { class: 'grok-sh' }, 'Sources'));
+        body.appendChild(ul);
+      } else body.appendChild(el('div', { class: 'grok-date' }, 'Grok Bot gave no source links: treat this as unverified.'));
+      askGrokKeep(id, q, true); stopped = true;
+    } else if (r.status === 'failed' || r.status === 'expired') {
+      status.textContent = (r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.')
+        + ' The database answer above stands.';
+      askGrokKeep(id, q, true); stopped = true;
+    } else {
+      status.textContent = r.status === 'taken' ? 'Grok Bot is researching this…' : 'Waiting for Grok Bot to pick this up (it checks in regularly). You can keep working; the answer appears here.';
+    }
+  };
+  const poll = async () => {
+    if (stopped || !bub.isConnected) return;
+    if (Date.now() - started > ASK_GROK_GIVE_UP_MS) { status.textContent = 'Still waiting for Grok Bot. Open Ask again later to see its answer.'; return; }
+    try {
+      const rows = await supaRpc('console_grok_answers', { p_ids: [Number(id)] });
+      const r = Array.isArray(rows) ? rows[0] : null;
+      if (!r) { status.textContent = 'This Grok Bot question is no longer on file.'; askGrokKeep(id, q, true); return; }
+      show(r);
+    } catch (e) { status.textContent = 'Could not reach the database to check on Grok Bot; trying again.'; }
+    if (!stopped) setTimeout(poll, ASK_GROK_POLL_MS);
+  };
+  (async () => {
+    if (!id) {
+      try {
+        const r = await supaRpc('console_grok_ask', { p_question: q, p_db_answer: String(dbText || '').slice(0, 6000), p_gaps: askGrokGaps(dbText), p_mandate: null });
+        id = r && r.id;
+        if (!id) throw new Error('no request id came back');
+        askGrokKeep(id, q, false);
+        if (r.duplicate) status.textContent = 'You asked Grok Bot this a moment ago: showing that request.';
+      } catch (e) {
+        status.textContent = /console_grok_ask|PGRST202|Could not find the function/i.test(String(e && e.message))
+          ? 'Ask Grok Bot is not available right now. The database answer above stands.'
+          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '. The database answer above stands.';
+        return;
+      }
+    }
+    poll();
+  })();
+}
+
 RENDER.ask = function (body) {
   const host = body.parentElement;
   host.style.padding = '0';
@@ -9007,6 +9091,13 @@ RENDER.ask = function (body) {
   }
   const modeNote = el('span', { class: 'mono', style: 'font-size:11.5px;color:var(--ink-3);align-self:center' });
   modeRow.appendChild(modeNote);
+  // Ask Grok Bot (5 Dec 2026, schema-41): off = Ask exactly as before; on = after the database answer, the question,
+  // that answer and what it leaves open go to Grok Bot, whose research comes back below it with its sources.
+  const grokBox = el('input', { type: 'checkbox', id: 'ask-grok' });
+  grokBox.checked = askGrokOn();
+  grokBox.addEventListener('change', () => { try { localStorage.setItem('taranis.askGrok', grokBox.checked ? '1' : '0'); } catch (_) {} });
+  modeRow.appendChild(el('label', { class: 'chip ask-grok-toggle', title: 'Also ask Grok Bot. The database answers first; Grok Bot researches what it does not cover and its answer appears below, with sources. Grok Bot cannot change any record.' },
+    grokBox, el('span', null, ' Ask Grok Bot')));
 
   function setMode(k) {
     mode = k;
@@ -9084,6 +9175,8 @@ RENDER.ask = function (body) {
     log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Taranis'),
       el('div', { class: 'bub' }, el('span', { class: 'typing' }, el('i'), el('i'), el('i')))));
   }
+  // Grok Bot questions still open from earlier (also after a refresh) come back with their answers.
+  for (const p of askGrokPending()) askGrokBot(log, p.q, null, p.id);
 
   // The agent's suggested next questions, one tap each.
   function nextChips(list) {
@@ -9127,7 +9220,8 @@ RENDER.ask = function (body) {
       }
       ASK_THREAD.push({ role: 'assistant', text: bub.innerText });
       bub.appendChild(el('div', { class: 'srcs' },
-        'read directly from the database — no model, nothing invented'));
+        'From the Taranis database — read directly, no model, nothing invented'));
+      if (grokBox.checked) askGrokBot(log, q, bub.innerText);
       log.scrollTop = log.scrollHeight;
       return;
     }
@@ -9160,12 +9254,15 @@ RENDER.ask = function (body) {
       const m = el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Taranis'), bub);
       if (next.length) bub.appendChild(nextChips(next));
       if (d.sources && d.sources.length) {
-        bub.appendChild(el('div', { class: 'srcs' }, 'queried: ' + d.sources.join(', ')));
+        bub.appendChild(el('div', { class: 'srcs' }, 'From the Taranis database — queried: ' + d.sources.join(', ')));
       }
       log.appendChild(m);
+      if (grokBox.checked) askGrokBot(log, q, bub.innerText);
     } catch (e) {
       if (epoch !== askEpoch) return;
       wait.remove();
+      // The agent failing must not stop Grok Bot: it still gets the question (with no database answer).
+      if (grokBox.checked) askGrokBot(log, q, '');
       const bad = el('div', { class: 'bub', style: 'border-color:var(--bad);color:var(--bad)' },
         el('div', null, e.message),
         el('div', { class: 'acts', style: 'margin-top:10px' },

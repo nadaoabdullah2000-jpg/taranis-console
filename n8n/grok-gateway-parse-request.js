@@ -63,6 +63,16 @@ switch (action) {
     if (!run) return fail(400, 'Give run: the run tag a save returned.');
     return callW('grok_fn.save_undo($2, $3::boolean)', [run, dryOf()]);
   }
+  // Ask Grok Bot (5 Dec 2026, schema-41): questions people ask in the Taranis app's Ask section. ask_todo hands out
+  // the open ones (each with what the Taranis database already answered and what to research); ask_answer returns the
+  // research with its sources. Both touch only grok.ask_requests, never a Taranis record.
+  case 'ask_todo':
+    return callW('grok_fn.ask_todo($2::int)', [String(int(b.limit, 5, 20))]);
+  case 'ask_answer': {
+    if (!Array.isArray(b.items) || !b.items.length) return fail(400, 'Give items: [{ id, answer, sources: [{ url, title, retrieved_at }] }].');
+    if (b.items.length > 20) return fail(400, 'At most 20 items per call.');
+    return callW('grok_fn.ask_answer($2::jsonb, $3)', [JSON.stringify(b.items), 'Grok']);
+  }
   case 'wi_lookup': {
     const m = /investors\/(-?\d+)/.exec(String(b.url || ''));
     const id = String(b.wi_id || (m ? m[1] : '') || '').trim();
@@ -73,5 +83,5 @@ switch (action) {
   case 'update':
     return fail(410, 'update was removed. Use save: it fills blanks only, logs every change, and has dry_run.');
   default:
-    return fail(400, 'Unknown action. Use one of: schema, query, missing_summary, todo, save, checked, save_undo, discover, discover_status, discover_known, wi_lookup.');
+    return fail(400, 'Unknown action. Use one of: schema, query, missing_summary, todo, save, checked, save_undo, discover, discover_status, discover_known, wi_lookup, ask_todo, ask_answer.');
 }

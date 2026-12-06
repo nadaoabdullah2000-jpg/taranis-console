@@ -231,3 +231,8 @@ main `README.md` ("Manual verdict protection"). Tests: `tests/wi01-manual-verdic
   console's (no profile, Space or link rules); its rows land in To validate. Published
   **2bc9eb1b-3f6e-4588-b9b7-b472cb182e67**; undo: publish **accd91a8-46bf-4409-95ac-1c788a33749b**.
 - Database: wi_profile_tech without the industry clause (schema-37 file updated).
+
+## Grok Bot → Data Gateway (MO9CD19ZeKB3YGfQ), 5 Dec 2026
+- Published 8554b3db-e1f1-4d5d-a29b-a107dce0c745: adds `ask_todo` and `ask_answer` (Ask Grok Bot, schema-41).
+  Both write only `grok.ask_requests`. Undo: republish f9953e88-18fb-442e-8ca7-60efbf75fb05.
+  Code copy `grok-gateway-parse-request.js`; before copy `grok-gateway-parse-request.before-2026-12-05.js`.
