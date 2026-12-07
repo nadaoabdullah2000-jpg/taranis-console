@@ -11776,14 +11776,23 @@ function missingLinksBlock() {
    tier the stored fit score first (best first), then the name. Full text everywhere; every URL, e-mail address and
    LinkedIn profile is a real link. Read only, except the upload, which dry-runs first and writes on confirmation. */
 const ALLOC = { rows: null, loading: false, error: null, filter: 'all', q: '', upload: null };
+// Tiers by score (7 Dec 2026, rule A approved by the user): best to good, from the same score and verdict the cards show
+// (allocScore), so a 100 % Matched allocator is tier 1 and a rejected one is never. The allocator file's own tier
+// (a.tier, from its labels) stays stored and is shown as a note on the badge for reference only.
 const TIER_META = {
-  // The allocator file's own tiers (not the three criteria; renamed 4 Dec 2026 so "Strong" no longer reads as one).
-  1: { label: 'File tier 1', cls: 't1' }, 2: { label: 'File tier 2', cls: 't2' },
-  3: { label: 'File tier 3', cls: 't3' }, 4: { label: 'File tier 4', cls: 't4' }
+  1: { label: 'Tier 1 · Matched 95-100%', cls: 't1' }, 2: { label: 'Tier 2 · Matched 85-94%', cls: 't2' },
+  3: { label: 'Tier 3 · Under review', cls: 't3' }, 4: { label: 'Tier 4 · Low fit, No data or Rejected', cls: 't4' }
 };
+function scoreTier(a) {
+  if (!a) return 4;
+  // Not cached: allocScore can change once the allocator's pipeline record has loaded.
+  let s = null; try { s = allocScore(a); } catch (_) { s = null; }
+  const pct = s && s.s !== null && s.s !== undefined ? Math.round(Number(s.s) * 100) : -1;
+  return !s ? 4 : s.q === 'matched' ? (pct >= 95 ? 1 : 2) : s.q === 'uncertain' ? 3 : 4;
+}
 const ymd = (v) => { if (!v) return ''; const s = String(v); const m = /^(\d{4}-\d{2}-\d{2})/.exec(s); if (m) return m[1];
   const d = new Date(s); return isNaN(d) ? s : d.toISOString().slice(0, 10); };
-const allocSort = (a, b) => (a.tier - b.tier)
+const allocSort = (a, b) => (scoreTier(a) - scoreTier(b))
   || ((b.fit_score === null || b.fit_score === undefined ? -1 : Number(b.fit_score)) - (a.fit_score === null || a.fit_score === undefined ? -1 : Number(a.fit_score)))
   || String(a.name).localeCompare(String(b.name));
 
@@ -11866,7 +11875,7 @@ const yesNoBadge = (v) => {
   const s = v === true ? 'Yes' : v === false ? 'No' : (v || 'Not stated');
   return el('span', { class: 'alc-yn ' + (s === 'Yes' ? 'yes' : s === 'No' ? 'no' : 'unk') }, s);
 };
-function tierBadge(t) { const m = TIER_META[t] || TIER_META[4]; return el('span', { class: 'alc-tier ' + m.cls }, m.label); }
+function tierBadge(t, fileTier) { const m = TIER_META[t] || TIER_META[4]; return el('span', { class: 'alc-tier ' + m.cls, title: fileTier ? 'File tier ' + fileTier + ' in the allocator file (reference only)' : null }, m.label); }
 function fitChip(a) {
   const f = a.fit_score === null || a.fit_score === undefined ? null : Number(a.fit_score);
   const tone = f === null ? 'unk' : f >= MATCH_LINE ? 'hi' : f >= REVIEW_LINE ? 'mid' : 'lo';
@@ -11912,7 +11921,7 @@ function allocatorCard(a) {
   // A: summary
   const head = el('div', { class: 'alc-head' });
   head.appendChild(el('h4', { class: 'alc-name' }, a.name));
-  head.appendChild(tierBadge(a.tier));
+  head.appendChild(tierBadge(scoreTier(a), a.tier));
   if (a.needs_review) head.appendChild(el('span', { class: 'alc-review', title: (a.review_reasons || []).join('; ') }, 'Needs review'));
   const loc = [a.investor_city, a.investor_country ? countryName(a.investor_country) : null].filter(Boolean).join(', ');
   const aum = a.aum_usd ? money(a.aum_usd) : (a.aum_band || '');
@@ -12093,8 +12102,8 @@ function ensureAllocCss() {
 function allocFilterBar(rows, render) {
   const bar = el('div', { class: 'alc-bar' });
   const counts = { all: rows.length, review: rows.filter(r => r.needs_review).length };
-  for (const t of [1, 2, 3, 4]) counts['t' + t] = rows.filter(r => r.tier === t).length;
-  const chips = [['all', 'All'], ['t1', 'File tier 1'], ['t2', 'File tier 2'], ['t3', 'File tier 3'], ['t4', 'File tier 4'], ['review', 'Needs review']];
+  for (const t of [1, 2, 3, 4]) counts['t' + t] = rows.filter(r => scoreTier(r) === t).length;
+  const chips = [['all', 'All'], ['t1', 'Tier 1'], ['t2', 'Tier 2'], ['t3', 'Tier 3'], ['t4', 'Tier 4'], ['review', 'Needs review']];
   for (const [k, label] of chips) bar.appendChild(el('button', { class: 'alc-chip' + (ALLOC.filter === k ? ' on' : ''),
     onclick: () => { ALLOC.filter = k; render(); } }, label + ' · ' + counts[k]));
   const q = el('input', { class: 'alc-q', type: 'search', placeholder: 'Find an allocator', value: ALLOC.q || '' });
@@ -12102,7 +12111,7 @@ function allocFilterBar(rows, render) {
   bar.appendChild(q);
   return bar;
 }
-const allocPass = (r) => (ALLOC.filter === 'all' || (ALLOC.filter === 'review' ? r.needs_review : r.tier === Number(ALLOC.filter.slice(1))))
+const allocPass = (r) => (ALLOC.filter === 'all' || (ALLOC.filter === 'review' ? r.needs_review : scoreTier(r) === Number(ALLOC.filter.slice(1))))
   && (!ALLOC.q || String(r.name).toLowerCase().includes(ALLOC.q.toLowerCase().trim()));
 
 /* Filters for the iConnections and Preqin tabs (6 Dec 2026). Every group is [key, label, options, test(row, value)];
@@ -12116,7 +12125,7 @@ const PF_REASON = (r, v) => { const rs = Array.isArray(r.review_reasons) ? r.rev
   return v === 'none' ? !r.needs_review : v === 'notopps' ? /Not in Opportunities/i.test(rs) : v === 'wimatch' ? /With Intelligence match/i.test(rs) && !/Not in Opportunities/i.test(rs) : v === 'preqin' ? /Preqin not confirmed/i.test(rs) : true; };
 function platformFilterGroups(tab) {
   return [
-    ['tier', 'Tier (from the file)', [['any', 'Any tier'], ['1', 'File tier 1'], ['2', 'File tier 2'], ['3', 'File tier 3'], ['4', 'File tier 4']], (r, v) => String(r.tier) === v],
+    ['tier', 'Tier (by score)', [['any', 'Any tier'], ['1', TIER_META[1].label], ['2', TIER_META[2].label], ['3', TIER_META[3].label], ['4', TIER_META[4].label]], (r, v) => String(scoreTier(r)) === v],
     ['verdict', 'Verdict', [['any', 'Any verdict'], ['matched', 'Matched'], ['uncertain', 'Under review'], ['low', 'Low fit'], ['needs_data', 'No data available'], ['rejected', 'Rejected']], (r, v) => (allocScore(r) || {}).q === v],
     ['crit', 'Criteria met', [['any', 'Any'], ['3', '3 of 3'], ['2', '2 of 3'], ['1', '1 of 3'], ['0', '0 of 3'], ['unk', 'Not scored yet']], (r, v) => PF_CRIT(r) === v],
     ['opps', 'In Opportunities', [['any', 'Any'], ['in', 'Has an Opportunities record'], ['file', 'File only']], (r, v) => v === 'in' ? r.mandate_id != null : r.mandate_id == null],
@@ -12251,8 +12260,8 @@ function allocScoreLine(a) {
   return line;
 }
 const ALIST_GROUPS = [
-  ['tier', 'File tier', [['all', 'All'], ['1', 'Tier 1'], ['2', 'Tier 2'], ['3', 'Tier 3'], ['4', 'Tier 4']],
-    (r, v) => v === 'all' || String(r.tier) === v],
+  ['tier', 'Tier (by score)', [['all', 'All'], ['1', 'Tier 1'], ['2', 'Tier 2'], ['3', 'Tier 3'], ['4', 'Tier 4']],
+    (r, v) => v === 'all' || String(scoreTier(r)) === v],
   ['tech', 'Tech', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.tech) === v],
   ['em', 'Emerging', [['any', 'Any'], ['yes', 'Yes'], ['no', 'No'], ['unk', 'Not stated']], (r, v) => v === 'any' || yn(r.emerging) === v],
   ['ls', 'Long/short', [['any', 'Any'], ['yes', 'In scope'], ['no', 'Not explicit'], ['other', 'Other or not stated']],
@@ -12298,7 +12307,7 @@ function allocListCard(a) {
   const card = el('article', { class: 'alc-card alst-card', 'data-alloc': String(a.id) });
   const head = el('div', { class: 'alc-head' });
   head.appendChild(el('h4', { class: 'alc-name' }, a.name));
-  head.appendChild(tierBadge(a.tier));
+  head.appendChild(tierBadge(scoreTier(a), a.tier));
   card.appendChild(head);
   card.appendChild(allocPills(a));   // 4 Dec 2026 (audit): the same criteria pills as every other card
   card.appendChild(allocScoreLine(a));
@@ -12344,7 +12353,7 @@ RENDER.allocators = function (body) {
   if (!ALLOC.rows && !ALLOC.error) { body.appendChild(el('p', { class: 'muted' }, 'Loading allocators…')); if (!ALLOC.loading) loadAllocators(); return; }
   if (ALLOC.error) { body.appendChild(empty('Could not load the allocators', ALLOC.error)); return; }
   if (!ALLOC.rows.length) { body.appendChild(empty('No allocators yet', 'They appear here once the enriched allocator file is loaded.')); return; }
-  const rows = ALLOC.rows.slice().sort((a, b) => (a.tier - b.tier) || String(a.name).localeCompare(String(b.name)));
+  const rows = ALLOC.rows.slice().sort((a, b) => (scoreTier(a) - scoreTier(b)) || String(a.name).localeCompare(String(b.name)));
   const host = el('div');
   const draw = (keepFocus) => {
     clear(host);
