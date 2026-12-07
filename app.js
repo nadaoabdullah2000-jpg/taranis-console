@@ -1626,17 +1626,35 @@ function syncGrokLauncher(id) {
     const r = $('rfsh');
     head.insertBefore(btn, r ? r.nextSibling : head.firstChild);
   }
-  btn.hidden = !GROK_TABS.includes(id);
-  if (btn.hidden) closeGrokPanel(false);
+  btn.hidden = !GROK_TABS.includes(id) && !askGrokUnread().length;
+  if (!GROK_TABS.includes(id)) closeGrokPanel(false);
   paintGrokBadge();
 }
 function closeGrokPanel(restoreFocus) {
   const p = $('grok-panel'); if (!p) return;
   p.remove();
-  const b = $('grok-launch'); if (b) { b.setAttribute('aria-expanded', 'false'); if (restoreFocus !== false) b.focus(); }
+  const b = $('grok-launch'); if (b) { b.setAttribute('aria-expanded', 'false'); if (restoreFocus !== false && !b.hidden) b.focus(); }
+  paintGrokBadge();
 }
-function openGrokPanel() {
-  if ($('grok-panel')) { const ta = $('grok-panel').querySelector('textarea'); if (ta) ta.focus(); return; }
+// opts.focusId (7 Dec 2026): opened from the answer pop-up; scroll to that answer and mark it briefly.
+function grokFocusAnswer(id) {
+  const p = $('grok-panel'); if (!p || !id) return;
+  const sel = '.grok-bub[data-req="' + String(id).replace(/[^0-9]/g, '') + '"]';
+  const seek = () => { const bub = p.querySelector(sel); if (!bub) return; bub.scrollIntoView({ block: 'nearest' });
+    bub.classList.add('grok-hit'); setTimeout(() => bub.classList.remove('grok-hit'), 2600); };
+  seek(); setTimeout(seek, 1200);
+}
+function openGrokPanel(opts) {
+  if ($('grok-panel')) {
+    const p = $('grok-panel');
+    // Answers that arrived since the panel was opened are added to it, then the count clears.
+    const shown = new Set([...p.querySelectorAll('.grok-bub[data-req]')].map(x => x.getAttribute('data-req')));
+    const unread = askGrokUnread(), log = p.querySelector('.grok-log');
+    for (const u of unread) if (!shown.has(String(u.id))) { const e = log.querySelector('.grok-empty'); if (e) e.remove(); askGrokBot(log, u.q, '', u.id, { noDb: true }); }
+    if (unread.length) setAskGrokUnread([]);
+    if (opts && opts.focusId) grokFocusAnswer(opts.focusId); else { const ta = p.querySelector('textarea'); if (ta) ta.focus(); }
+    return;
+  }
   const t = TABS.find(x => x.id === current) || {};
   const log = el('div', { class: 'grok-log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Grok Bot answers' });
   const ta = el('textarea', { class: 'grok-in', rows: '3', maxlength: '2000', 'aria-label': 'Your question for Grok Bot',
@@ -1672,7 +1690,7 @@ function openGrokPanel() {
   for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
   if (!unread.length && !pend.length) log.appendChild(empty);
   const b = $('grok-launch'); if (b) b.setAttribute('aria-expanded', 'true');
-  ta.focus();
+  if (opts && opts.focusId) grokFocusAnswer(opts.focusId); else ta.focus();
 }
 
 function mountRefresh() {
@@ -9551,13 +9569,74 @@ function askGrokGaps(dbText) {
   return 'Research only what the Taranis database answer leaves open: recent developments, current investment intentions, '
     + 'team and contact changes, AUM, strategy, geography and investment focus. Give a source and date for each new fact.';
 }
+/* Grok Bot answer rendering (7 Dec 2026). The answer is external text: it is never parsed as HTML. Everything is built
+   with text nodes and el(); the only elements made from the answer are <p>, <br>, <ul>/<ol>/<li>, <strong> and <a>.
+   An anchor is made only for a URL that parses as http: or https: (safeHref), with target _blank and
+   rel "noopener noreferrer". Markdown-style [label](https://...) links and **bold** are understood; nothing else. */
+function safeHref(u) {
+  try { const x = new URL(String(u || '').trim()); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : null; } catch (_) { return null; }
+}
+function safeLink(u, label) {
+  const h = safeHref(u);
+  return h ? el('a', { href: h, target: '_blank', rel: 'noopener noreferrer' }, String(label || h)) : document.createTextNode(String(label || u || ''));
+}
+function grokInline(text, hrefs) {
+  const out = [];
+  const re = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`]+)|\*\*([^*\n]{1,300})\*\*/gi;
+  let last = 0, m;
+  const s = String(text);
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push(document.createTextNode(s.slice(last, m.index)));
+    if (m[2]) { const h = safeHref(m[2]); if (h) hrefs.add(h); out.push(safeLink(m[2], m[1])); last = re.lastIndex; }
+    else if (m[3]) {
+      // Trailing punctuation belongs to the sentence, not the URL (a closing bracket only when the URL has no opening one).
+      let u = m[3], tail = '';
+      while (/[.,;:!?'")\]]$/.test(u) && !(u.endsWith(')') && u.includes('('))) { tail = u.slice(-1) + tail; u = u.slice(0, -1); }
+      const h = safeHref(u); if (h) hrefs.add(h);
+      out.push(safeLink(u, u)); if (tail) out.push(document.createTextNode(tail));
+      last = re.lastIndex;
+    } else { out.push(el('strong', null, m[4])); last = re.lastIndex; }
+  }
+  if (last < s.length) out.push(document.createTextNode(s.slice(last)));
+  return out;
+}
+function grokAnswerNodes(answer) {
+  const hrefs = new Set(), nodes = []; let hasSources = false;
+  const ITEM = /^\s*(?:[-*•]|(\d{1,3})[.)])\s+(.*)$/;
+  for (const block of String(answer || '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    let lines = block.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
+    if (!lines.length) continue;
+    // A heading line ("Sources:", "## Summary", "**Key points**") becomes a small label, as the Sources label already is.
+    const l0 = lines[0].trim();
+    const isHead = /^#{1,6}\s+\S/.test(l0) || /^\*\*[^*]{1,80}\*\*:?$/.test(l0) || (lines.length > 1 && l0.length <= 60 && /:$/.test(l0) && !ITEM.test(l0));
+    let srcList = false;
+    if (isHead) {
+      const label = l0.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim();
+      if (/^sources?$/i.test(label)) { hasSources = true; srcList = true; }
+      nodes.push(el('div', { class: 'grok-sh' }, label));
+      lines = lines.slice(1);
+      if (!lines.length) continue;
+    }
+    if (lines.every(l => ITEM.test(l))) {
+      const ordered = lines.every(l => ITEM.exec(l)[1]);
+      const list = el(ordered ? 'ol' : 'ul', { class: srcList ? 'grok-srcs' : 'grok-list' });
+      for (const l of lines) list.appendChild(el('li', null, grokInline(ITEM.exec(l)[2], hrefs)));
+      nodes.push(list);
+    } else {
+      const p = el('p');
+      lines.forEach((l, i) => { if (i) p.appendChild(el('br')); for (const n of grokInline(l.trim(), hrefs)) p.appendChild(n); });
+      nodes.push(p);
+    }
+  }
+  return { nodes, hrefs, hasSources };
+}
 const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
 function askGrokBot(log, q, dbText, existingId, opts) {
   // opts.noDb (7 Dec 2026, the launcher panel): there is no database answer above, so the messages do not mention one.
   const STANDS = opts && opts.noDb ? '' : ' The database answer above stands.';
   const status = el('div', { class: 'grok-status' }, existingId ? 'Checking for Grok Bot’s answer…' : 'Sending to Grok Bot…');
   const body = el('div', { class: 'grok-body' });
-  const bub = el('div', { class: 'bub grok-bub' }, el('div', { class: 'grok-h' }, 'Grok Bot · new research, not from the Taranis database'),
+  const bub = el('div', { class: 'bub grok-bub', 'data-req': existingId ? String(existingId) : null }, el('div', { class: 'grok-h' }, 'Grok Bot · new research, not from the Taranis database'),
     el('div', { class: 'grok-q' }, q), status, body);
   log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Grok Bot'), bub));
   log.scrollTop = log.scrollHeight;
@@ -9568,15 +9647,18 @@ function askGrokBot(log, q, dbText, existingId, opts) {
     clear(body);
     if (r.status === 'answered') {
       status.textContent = 'Answered' + (r.answered_at ? ' ' + fmtDate(r.answered_at) : '') + '.';
-      for (const para of String(r.answer || '').split(/\n{2,}/)) if (para.trim()) body.appendChild(el('p', null, para.trim()));
-      const srcs = Array.isArray(r.sources) ? r.sources : [];
+      // 7 Dec 2026: readable, safe rendering (grokAnswerNodes): text nodes only, detected http(s) links become anchors.
+      const ans = grokAnswerNodes(r.answer);
+      for (const n of ans.nodes) body.appendChild(n);
+      // Sources passed as links that the answer text does not already show.
+      const srcs = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && safeHref(s.url) && !ans.hrefs.has(safeHref(s.url)));
       if (srcs.length) {
         const ul = el('ul', { class: 'grok-srcs' });
-        for (const s of srcs) ul.appendChild(el('li', null, el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.title || s.url),
+        for (const s of srcs) ul.appendChild(el('li', null, safeLink(s.url, s.title || s.url),
           s.retrieved_at ? el('span', { class: 'grok-date' }, ' · read ' + s.retrieved_at) : null));
-        body.appendChild(el('div', { class: 'grok-sh' }, 'Sources'));
+        if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-sh' }, 'Sources'));
         body.appendChild(ul);
-      } else body.appendChild(el('div', { class: 'grok-date' }, 'Grok Bot gave no source links: treat this as unverified.'));
+      } else if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-date' }, 'Grok Bot gave no sources: treat this as unverified.'));
       askGrokKeep(id, q, true); stopped = true;
     } else if (r.status === 'failed' || r.status === 'expired') {
       status.textContent = (r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.')
@@ -9603,6 +9685,7 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         const r = await supaRpc('console_grok_ask', { p_question: q, p_db_answer: String(dbText || '').slice(0, 6000), p_gaps: askGrokGaps(dbText), p_mandate: null });
         id = r && r.id;
         if (!id) throw new Error('no request id came back');
+        bub.setAttribute('data-req', String(id));
         askGrokKeep(id, q, false);
         if (r.duplicate) status.textContent = 'You asked Grok Bot this a moment ago: showing that request.';
       } catch (e) {
@@ -11472,6 +11555,8 @@ function paintGrokBadge() {
   let badge = b.querySelector('.grok-n');
   if (n && !badge) { badge = el('span', { class: 'grok-n', 'aria-hidden': 'true' }); b.appendChild(badge); }
   if (badge) { if (n) badge.textContent = String(n); else badge.remove(); }
+  // Unread answers keep the launcher (with its count) on every tab until they are opened.
+  b.hidden = !GROK_TABS.includes(current) && !n && !$('grok-panel');
   b.setAttribute('aria-label', n ? 'Ask Grok Bot, ' + n + ' new answer' + (n === 1 ? '' : 's') : 'Ask Grok Bot');
 }
 async function checkGrokAnswers() {
@@ -11481,19 +11566,48 @@ async function checkGrokAnswers() {
   const rows = await supaRpc('console_grok_answers', { p_ids: pend.map(p => Number(p.id)).filter(n => isFinite(n)) });
   const done = (Array.isArray(rows) ? rows : []).filter(r => r && ['answered', 'failed', 'expired'].includes(r.status));
   if (!done.length) return;
-  const unread = askGrokUnread();
+  const unread = askGrokUnread(), fresh = [];
   for (const r of done) {
     const p = pend.find(x => String(x.id) === String(r.id)); if (!p) continue;
     askGrokKeep(p.id, p.q, true);
-    if (!unread.some(u => String(u.id) === String(p.id))) unread.push({ id: p.id, q: p.q, status: r.status });
+    // Already on screen in the open panel: it shows there, no badge and no pop-up.
+    const panel = $('grok-panel');
+    if (panel && panel.querySelector('.grok-bub[data-req="' + String(p.id).replace(/[^0-9]/g, '') + '"]')) continue;
+    // Once per answer: an id already in the unread list (or handled by another open app tab) is not announced again.
+    if (unread.some(u => String(u.id) === String(p.id))) continue;
+    unread.push({ id: p.id, q: p.q, status: r.status });
+    fresh.push({ id: p.id, q: p.q, status: r.status, answer: r.answer, error: r.error });
   }
   setAskGrokUnread(unread);
-  if (!$('grok-panel')) {
-    const r0 = done[0], p0 = pend.find(x => String(x.id) === String(r0.id)) || {};
-    const q = String(p0.q || '').replace(/^\[Asked from the Taranis app, [^\]]*\]\s*/, '');
-    toast((r0.status === 'answered' ? 'Grok Bot answered: “' : 'Grok Bot could not answer: “') + (q.length > 70 ? q.slice(0, 70) + '…' : q)
-      + '”' + (done.length > 1 ? ' (and ' + (done.length - 1) + ' more)' : '') + '. Open Ask Grok Bot to read it.', false, 10000);
-  }
+  if (fresh.length) grokNotify(fresh, unread.length);
+}
+/* The pop-up (7 Dec 2026): compact, bottom right (full width at the bottom on phones), never blocks the page. Shows what came
+   back, a short preview, and opens the panel at that answer. Built from text nodes only (the answer is external text). */
+const grokPlain = (s) => String(s || '').replace(/^\[Asked from the Taranis app, [^\]]*\]\s*/, '').replace(/\n{2,}Sources?:[\s\S]*$/i, '')
+  .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1').replace(/\*\*/g, '').replace(/^\s*#{1,6}\s+(.*)$/gm, '$1:')
+  .replace(/^\s*(?:[-*•]|\d{1,3}[.)])\s+/gm, '').replace(/:\s*\n/g, ': ').replace(/\s+/g, ' ').trim();
+const grokCut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s;
+function grokNotify(items, unreadCount) {
+  const old = $('grok-pop'); if (old) old.remove();
+  const it = items[items.length - 1];
+  const ok = it.status === 'answered';
+  const open = () => { pop.remove(); openGrokPanel({ focusId: it.id }); };
+  const pop = el('aside', { id: 'grok-pop', class: 'grok-pop' + (ok ? '' : ' warn'), role: 'status', 'aria-live': 'polite' },
+    el('div', { class: 'grok-pop-h' },
+      el('span', { class: 'grok-pop-ic', 'aria-hidden': 'true' }, '✦'),
+      el('b', null, ok ? 'Grok Bot answered' : it.status === 'expired' ? 'Grok Bot did not answer in time' : 'Grok Bot could not answer'),
+      unreadCount > 1 ? el('span', { class: 'grok-pop-n' }, unreadCount + ' unread') : null,
+      el('button', { type: 'button', class: 'grok-pop-x', 'aria-label': 'Dismiss', onclick: (e) => { e.stopPropagation(); pop.remove(); } }, '×')),
+    el('div', { class: 'grok-pop-q' }, '“' + grokCut(grokPlain(it.q), 90) + '”'),
+    ok && grokPlain(it.answer) ? el('div', { class: 'grok-pop-a' }, grokCut(grokPlain(it.answer), 140)) : null,
+    !ok && it.error ? el('div', { class: 'grok-pop-a' }, grokCut(grokPlain(it.error), 140)) : null,
+    el('button', { type: 'button', class: 'cbox-btn primary grok-pop-open', onclick: (e) => { e.stopPropagation(); open(); } }, ok ? 'Open answer' : 'Open'));
+  pop.addEventListener('click', open);
+  let t = setTimeout(() => pop.remove(), 20000);
+  pop.addEventListener('mouseenter', () => clearTimeout(t));
+  pop.addEventListener('focusin', () => clearTimeout(t));
+  pop.addEventListener('mouseleave', () => { clearTimeout(t); t = setTimeout(() => pop.remove(), 8000); });
+  document.body.appendChild(pop);
 }
 
 function importSheet() {
