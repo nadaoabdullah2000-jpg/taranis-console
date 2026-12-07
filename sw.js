@@ -13,7 +13,7 @@
    (the HTML, the script, the icons).
    ========================================================================= */
 
-const VERSION = 'taranis-v22';
+const VERSION = 'taranis-v23';
 const SHELL = [
   './',
   './index.html',
@@ -27,6 +27,23 @@ const SHELL = [
   './icon-512.png',
   './manifest.webmanifest'
 ];
+
+// Grok Bot answer notifications (7 Dec 2026). The page shows them through this worker (showNotification); a click
+// brings an open Taranis window to the front and asks it to open that answer, or opens Taranis at it (?grok=<id>).
+self.addEventListener('notificationclick', (e) => {
+  const id = e.notification && e.notification.data && e.notification.data.grokId;
+  e.notification.close();
+  if (!id || !/^\d+$/.test(String(id))) return;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const scope = self.registration.scope;
+      const win = list.find((c) => c.url.startsWith(scope));
+      // Tell the window first, so the answer opens even if the browser declines to bring the window forward.
+      if (win) { win.postMessage({ type: 'grok-open', id: String(id) }); return win.focus().catch(() => {}); }
+      return self.clients.openWindow(scope + '?grok=' + encodeURIComponent(String(id)));
+    })
+  );
+});
 
 // The page asks for the new version when the person presses Reload, rather
 // than swapping the code underneath them mid-task.

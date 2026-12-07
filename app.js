@@ -1651,6 +1651,8 @@ function openGrokPanel(opts) {
     const shown = new Set([...p.querySelectorAll('.grok-bub[data-req]')].map(x => x.getAttribute('data-req')));
     const unread = askGrokUnread(), log = p.querySelector('.grok-log');
     for (const u of unread) if (!shown.has(String(u.id))) { const e = log.querySelector('.grok-empty'); if (e) e.remove(); askGrokBot(log, u.q, '', u.id, { noDb: true }); }
+    const fid = opts && opts.focusId && String(opts.focusId).replace(/[^0-9]/g, '');
+    if (fid && !shown.has(fid) && !unread.some(u => String(u.id) === fid)) { const e = log.querySelector('.grok-empty'); if (e) e.remove(); askGrokBot(log, 'Your Grok Bot question (request ' + fid + ')', '', fid, { noDb: true }); }
     if (unread.length) setAskGrokUnread([]);
     if (opts && opts.focusId) grokFocusAnswer(opts.focusId); else { const ta = p.querySelector('textarea'); if (ta) ta.focus(); }
     return;
@@ -1668,7 +1670,8 @@ function openGrokPanel(opts) {
       el('button', { type: 'button', class: 'grok-x', 'aria-label': 'Close the Grok Bot panel', onclick: () => closeGrokPanel() }, '×')),
     note, log, el('div', { class: 'grok-compose' }, ta, send),
     // 7 Dec 2026 (user): Grok Bot's scheduled check (grok-todo), so people know when to expect an answer.
-    el('p', { class: 'grok-sched' }, 'Grok checks every 5 minutes, Monday–Friday 08:00–20:00 Cairo time.'));
+    el('p', { class: 'grok-sched' }, 'Grok checks every 5 minutes, Monday–Friday 08:00–20:00 Cairo time.'),
+    grokSysLine());
   const submit = () => {
     const q = ta.value.trim();
     if (q.length < 3) { ta.focus(); return; }
@@ -1688,7 +1691,11 @@ function openGrokPanel(opts) {
   if (unread.length) setAskGrokUnread([]);
   const pend = askGrokPending();
   for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
-  if (!unread.length && !pend.length) log.appendChild(empty);
+  // Opened for one answer that this browser has not listed (a notification clicked after Taranis was closed): load it.
+  // console_grok_answers returns only the signed-in person's own questions.
+  const fid = opts && opts.focusId && String(opts.focusId).replace(/[^0-9]/g, '');
+  if (fid && ![...unread, ...pend].some(x => String(x.id) === fid)) askGrokBot(log, 'Your Grok Bot question (request ' + fid + ')', '', fid, { noDb: true });
+  else if (!unread.length && !pend.length) log.appendChild(empty);
   const b = $('grok-launch'); if (b) b.setAttribute('aria-expanded', 'true');
   if (opts && opts.focusId) grokFocusAnswer(opts.focusId); else ta.focus();
 }
@@ -11521,7 +11528,9 @@ function reviewDraft(d) {
 /* ------------------------------------------------------------ background */
 
 async function poll() {
-  if (document.hidden) return;
+  // 7 Dec 2026: in the background only the Grok answer check runs (one small call, and only while a question is
+  // waiting), so a system notification can say an answer arrived. Everything else waits for the person to come back.
+  if (document.hidden) { try { await checkGrokAnswers(); } catch (_) { /* best effort */ } return; }
   try {
     const dayStart = new Date();
     dayStart.setHours(0, 0, 0, 0);
@@ -11579,7 +11588,63 @@ async function checkGrokAnswers() {
     fresh.push({ id: p.id, q: p.q, status: r.status, answer: r.answer, error: r.error });
   }
   setAskGrokUnread(unread);
-  if (fresh.length) grokNotify(fresh, unread.length);
+  if (fresh.length) { grokNotify(fresh, unread.length); grokSystemNotify(fresh); }
+}
+/* System notifications (7 Dec 2026). Native Notifications API, only after the person turns them on with a click in the
+   Grok Bot panel (never asked on load), and only while Taranis is in the background or not focused (in front, the in-app
+   pop-up is enough). The text names no investor and quotes neither the question nor the answer: only the tab it was
+   asked from. One notification per request id (a list of announced ids in this browser, and the tag replaces any
+   repeat). Shown through the service worker when there is one (Android Chrome allows no other way); its click focuses
+   Taranis and opens that answer (sw.js). Anything unsupported, denied or failing leaves the in-app pop-up and badge. */
+const GROK_SYS_KEY = 'taranis.grokSysNotify', GROK_SENT_KEY = 'taranis.grokSysSent';
+function grokSysState() {
+  if (!('Notification' in window) || !window.isSecureContext) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  if (Notification.permission === 'granted') return localStorage.getItem(GROK_SYS_KEY) === 'off' ? 'off' : 'on';
+  return 'ask';
+}
+function grokSysSentOnce(id) {
+  try {
+    const list = JSON.parse(localStorage.getItem(GROK_SENT_KEY) || '[]');
+    if (list.includes(String(id))) return false;
+    list.push(String(id)); localStorage.setItem(GROK_SENT_KEY, JSON.stringify(list.slice(-50)));
+    return true;
+  } catch (_) { return true; }
+}
+async function grokSystemNotify(items) {
+  if (grokSysState() !== 'on') return 'skipped: ' + grokSysState();
+  if (!document.hidden && document.hasFocus()) return 'skipped: in front';
+  let sent = 0;
+  for (const it of items) {
+    if (!grokSysSentOnce(it.id)) continue;
+    const tab = (/^\[Asked from the Taranis app, (.*?) tab\]/.exec(String(it.q || '')) || [])[1];
+    const title = it.status === 'answered' ? 'Grok Bot answered' : 'Grok Bot could not answer';
+    const body = (tab ? 'Your question from the ' + tab + ' tab' : 'Your question') + (it.status === 'answered' ? ' has an answer.' : ' did not get an answer.') + ' Click to open it in Taranis.';
+    const opts = { body, tag: 'grok-' + it.id, icon: './icon-192.png', badge: './icon-192.png', data: { grokId: String(it.id) } };
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      if (reg && reg.active) { await reg.showNotification(title, opts); sent++; continue; }
+      const n = new Notification(title, opts);
+      n.onclick = () => { try { window.focus(); } catch (_) {} n.close(); openGrokPanel({ focusId: String(it.id) }); };
+      sent++;
+    } catch (_) { /* unsupported here (e.g. a phone browser without the worker): the in-app pop-up still shows */ }
+  }
+  return 'sent ' + sent;
+}
+function grokSysLine() {
+  const st = grokSysState(), line = el('p', { class: 'grok-sys' });
+  const turnOn = async () => {
+    const r = await Notification.requestPermission().catch(() => Notification.permission);
+    if (r === 'granted') localStorage.setItem(GROK_SYS_KEY, 'on');
+    line.replaceWith(grokSysLine());
+  };
+  const btn = (label, run) => el('button', { type: 'button', class: 'grok-sys-btn', onclick: run }, label);
+  if (st === 'unsupported') line.append('This browser cannot show system notifications here; answers still show in Taranis.');
+  else if (st === 'denied') line.append('System notifications are blocked for Taranis in this browser’s site settings; answers still show in Taranis.');
+  else if (st === 'ask') line.append('Get a system notification when an answer arrives while Taranis is in the background. ', btn('Turn on', turnOn));
+  else if (st === 'on') line.append('System notifications are on. ', btn('Turn off', () => { localStorage.setItem(GROK_SYS_KEY, 'off'); line.replaceWith(grokSysLine()); }));
+  else line.append('System notifications are off. ', btn('Turn on', () => { localStorage.setItem(GROK_SYS_KEY, 'on'); line.replaceWith(grokSysLine()); }));
+  return line;
 }
 /* The pop-up (7 Dec 2026): compact, bottom right (full width at the bottom on phones), never blocks the page. Shows what came
    back, a short preview, and opens the panel at that answer. Built from text nodes only (the answer is external text). */
@@ -14188,6 +14253,16 @@ function start() {
     if (!start.listening) {
       start.listening = true;
       document.addEventListener('visibilitychange', () => { if (!document.hidden && session && !DEMO) poll(); });
+      // A click on a system notification (sw.js) for an open Taranis window: open that answer here.
+      if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'grok-open' && /^\d+$/.test(String(e.data.id))) openGrokPanel({ focusId: String(e.data.id) });
+      });
+    }
+    // Opened from a system notification when no Taranis window was open (sw.js opens ./?grok=<id>).
+    const gid = new URLSearchParams(location.search).get('grok');
+    if (gid && /^\d+$/.test(gid)) {
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
+      setTimeout(() => openGrokPanel({ focusId: gid }), 600);
     }
   } else {
     counts.today = 3; counts.approvals = 2; paintCounts();
