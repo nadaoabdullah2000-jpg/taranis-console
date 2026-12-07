@@ -741,6 +741,8 @@ main{
 }
 /* Grok Bot launcher panel (7 Dec 2026): a side panel on desktop, a bottom sheet on phones; the page stays usable behind it. */
 .grok-launch[hidden]{display:none!important}
+.grok-launch{position:relative}
+.grok-n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--signal);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .grok-panel{position:fixed;top:16px;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));z-index:60;background:var(--card);border:1px solid var(--rule);
   border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;padding:14px 16px}
 .grok-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}

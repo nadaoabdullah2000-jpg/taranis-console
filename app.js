@@ -357,12 +357,12 @@ function upZone(forId, input, heading, text) {
 }
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
-function toast(msg, bad) {
+function toast(msg, bad, ms) {
   const t = $('toast');
   t.textContent = msg;
   t.className = 'on' + (bad ? ' bad' : '');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.className = ''; }, 3600);
+  toast._t = setTimeout(() => { t.className = ''; }, ms || 3600);
 }
 
 function num(v) {
@@ -1628,6 +1628,7 @@ function syncGrokLauncher(id) {
   }
   btn.hidden = !GROK_TABS.includes(id);
   if (btn.hidden) closeGrokPanel(false);
+  paintGrokBadge();
 }
 function closeGrokPanel(restoreFocus) {
   const p = $('grok-panel'); if (!p) return;
@@ -1661,9 +1662,13 @@ function openGrokPanel() {
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeGrokPanel(); } });
   document.body.appendChild(panel);
+  // Answers that arrived while the panel was closed first (then cleared), then questions still waiting.
+  const unread = askGrokUnread();
+  for (const u of unread) askGrokBot(log, u.q, '', u.id, { noDb: true });
+  if (unread.length) setAskGrokUnread([]);
   const pend = askGrokPending();
-  if (pend.length) for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
-  else log.appendChild(empty);
+  for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
+  if (!unread.length && !pend.length) log.appendChild(empty);
   const b = $('grok-launch'); if (b) b.setAttribute('aria-expanded', 'true');
   ta.focus();
 }
@@ -11450,6 +11455,43 @@ async function poll() {
 
     paintCounts();
   } catch (_) { /* a failed poll is not worth interrupting anyone */ }
+  try { await checkGrokAnswers(); } catch (_) { /* best effort */ }
+}
+
+/* Grok Bot answer notifications (7 Dec 2026, approved). Each background poll checks this person's pending Grok questions in
+   the existing answer store (console_grok_answers; nothing new is stored server-side). When one is answered or fails, it
+   moves to a short "unread answers" list in this browser, the launcher shows the count (also in its accessible name), and
+   one polite toast says so unless the panel is open. Opening the panel shows those answers and clears the count. */
+function askGrokUnread() { try { const v = JSON.parse(localStorage.getItem('taranis.askGrokUnread') || '[]'); return Array.isArray(v) ? v.slice(-10) : []; } catch (_) { return []; } }
+function setAskGrokUnread(list) { try { localStorage.setItem('taranis.askGrokUnread', JSON.stringify(list.slice(-10))); } catch (_) {} paintGrokBadge(); }
+function paintGrokBadge() {
+  const b = $('grok-launch'); if (!b) return;
+  const n = askGrokUnread().length;
+  let badge = b.querySelector('.grok-n');
+  if (n && !badge) { badge = el('span', { class: 'grok-n', 'aria-hidden': 'true' }); b.appendChild(badge); }
+  if (badge) { if (n) badge.textContent = String(n); else badge.remove(); }
+  b.setAttribute('aria-label', n ? 'Ask Grok Bot, ' + n + ' new answer' + (n === 1 ? '' : 's') : 'Ask Grok Bot');
+}
+async function checkGrokAnswers() {
+  if (DEMO || !session) return;
+  const pend = askGrokPending();
+  if (!pend.length) { paintGrokBadge(); return; }
+  const rows = await supaRpc('console_grok_answers', { p_ids: pend.map(p => Number(p.id)).filter(n => isFinite(n)) });
+  const done = (Array.isArray(rows) ? rows : []).filter(r => r && ['answered', 'failed', 'expired'].includes(r.status));
+  if (!done.length) return;
+  const unread = askGrokUnread();
+  for (const r of done) {
+    const p = pend.find(x => String(x.id) === String(r.id)); if (!p) continue;
+    askGrokKeep(p.id, p.q, true);
+    if (!unread.some(u => String(u.id) === String(p.id))) unread.push({ id: p.id, q: p.q, status: r.status });
+  }
+  setAskGrokUnread(unread);
+  if (!$('grok-panel')) {
+    const r0 = done[0], p0 = pend.find(x => String(x.id) === String(r0.id)) || {};
+    const q = String(p0.q || '').replace(/^\[Asked from the Taranis app, [^\]]*\]\s*/, '');
+    toast((r0.status === 'answered' ? 'Grok Bot answered: “' : 'Grok Bot could not answer: “') + (q.length > 70 ? q.slice(0, 70) + '…' : q)
+      + '”' + (done.length > 1 ? ' (and ' + (done.length - 1) + ' more)' : '') + '. Open Ask Grok Bot to read it.', false, 10000);
+  }
 }
 
 function importSheet() {
