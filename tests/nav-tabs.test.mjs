@@ -51,10 +51,12 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
     assert.equal(at('iconn'), -1, 'the export matcher stays out of the nav');
     assert.equal(await p.evaluate(() => typeof RENDER.iconn), 'function', 'the export matcher is still registered');
 
-    const pad = await p.evaluate(() => Object.fromEntries(['opps', 'oppsiconn', 'preqin', 'rejected'].map(id =>
-      [id, document.querySelector('.navbtn[data-tab="' + id + '"]').style.paddingLeft])));
-    assert.deepEqual(pad, { opps: '26px', oppsiconn: '42px', preqin: '42px', rejected: '26px' },
-      'iConnections and Preqin sit under Opportunities');
+    // 7 Dec 2026: the indents are classes (nav-l1 / nav-l2) instead of inline styles; on the desktop layout they compute
+    // to the same padding as before.
+    const pad = await p.evaluate(() => Object.fromEntries(['opps', 'oppsiconn', 'preqin', 'rejected', 'peers'].map(id =>
+      [id, getComputedStyle(document.querySelector('.navbtn[data-tab="' + id + '"]')).paddingLeft])));
+    assert.deepEqual(pad, { opps: '26px', oppsiconn: '42px', preqin: '42px', rejected: '26px', peers: '42px' },
+      'iConnections and Preqin sit under Opportunities, Taranis’s Peers under Hedge funds');
 
     // Allocators: every allocator, read only; filters narrow it, Tech = Yes + long/short in two clicks.
     await p.evaluate(() => go('allocators'));

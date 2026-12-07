@@ -1445,21 +1445,18 @@ function buildNav() {
   let openGroup = null;
   for (const t of TABS) {
     if (t.archived || t.hidden) continue;
+    // 7 Dec 2026: the group label and the indents are classes (not inline styles), so the phone layout can place them.
     if (t.group && t.group !== openGroup) {
-      list.appendChild(el('p', { class: 'mono',
-        style: 'font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;'
-             + 'color:var(--ink-3);margin:20px 0 6px;padding-left:12px' },
-        GROUPS[t.group]));
+      list.appendChild(el('p', { class: 'mono navgrp' }, GROUPS[t.group]));
       openGroup = t.group;
     } else if (!t.group) {
       openGroup = null;
     }
     const b = el('button', {
-      class: 'navbtn', type: 'button', 'data-tab': t.id,
+      class: 'navbtn' + (t.group ? (t.sub3 ? ' nav-l3' : t.sub2 ? ' nav-l2' : ' nav-l1') : '') + (t.foot ? ' nav-foot' : ''),
+      type: 'button', 'data-tab': t.id,
       onclick: () => go(t.id)
     }, el('span', { class: 'ic' }, t.icon), el('span', null, t.label));
-    if (t.group) b.style.paddingLeft = t.sub3 ? '58px' : t.sub2 ? '42px' : '26px';
-    if (t.foot) b.style.marginTop = '18px';
     list.appendChild(b);
   }
   paintCounts();
@@ -1525,6 +1522,7 @@ function go(id, opts) {
     b.setAttribute('aria-current', b.getAttribute('data-tab') === id ? 'page' : 'false'));
   $('pg-title').textContent = t.title;
   $('pg-sub').textContent = t.sub;
+  syncGrokLauncher(id);
   // A new view starts at the top; re-drawing the same view (a filter, a sort, a verdict change)
   // keeps its place; Back restores where the list was.
   stagePane((body) => RENDER[id](body), {
@@ -1609,6 +1607,66 @@ const RFSH_CSS = `
 @keyframes rfspin{to{transform:rotate(360deg)}}
 @media (max-width:640px){.rfsh .lb{display:none}.rfsh{padding:8px}}
 `;
+
+/* Grok Bot launcher (7 Dec 2026, approved). A compact "Ask Grok Bot" button in the page header of the listed tabs opens a side
+   panel (a bottom sheet on phones) without leaving the page. It uses the existing, supported channel only: the question is
+   filed through Supabase (console_grok_ask, the person's sign-in) and Grok Bot picks it up through its n8n gateway
+   (ask_todo) and answers there (ask_answer); the app polls (console_grok_answers). No Grok API, key, webhook or bot id is in
+   the app. The context sent is the tab's name only, no investor data from the page. The Ask tab is unchanged. */
+const GROK_TABS = ['opps', 'approvals', 'oppsiconn', 'preqin', 'hedgefunds', 'peers', 'find'];
+function syncGrokLauncher(id) {
+  const title = $('pg-title'); if (!title) return;
+  const head = title.parentElement || title;
+  let btn = $('grok-launch');
+  if (!btn) {
+    btn = el('button', { id: 'grok-launch', class: 'rfsh grok-launch', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+      title: 'Ask Grok Bot a research question without leaving this page', onclick: () => openGrokPanel() },
+      el('span', { class: 'ic', 'aria-hidden': 'true' }, '✦'), el('span', { class: 'lb' }, 'Ask Grok Bot'));
+    btn.setAttribute('aria-label', 'Ask Grok Bot');
+    const r = $('rfsh');
+    head.insertBefore(btn, r ? r.nextSibling : head.firstChild);
+  }
+  btn.hidden = !GROK_TABS.includes(id);
+  if (btn.hidden) closeGrokPanel(false);
+}
+function closeGrokPanel(restoreFocus) {
+  const p = $('grok-panel'); if (!p) return;
+  p.remove();
+  const b = $('grok-launch'); if (b) { b.setAttribute('aria-expanded', 'false'); if (restoreFocus !== false) b.focus(); }
+}
+function openGrokPanel() {
+  if ($('grok-panel')) { const ta = $('grok-panel').querySelector('textarea'); if (ta) ta.focus(); return; }
+  const t = TABS.find(x => x.id === current) || {};
+  const log = el('div', { class: 'grok-log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Grok Bot answers' });
+  const ta = el('textarea', { class: 'grok-in', rows: '3', maxlength: '2000', 'aria-label': 'Your question for Grok Bot',
+    placeholder: 'e.g. Has this allocator changed its hedge fund plans this year?' });
+  const send = el('button', { type: 'button', class: 'cbox-btn primary grok-send' }, 'Send to Grok Bot');
+  const note = el('p', { class: 'grok-note' }, 'Grok Bot researches outside the Taranis database and answers with sources. It checks for new '
+    + 'questions regularly, so an answer can take a while; you can close this panel and keep working. Asked from: ', el('b', null, t.title || 'Taranis'), '.');
+  const empty = el('p', { class: 'grok-empty' }, 'No question yet. Ask one below.');
+  const panel = el('aside', { id: 'grok-panel', class: 'grok-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'grok-panel-h' },
+    el('div', { class: 'grok-panel-head' }, el('h2', { id: 'grok-panel-h' }, 'Ask Grok Bot'),
+      el('button', { type: 'button', class: 'grok-x', 'aria-label': 'Close the Grok Bot panel', onclick: () => closeGrokPanel() }, '×')),
+    note, log, el('div', { class: 'grok-compose' }, ta, send));
+  const submit = () => {
+    const q = ta.value.trim();
+    if (q.length < 3) { ta.focus(); return; }
+    if (empty.isConnected) empty.remove();
+    log.appendChild(el('div', { class: 'msg me' }, el('div', { class: 'from' }, 'You'), el('div', { class: 'bub' }, q)));
+    // The tab's name travels with the question so the answering bot knows where it was asked; nothing else from the page.
+    askGrokBot(log, '[Asked from the Taranis app, ' + (t.title || 'Taranis') + ' tab] ' + q, '', null, { noDb: true });
+    ta.value = '';
+  };
+  send.addEventListener('click', submit);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeGrokPanel(); } });
+  document.body.appendChild(panel);
+  const pend = askGrokPending();
+  if (pend.length) for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
+  else log.appendChild(empty);
+  const b = $('grok-launch'); if (b) b.setAttribute('aria-expanded', 'true');
+  ta.focus();
+}
 
 function mountRefresh() {
   if ($('rfsh')) return;
@@ -5484,6 +5542,34 @@ function mergeAllocators(rows, allocs) {
   OPPS_ALLOC_STATS = stats;
   return out;
 }
+/* One Opportunities card for a record (7 Dec 2026), used by Opportunities and Find an Investor. hooks.stay(m, approval)
+   returns what a verdict / approval change calls; hooks.redraw redraws the list. An allocator from the file goes through
+   the same matchCard as a pipeline mandate (same layout, sections and order); only what does not exist for it yet differs:
+   no Qualification / Tech control (it is not a pipeline row), and "View the allocator" opens its record page. */
+function opportunityCard(m, hooks) {
+  const b = bandOf(m);
+  const tone = b === 'rejected' ? 'bad' : scoreBand(m) === 'matched' ? 'good' : 'signal';
+  if (m._alloc) {
+    return matchCard(m, {
+      tone, look: 'alc', extra: contactsLinks(m),
+      controls: [el('div', { class: 'alc-muted', style: 'font-size:12.5px' },
+        'Qualification and Tech are set once this allocator is a pipeline record (the merge waits for your approval).')],
+      actions: [{ label: 'View the allocator', primary: true, run: () => openAllocator(m) }]
+    });
+  }
+  const stay = hooks.stay, redraw = hooks.redraw;
+  return matchCard(m, {
+    tone, look: 'alc', extra: contactsLinks(m),
+    controls: [qualificationControl(m, stay(m)), scoreOverrideControl(m, stay(m)), techControl(m, () => redraw())],
+    actions: [
+      { label: 'View the mandate', primary: true, run: () => { markSeen(m).catch(() => {}); openMandate(m); } },
+      { label: 'Fill a gap', run: () => fillSheet(m) },
+      m.seen_at ? null : { label: 'Mark as read', run: async () => {
+          try { await markSeen(m); redraw(); } catch (e) { toast(e.message, true); } } },
+      m.linkedin_url ? { label: 'Check the network', run: () => act('li.check', { url: m.linkedin_url }, 'Checking') } : null
+    ].filter(Boolean).concat(verdictActions(m, stay(m), stay(m, true)))
+  });
+}
 // The card for an allocator from the file: the allocator design, its score line, and where it comes from.
 function allocOppCard(m) {
   ensureAllocCss();
@@ -5783,41 +5869,9 @@ RENDER.opps = function (body) {
     const grid = el('div', { class: 'matchgrid' });
     list.appendChild(grid);
     ensureAllocCss();
-    for (const m of rows) {
-      const tone = scoreBand(m) === 'matched' ? 'good' : 'signal';
-      // 4 Dec 2026: one card for every record. An allocator from the file goes through the same matchCard as a
-      // pipeline mandate (same layout, sections and order); only what does not exist for it yet differs: no
-      // Qualification / Tech control (it is not a pipeline row), and "View the allocator" opens its record page.
-      if (m._alloc) {
-        grid.appendChild(matchCard(m, {
-          tone, look: 'alc', extra: contactsLinks(m),
-          controls: [el('div', { class: 'alc-muted', style: 'font-size:12.5px' },
-            'Qualification and Tech are set once this allocator is a pipeline record (the merge waits for your approval).')],
-          actions: [{ label: 'View the allocator', primary: true, run: () => openAllocator(m) }]
-        }));
-        continue;
-      }
-
-      const jarr = (v) => {
-        let x = v;
-        for (let i = 0; i < 2 && typeof x === 'string'; i++) { try { x = JSON.parse(x); } catch (_) { x = []; } }
-        return Array.isArray(x) ? x.map(s => String(s).trim()).filter(Boolean) : [];
-      };
-
-      const mc = matchCard(m, {
-        tone, look: 'alc', extra: contactsLinks(m),
-        controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),
-          techControl(m, () => redrawOpps())],
-        actions: [
-          { label: 'View the mandate', primary: true, run: () => { markSeen(m).catch(() => {}); openMandate(m); } },
-          { label: 'Fill a gap', run: () => fillSheet(m) },
-          seen(m) ? null : { label: 'Mark as read', run: async () => {
-              try { await markSeen(m); redrawOpps(); } catch (e) { toast(e.message, true); } } },
-          m.linkedin_url ? { label: 'Check the network', run: () => act('li.check', { url: m.linkedin_url }, 'Checking') } : null
-        ].filter(Boolean).concat(verdictActions(m, stayOnList(m), stayOnList(m, true)))
-      });
-      grid.appendChild(mc);
-    }
+    // 7 Dec 2026: the card is built by opportunityCard, shared with Find an Investor, so both show the same record the
+    // same way (score, verdict, criteria, intention, links, controls).
+    for (const m of rows) grid.appendChild(opportunityCard(m, { stay: stayOnList, redraw: () => redrawOpps() }));
     list.appendChild(el('p', { class: 'mono',
       style: 'color:var(--ink-3);font-size:12px;margin-top:18px' }, 'Showing ' + rows.length));
   });
@@ -8913,6 +8967,7 @@ let findState = { from: '', to: '', type: '', country: '', asset: '', strategy: 
 try { const s = JSON.parse(localStorage.getItem('taranis.findState') || 'null'); if (s && typeof s === 'object') for (const k in findState) if (typeof s[k] === 'string') findState[k] = s[k]; } catch (_) {}
 function saveFindState() { try { localStorage.setItem('taranis.findState', JSON.stringify(findState)); } catch (_) {} }
 
+const FIND_REJ = { rows: null, at: 0 };   // rejected investors for Find's Rejected outcome (7 Dec 2026), reused for 2 minutes
 RENDER.find = function (body) {
   clear(body);
 
@@ -8968,18 +9023,21 @@ RENDER.find = function (body) {
   function fillFacets() {
     const facet = (node, key, getKey, label) => {
       const keep = findState[key] || '';
+      // 7 Dec 2026: every value found on any alert of a card the other filters leave in; each count is the cards that
+      // choosing that value shows (the filter is set to it and the list's own test is run), so a count always matches.
       const groups = new Map(), spell = new Map();
       for (const m of all) {
         if (!matches(m, key)) continue;
-        const k = getKey(m);
-        if (!k) continue;
-        if (!groups.has(k)) { groups.set(k, []); spell.set(k, new Map()); }
-        groups.get(k).push(m);
-        const sp = spell.get(k), raw = String(key === 'type' ? m.investor_type : m.investor_country).trim();
-        sp.set(raw, (sp.get(raw) || 0) + 1);
+        for (const x of rowsOf(m)) {
+          const k = getKey(x);
+          if (!k) continue;
+          if (!groups.has(k)) { groups.set(k, 0); spell.set(k, new Map()); }
+          const sp = spell.get(k), raw = String(key === 'type' ? x.investor_type : x.investor_country).trim();
+          sp.set(raw, (sp.get(raw) || 0) + 1);
+        }
       }
       while (node.options.length > 1) node.remove(1);
-      const counts = [...groups].map(([k, rows]) => [k, dedupeInvestors(rows).length]);
+      const counts = [...groups.keys()].map(k => { const was = findState[key]; findState[key] = k; const n = all.filter(m => matches(m)).length; findState[key] = was; return [k, n]; });
       if (keep && !groups.has(keep)) counts.push([keep, 0]);
       for (const [k, n] of counts.sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))) {
         const sp = spell.get(k);
@@ -8997,7 +9055,7 @@ RENDER.find = function (body) {
       findState[key] = v;
       const rows = all.filter(m => matches(m));
       findState[key] = keep;
-      return dedupeInvestors(rows).length;
+      return rows.length;   // cards are already one per investor
     };
     fillCountedSelect(fAsset, FIND_ASSETS, findState.asset || '', (v) => countWith('asset', v));
     fillCountedSelect(fStrat, FIND_STRATEGIES, findState.strategy || '', (v) => countWith('strategy', v));
@@ -9066,20 +9124,38 @@ RENDER.find = function (body) {
   };
 
   // skip names one filter to leave out, for that facet's own counts.
-  function matches(m, skip) {
+  // 7 Dec 2026: a card is one investor with its alerts folded in (_intentions). The alert-level filters (date, type,
+  // country, asset class, strategy, ticket, search) pass when ANY of its alerts passes them, as Find did before; the
+  // outcome filters read the card's own (calculated) verdict, the one Opportunities shows.
+  const rowsOf = (m) => [m].concat(Array.isArray(m._intentions) ? m._intentions.filter(x => x && x !== m) : []);
+  const alertsIn = (cards) => cards.reduce((n, m) => n + (m._alertCount || (Array.isArray(m._intentions) ? m._intentions.length : 1)), 0);
+  function rowPasses(x, skip) {
     const F = findState;
-    const d = m.alert_date || (m.source_email_date || '').slice(0, 10) || (m.created_at || '').slice(0, 10);
+    const d = x.alert_date || (x.source_email_date || '').slice(0, 10) || (x.created_at || '').slice(0, 10);
     if (F.from && (!d || d < F.from)) return false;
     if (F.to   && (!d || d > F.to))   return false;
-    if (F.type && skip !== 'type' && typeKey(m) !== F.type) return false;
-    if (F.country && skip !== 'country' && geoKey(m) !== F.country) return false;
-    if (F.asset    && !assetMatches(jarr(m.asset_classes), F.asset))            return false;
-    if (F.strategy === '__tech' && !techOf(m))                                  return false;
-    if (F.strategy && F.strategy !== '__tech' && !jarr(m.strategies).some(s => s.includes(F.strategy))) return false;
+    if (F.type && skip !== 'type' && typeKey(x) !== F.type) return false;
+    if (F.country && skip !== 'country' && geoKey(x) !== F.country) return false;
+    if (F.asset    && !assetMatches(jarr(x.asset_classes), F.asset))            return false;
+    if (F.strategy === '__tech' && !techOf(x))                                  return false;
+    if (F.strategy && F.strategy !== '__tech' && !jarr(x.strategies).some(s => s.includes(F.strategy))) return false;
     if (F.tmin) {
-      const t = Number(m.ticket_max_usd || m.ticket_min_usd || 0);
+      const t = Number(x.ticket_max_usd || x.ticket_min_usd || 0);
       if (!(t >= Number(F.tmin))) return false;
     }
+    if (F.q) {
+      // 6 Dec 2026: also the With Intelligence investor id and the record number ("3951" finds TRS).
+      const q = F.q.toLowerCase().trim();
+      const wi = String((evidenceObj(x) || {}).wi_investor_id || '');
+      const hay = [x.investor_name, x.organization_name, x.contact_name,
+                   x.intention_summary, x.investor_city, commentsText(x)].join(' ').toLowerCase();
+      if (!hay.includes(q) && !(wi && wi === q) && String(x.id) !== q.replace(/^#/, '')) return false;
+    }
+    return true;
+  }
+  function matches(m, skip) {
+    const F = findState;
+    if (!rowsOf(m).some(x => rowPasses(x, skip))) return false;
     /* EDIT 9 — status filter on new_qualification bands, falling back to qualification. */
     const nq = String(m.new_qualification || '').toLowerCase();
     if (F.status === 'unread')           { if (m.seen_at) return false; }
@@ -9091,14 +9167,6 @@ RENDER.find = function (body) {
       if (bandOf(m) !== F.status) return false;
     }
     else if (F.status && m.qualification !== F.status) return false;
-    if (F.q) {
-      // 6 Dec 2026: also the With Intelligence investor id and the record number ("3951" finds TRS).
-      const q = F.q.toLowerCase().trim();
-      const wi = String((evidenceObj(m) || {}).wi_investor_id || '');
-      const hay = [m.investor_name, m.organization_name, m.contact_name,
-                   m.intention_summary, m.investor_city, commentsText(m)].join(' ').toLowerCase();
-      if (!hay.includes(q) && !(wi && wi === q) && String(m.id) !== q.replace(/^#/, '')) return false;
-    }
     return true;
   }
 
@@ -9124,50 +9192,29 @@ RENDER.find = function (body) {
     saveFindState();
     fillFacets();
     paintActive();
+    // The records are already one card per investor (the Opportunities loader folds repeat alerts into _intentions).
     const matched = all.filter(m => matches(m));
-    const rows = sortMandates(investorCards(matched), sortModeOf('find'));
+    const rows = sortMandates(matched, sortModeOf('find'));
     findScope.textContent = 'Sorts all ' + allInvestors + ' investors';
     const anyFilter = Object.values(findState).some(v => v);
 
     out.appendChild(el('div', { class: 'find-count' },
       el('span', { class: 'find-count-n' }, anyFilter ? rows.length + ' of ' + allInvestors : String(allInvestors)),
-      el('span', null, anyFilter ? ' investors match \u00B7 ' + matched.length + ' alert' + (matched.length === 1 ? '' : 's')
-        : ' investors \u00B7 ' + all.length + ' alerts \u2014 narrow them above')));
+      // Alerts: the distinct alerts folded into the cards (_alertCount), not the number of cards.
+      el('span', null, anyFilter ? ' investors match \u00B7 ' + alertsIn(matched) + ' alert' + (alertsIn(matched) === 1 ? '' : 's')
+        : ' investors \u00B7 ' + alertsIn(all) + ' alerts \u2014 narrow them above')));
 
     if (!rows.length) {
       return out.appendChild(empty('Nothing matches',
         'Widen a filter. Geography and asset class are the two that most often exclude everything.'));
     }
 
-    for (const m of rows.slice(0, 200)) {
-      const q = bandOf(m);
-      const tone = bandTone(q);
-      out.appendChild(entry({
-        tone,
-        rail: '#' + m.id,
-        action: investorLabel(m),
-        who: [orgLabel(m), m.investor_country, m.investor_city]
-               .filter(Boolean).join('  \u00B7  '),
-        record: m,
-        evidence: [
-          ['score   ', sortFit(m) === null ? 'no score' : sortFit(m)],
-          ['type    ', tagLabel(m.investor_type)],
-          ['strategy', tagList(m.strategies)],
-          ['asset   ', tagList(m.asset_classes)],
-          ['ticket  ', money(m.ticket_max_usd || m.ticket_min_usd)]
-        ],
-        tags: [[BAND_LABEL[q] || q.replace(/_/g, ' '), tone]]
-                .concat(m.seen_at ? [] : [['unread', 'signal']])
-                .concat(isApproved(m) ? [['approved', 'good']] : [])
-                // Distinct alerts; repeat deliveries of the same alert are counted apart (6 Dec 2026).
-                .concat(m._intentions ? [[(m._alertCount || m._intentions.length) + ' alert' + ((m._alertCount || m._intentions.length) === 1 ? '' : 's')
-                  + (m._alertCount && m._intentions.length > m._alertCount ? ' (' + (m._intentions.length - m._alertCount) + ' repeat deliver' + (m._intentions.length - m._alertCount === 1 ? 'y' : 'ies') + ')' : ''), 'quiet']] : []),
-        actions: [{ label: 'View the mandate', primary: true,
-                    run: () => { markSeen(m).catch(() => {}); openMandate(m); } }]
-                 .concat(verdictActions(m, () => go('find'))),
-        comments: m
-      }));
-    }
+    // 7 Dec 2026: the Opportunities card itself (opportunityCard), from the same records Opportunities loads.
+    ensureAllocCss();
+    const grid = el('div', { class: 'matchgrid' });
+    out.appendChild(grid);
+    const back = () => () => { OPPS_ROWS = null; go('find'); };
+    for (const m of rows.slice(0, 200)) grid.appendChild(opportunityCard(m, { stay: back, redraw: () => run() }));
     if (rows.length > 200) {
       out.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px;margin-top:14px' },
         'Showing the first 200. Narrow the filters to see the rest.'));
@@ -9175,11 +9222,23 @@ RENDER.find = function (body) {
   }
 
   out.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px' }, 'Loading\u2026'));
+  // 7 Dec 2026: the same records Opportunities shows (loadOpportunities: the pipeline, one card per investor, with the
+  // allocator file merged in), plus the rejected investors so the Rejected outcome still finds them. One source: no
+  // second copy or transformation of an investor that Opportunities shows.
   fill(out, async () => {
     if (DEMO) return [];
-    // Every screened mandate, paged: the API stops at 1,000 rows a request.
-    return await readAllRows('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&' + NOT_PENDING + '&order=id.desc');
-  }, (rows) => { all = rows; allInvestors = dedupeInvestors(rows).length; run(); });
+    // Reuse what Opportunities loaded in the last 2 minutes (Refresh reloads); otherwise load it the same way.
+    const fresh = (at) => at && Date.now() - at < 120000;
+    const open = OPPS_ROWS && fresh(OPPS_AT) ? OPPS_ROWS : await loadOpportunities();
+    let rej = [];
+    if (FIND_REJ.rows && fresh(FIND_REJ.at)) rej = FIND_REJ.rows;
+    else {
+      try { rej = dedupeInvestors(await readAllRows('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&' + VERDICT_REJECTED + '&order=id.desc')); FIND_REJ.rows = rej; FIND_REJ.at = Date.now(); }
+      catch (_) { rej = []; }
+    }
+    const keys = new Set(open.map(m => investorKey(m)).filter(Boolean));
+    return open.concat(rej.filter(m => { const k = investorKey(m); return !k || !keys.has(k); }));
+  }, (rows) => { all = rows; allInvestors = rows.length; run(); });
 };
 
 /* ------------------------------------------------------------- search */
@@ -9486,14 +9545,16 @@ function askGrokGaps(dbText) {
     + 'team and contact changes, AUM, strategy, geography and investment focus. Give a source and date for each new fact.';
 }
 const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
-function askGrokBot(log, q, dbText, existingId) {
+function askGrokBot(log, q, dbText, existingId, opts) {
+  // opts.noDb (7 Dec 2026, the launcher panel): there is no database answer above, so the messages do not mention one.
+  const STANDS = opts && opts.noDb ? '' : ' The database answer above stands.';
   const status = el('div', { class: 'grok-status' }, existingId ? 'Checking for Grok Bot’s answer…' : 'Sending to Grok Bot…');
   const body = el('div', { class: 'grok-body' });
   const bub = el('div', { class: 'bub grok-bub' }, el('div', { class: 'grok-h' }, 'Grok Bot · new research, not from the Taranis database'),
     el('div', { class: 'grok-q' }, q), status, body);
   log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Grok Bot'), bub));
   log.scrollTop = log.scrollHeight;
-  if (DEMO || !session) { status.textContent = 'Ask Grok Bot works when signed in. The database answer above stands.'; return; }
+  if (DEMO || !session) { status.textContent = 'Ask Grok Bot works when signed in.' + STANDS; return; }
   const started = Date.now();
   let id = existingId || null, stopped = false;
   const show = (r) => {
@@ -9512,7 +9573,7 @@ function askGrokBot(log, q, dbText, existingId) {
       askGrokKeep(id, q, true); stopped = true;
     } else if (r.status === 'failed' || r.status === 'expired') {
       status.textContent = (r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.')
-        + ' The database answer above stands.';
+        + STANDS;
       askGrokKeep(id, q, true); stopped = true;
     } else {
       status.textContent = r.status === 'taken' ? 'Grok Bot is researching this…' : 'Waiting for Grok Bot to pick this up (it checks in regularly). You can keep working; the answer appears here.';
@@ -9538,9 +9599,10 @@ function askGrokBot(log, q, dbText, existingId) {
         askGrokKeep(id, q, false);
         if (r.duplicate) status.textContent = 'You asked Grok Bot this a moment ago: showing that request.';
       } catch (e) {
-        status.textContent = /console_grok_ask|PGRST202|Could not find the function/i.test(String(e && e.message))
-          ? 'Ask Grok Bot is not available right now. The database answer above stands.'
-          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '. The database answer above stands.';
+        // 7 Dec 2026: "not available" only when the channel itself is missing (no such function); a server error says so.
+        status.textContent = /PGRST202|Could not find the function/i.test(String(e && e.message))
+          ? 'Ask Grok Bot is not available right now.' + STANDS
+          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '.' + STANDS;
         return;
       }
     }

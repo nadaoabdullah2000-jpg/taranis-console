@@ -97,8 +97,12 @@ test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers),
 
 test('one Opportunities card: allocators from the file go through matchCard like pipeline mandates (no second layout)', () => {
   assert.ok(!/if \(m\._alloc\) \{ grid\.appendChild\(allocOppCard\(m\)\); continue; \}/.test(src));
-  assert.ok(/grid\.appendChild\(matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\)/.test(src));
-  assert.ok(/const mc = matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\)/.test(src));
+  // 7 Dec 2026: both kinds are built by opportunityCard, shared by Opportunities and Find an Investor.
+  const fn = /function opportunityCard\(m, hooks\) \{[\s\S]*?\n\}/.exec(src)[0];
+  assert.ok(/if \(m\._alloc\) \{\s*return matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\)/.test(fn));
+  assert.ok(/return matchCard\(m, \{\s*tone, look: 'alc', extra: contactsLinks\(m\),\s*controls: \[qualificationControl/.test(fn));
+  assert.ok(src.includes("for (const m of rows) grid.appendChild(opportunityCard(m, { stay: stayOnList, redraw: () => redrawOpps() }));"), 'Opportunities uses it');
+  assert.ok(src.includes("grid.appendChild(opportunityCard(m, { stay: back, redraw: () => run() }));"), 'Find an Investor uses it');
 });
 
 test('the 28 Central Bot quotes count as profile-confirmed technology, not alert text only', () => {
@@ -154,7 +158,7 @@ test('schema-40: a person’s verdict and score change only through a signed-in 
 
 test('the Score field saves the exact score as a person’s decision (protected silently by schema-40), keeping the qualification', () => {
   assert.ok(src.includes("const patch = Object.assign({ new_fit_score: Math.round(n) / 100, new_qualification: band, qualification: legacyQual(band) }, manualVerdict());"));
-  assert.ok(src.includes("controls: [qualificationControl(m, stayOnList(m)), scoreOverrideControl(m, stayOnList(m)),"));
+  assert.ok(src.includes("controls: [qualificationControl(m, stay(m)), scoreOverrideControl(m, stay(m)), techControl(m, () => redraw())],"));
   assert.ok(src.includes("scoreOverrideControl(full, () => openMandate(full))"));
 });
 

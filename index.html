@@ -217,6 +217,10 @@ nav{
 }
 .brand p{font-family:var(--font-body);font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--sky);opacity:.75;margin:0;text-align:left;padding-left:2px}
 .navlist{padding:12px 9px;flex:1}
+/* Group label and indents (were inline styles until 7 Dec 2026; same desktop look). */
+.navlist p.navgrp{font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin:20px 0 6px;padding-left:12px}
+.navbtn.nav-l1{padding-left:26px}.navbtn.nav-l2{padding-left:42px}.navbtn.nav-l3{padding-left:58px}
+.navbtn.nav-foot{margin-top:18px}
 .navbtn{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:0;background:none;border-radius:6px;cursor:pointer;text-align:left;font-size:14.5px;color:#A9C3C9;margin-bottom:2px}
 .navbtn:hover{background:rgba(87,192,214,.10);color:#EAF5F7}
 .navbtn[aria-current="page"]{background:rgba(87,192,214,.16);color:#7FD4E6;font-weight:600;box-shadow:inset 2px 0 0 var(--sky)}
@@ -599,6 +603,10 @@ main{
 .find-count-n{font-weight:700;color:var(--ink);background:var(--rule-2);border-radius:999px;padding:1px 9px}
 @media (max-width:900px){.find-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.find-grid{grid-template-columns:1fr 1fr;gap:8px}.find-top{flex-direction:column;align-items:stretch}.find-clear{align-self:flex-start}}
+/* 7 Dec 2026: on phones a field never runs past its column (the date input's own minimum width did), and below 440 px the
+   filters take one column each, so a choice and its count read in full instead of being cut. */
+.find-panel .find-field .search, .find-panel input[type=date]{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+@media (max-width:440px){.find-grid{grid-template-columns:1fr}}
 
 /* Documents (6 Dec 2026): compact upload form + library tiles. */
 .doc-upload{padding:14px 16px;border-radius:12px}
@@ -690,6 +698,14 @@ main{
   .navlist{display:flex;padding:8px;flex:none}
   .navbtn{white-space:nowrap;margin:0 1px 0 0}
   .navbtn .ic{display:none}
+  /* 7 Dec 2026: one level row. The group label sits on the same line as the tabs, on one line, with a rule and space before
+     its first tab; the desktop indents are dropped; a fade at the right edge shows the row scrolls. */
+  .navlist{align-items:center;gap:2px}
+  .navgrp{margin:0 8px 0 4px!important;padding:0 10px 0 0!important;white-space:nowrap;border-right:1px solid rgba(87,192,214,.25);align-self:center;line-height:1.2}
+  .navbtn.nav-l1,.navbtn.nav-l2,.navbtn.nav-l3{padding-left:11px!important}
+  .navbtn.nav-foot{margin-top:0!important}
+  nav{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);scrollbar-width:none}
+  nav::-webkit-scrollbar{display:none}
   .navfoot{display:none}
   .gate-mark{width:100%}
   .head{padding:16px 18px 12px} .head h2{font-size:24px}
@@ -723,6 +739,26 @@ main{
   #pg-body, .body > div{max-width:100%;min-width:0}
   .iconn-kv{grid-template-columns:minmax(84px,max-content) 1fr!important}
 }
+/* Grok Bot launcher panel (7 Dec 2026): a side panel on desktop, a bottom sheet on phones; the page stays usable behind it. */
+.grok-launch[hidden]{display:none!important}
+.grok-panel{position:fixed;top:16px;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));z-index:60;background:var(--card);border:1px solid var(--rule);
+  border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.grok-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.grok-panel-head h2{margin:0;font-family:var(--font-display);font-size:19px;font-weight:500;color:var(--ink)}
+.grok-x{font:inherit;font-size:22px;line-height:1;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);border-radius:999px;width:36px;height:36px;cursor:pointer}
+.grok-x:hover{border-color:var(--accent);color:var(--accent)}
+.grok-x:focus-visible,.grok-in:focus-visible,.grok-send:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grok-note{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-3)}
+.grok-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;min-height:80px}
+.grok-log .msg.me .bub{background:var(--accent-soft);color:var(--ink);border-radius:10px;padding:8px 10px;font-size:14px}
+.grok-log .from{font-size:12px;color:var(--ink-3);margin-bottom:2px}
+.grok-empty{margin:0;font-size:13px;color:var(--ink-3)}
+.grok-compose{display:grid;gap:8px}
+.grok-in{font:inherit;font-size:14px;line-height:1.5;border:1px solid var(--rule);border-radius:10px;padding:9px 11px;resize:vertical;min-height:64px;background:var(--card);color:var(--ink)}
+.grok-send{justify-self:end;min-height:38px}
+@media (max-width:640px){.grok-panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:82vh;border-radius:14px 14px 0 0}
+  .grok-launch .lb{display:none}.grok-launch{padding:8px;min-width:40px;min-height:40px;justify-content:center}}
+
 /* Phone reading and touch pass (7 Dec 2026, UI/UX Behaves: 375 px read and act, WCAG 2.5.8 target size). On small touch screens:
    no running text under 12 px, and the buttons people tap (filter chips, card actions, Comments, score links, Ask modes) at least
    36-40 px tall. Desktop is unchanged. Scoped to #pg-body so it also wins over the styles the app adds at run time. */
