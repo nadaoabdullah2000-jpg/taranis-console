@@ -19,6 +19,9 @@ const ctx = { Date, Number, JSON, Intl, Array, String, isFinite,
   techOf: () => false, techAlertOnly: (m) => !!(m && m._soft), cardTechAlertOnly: (m) => !!(m && m._soft), crit3Count: (m) => (m && m._c3) || 0, techFromProfile: () => false, TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
   // The verdict as app.js reads it, and the criteria met (given on the test rows).
   bandOf: (m) => String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase(),
+  // The test rows give their score and verdict directly; the calculated view (calcOf, 7 Dec 2026) is checked against the
+  // real rule by the browser tests, so here it defers to the given values.
+  calcOf: () => null,
   critOf: (m) => (m && m._crit) || [false, false, false],
   // Long/short evidence rank (lsTier, 13 Nov 2026): given on the test rows, 1 when not given.
   lsTier: (m) => (m && m._ls) || 1 };

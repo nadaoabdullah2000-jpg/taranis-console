@@ -2392,6 +2392,8 @@ function matchScore(m) {
 
 /* EDIT 2 — band from the DB verdict when present. */
 function scoreBand(m) {
+  const c = calcOf(m);
+  if (c) return c.q === 'matched' ? 'matched' : c.q === 'rejected' ? 'rejected' : 'review';
   const nq = String((m && m.new_qualification) || '').toLowerCase();
   if (nq === 'rejected') return 'rejected';
   if (nq === 'matched')  return 'matched';
@@ -2526,7 +2528,26 @@ function verdictGroup(m) {
 // Display label + tone for the fine-grained verdict.
 // 4 Dec 2026 (audit): one name per verdict everywhere: Matched, Under review, Low fit, No data available on the platform, Rejected.
 const BAND_LABEL = { matched: 'matched', uncertain: 'under review', low: 'low fit', needs_data: 'no data available on the platform', rejected: 'rejected' };
+/* Calculated view (7 Dec 2026, user: "display only the latest calculated score", option "calculated only"). For an open
+   pipeline record the category, the score and the order on screen come from the current rule (rescore, the same rule WI 01
+   and the database guards apply) on the record's stored WI data. Nothing is written: stored verdicts, scores and manual
+   decisions stay as they are in the database. Kept as stored: a stored rejection (1 Dec instruction), merged rows, and the
+   allocator-file cards (their own file calculation, allocScore). Cached per row object. */
+const CALC_CACHE = new WeakMap();
+function calcOf(m) {
+  if (!m || typeof m !== 'object' || m._alloc) return null;
+  const stored = String(m.new_qualification || m.qualification || '').trim().toLowerCase();
+  if (stored === 'rejected' || String(m.validation_status || '') === 'merged') return null;
+  if (CALC_CACHE.has(m)) return CALC_CACHE.get(m);
+  let c = null;
+  try { const r = rescore(m); if (r && r.q) c = { q: String(r.q), s: r.s === null || r.s === undefined || !isFinite(Number(r.s)) ? null : Math.round(Number(r.s) * 10000) / 10000 }; }
+  catch (_) { c = null; }
+  CALC_CACHE.set(m, c);
+  return c;
+}
 function bandOf(m) {
+  const c = calcOf(m);
+  if (c) return c.q;
   return String((m && m.new_qualification) || (m && m.qualification) || 'uncertain').trim().toLowerCase();
 }
 function bandTone(b) {
@@ -2721,27 +2742,21 @@ function critMeter(m, opts) {
   // the rule's), the four score parts, and only when the latest calculation differs, one quiet line with it. A
   // person's decision is protected in the database (schema-40); the card does not talk about it.
   const qLabel = ql.charAt(0).toUpperCase() + ql.slice(1);
+  // 7 Dec 2026: one score, the calculated one (bandOf / sortFit read calcOf); no "effective" or second score line.
   const fit = sortFit(m);
   const pct = (s) => s === null || s === undefined ? '' : Math.round(Number(s) * 100) + '%';
-  let calc = null;
-  if (!m._alloc && q !== 'rejected') {
-    try { const r = rescore(m); calc = { q: r.q, s: r.s === null || r.s === undefined ? null : Math.round(r.s * 100) / 100 }; } catch (_) { calc = null; }
-  }
-  const differs = !!calc && (calc.q !== q || calc.s !== (fit === null ? null : Math.round(fit * 100) / 100));
-  const calcLabel = calc ? ((BAND_LABEL[calc.q] || calc.q).charAt(0).toUpperCase() + (BAND_LABEL[calc.q] || calc.q).slice(1)) : '';
   return [
     criteriaPills(m),
     opts && opts.intent ? intentLine(m) : null,
     el('div', { class: 'mcard-score' },
       el('span', { class: 'mcard-q' }, qLabel),
       // No data available reads as zeros (0%, with 0/3 on the pills), as the user asked (4 Dec 2026).
-      fit === null ? (q === 'needs_data' ? el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + '0%') : null)
-        : el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + pct(fit))),
-    differs ? el('div', { class: 'mcard-calc' }, 'Latest calculated score: ' + (calc.s === null ? 'none' : pct(calc.s)) + (calc.q !== q ? ' (' + calcLabel + ')' : '')) : null,
+      fit === null ? (q === 'needs_data' ? el('span', { class: 'mcard-fit' }, '0%') : null)
+        : el('span', { class: 'mcard-fit' }, pct(fit))),
     weightLine(m),
     q === 'matched' && !sortHf(m) ? el('div', { class: 'mcard-hfnote' }, 'Hedge fund investing not confirmed') : null,
     q !== 'rejected' && cardTechAlertOnly(m) ? techAlertNote(m, opts && opts.noButton) : null,
-    q === 'needs_data' && !differs ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
+    q === 'needs_data' ? el('div', { class: 'mcard-nodata', title: noDataTitle(m) }, noDataText(m)) : null].filter(Boolean);
 }
 // Database vs card (4 Dec 2026): the card shows the stored verdict and score. When the row's current data (after an
 // enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
@@ -3300,6 +3315,9 @@ const numOrNull = (v) => {
 // in the browser tie, and the tie-breaks below decide between them.
 const sortFit = (m) => {
   if (!m) return null;
+  // 7 Dec 2026: the calculated score for an open pipeline record (calcOf); a number, compared as a number.
+  const c = calcOf(m);
+  if (c) return c.s;
   const n = m.new_qualification ? numOrNull(m.new_fit_score) : numOrNull(m.fit_score);
   return n === null ? null : Math.round(n * 10000) / 10000;
 };
@@ -5605,10 +5623,12 @@ RENDER.opps = function (body) {
   // Opportunities; they stay one click away ("other"), so no investor is lost from view.
   // 4 Dec 2026 (user): Low fit and No data available are two separate sections; No data available holds only records
   // with nothing to score (0%, 0/3).
-  const modeOf = (m) => { if (scoreBand(m) === 'matched') return 'matched'; const b = bandOf(m); return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review'; };
+  // 7 Dec 2026: from the calculated category; a record the rule now rejects (e.g. a manual decision the rule no longer
+  // supports) leaves the open sections ('rejected' is in none of them). Its stored decision is unchanged in the database.
+  const modeOf = (m) => { const b = bandOf(m); if (b === 'rejected') return 'rejected'; if (scoreBand(m) === 'matched') return 'matched'; return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review'; };
   if (oppsMode === 'other') oppsMode = 'low';
   if (!['all', 'matched', 'review', 'low', 'nodata'].includes(oppsMode)) oppsMode = 'all';
-  const inMode = (m) => oppsMode === 'all' ? !['low', 'nodata'].includes(modeOf(m)) : modeOf(m) === oppsMode;
+  const inMode = (m) => oppsMode === 'all' ? ['matched', 'review'].includes(modeOf(m)) : modeOf(m) === oppsMode;
 
   const reuse = oppsReuse && OPPS_ROWS;
   oppsReuse = false;
@@ -5629,7 +5649,7 @@ RENDER.opps = function (body) {
       },
         el('span', { style: 'font-family:var(--font-display);font-weight:600' }, label),
         el('span', { style: 'font-size:12px;opacity:.8;letter-spacing:.02em' },
-          count + (mode === 'all' ? ' Matched and Under review, best first' : mode === 'matched' ? ' clear strategy fit (85% and up)' : ' worth a look (40% to 84%)')));
+          count + (mode === 'all' ? ' Matched and Under review, best first' : mode === 'matched' ? ' clear strategy fit (85% and up)' : ' worth a look (84% down to 40%)')));
       return b;
     };
     modeRow.append(

@@ -85,11 +85,11 @@ test('best match first: criteria, primary Long/Short Equity, primary themes, ver
   assert.ok(/const best = then\(orderBy\(sortFit, -1\), orderBy\(crit3Count, -1\), orderBy\(intentRank, -1\),\s+orderBy\(sortTicketMin, 1\), orderBy\(sortFundMin, 1\), orderBy\(geoRank, 1\), orderBy\(hasPreqinInfo, -1\),/.test(src));
 });
 
-test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers), one qualification + effective score, the four score parts; no "Strong", no "Locked"', () => {
+test('simplified card: the three criteria (Long/Short, Tech, Emerging Managers), one qualification + the calculated score, the four score parts; no "Strong", no "Locked", no "Effective score"', () => {
   assert.ok(src.includes("const CRIT3 = [['Long/Short', 't1',"));
   assert.ok(src.includes("['Long/Short', 40, c[0]], ['Technology', 45, c[1]], ['Emerging Managers', 10, em], ['Space', 5, c[2]]"));
-  assert.ok(src.includes("'Latest calculated score: '"), 'a differing calculation is one quiet line');
-  assert.ok(src.includes("(differs ? 'Effective score ' : '')"));
+  // 7 Dec 2026 (user): one score only, the latest calculated one; no "Effective score" and no second score line anywhere.
+  assert.ok(!/'Effective score|'Latest calculated score/.test(src), 'no effective / second score label in the interface');
   assert.ok(!/'Locked'|Locked decision|\(locked score\)|mcard-lock|Score \(locked\)/.test(src), 'no lock wording anywhere in the interface');
   assert.ok(!/card\.appendChild\(criteriaFacts\(/.test(src), 'the duplicate Yes/No facts row is gone from the card and the record page');
   assert.ok(src.includes("card.append(...critMeter(row, { noButton: true }));"), 'the record page uses the same block as the card');
@@ -177,10 +177,13 @@ test('a file allocator gets Space from its own intention text, and quotes are ne
 
 test('Low fit and No data available are separate sections; a No data card reads 0% (and 0/3 on the pills)', () => {
   assert.ok(src.includes("return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review';"));
-  assert.ok(src.includes("(q === 'needs_data' ? el('span', { class: 'mcard-fit' }, (differs ? 'Effective score ' : '') + '0%') : null)"));
+  assert.ok(src.includes("(q === 'needs_data' ? el('span', { class: 'mcard-fit' }, '0%') : null)"));
 });
 
-test('a kept score shows as the effective score, with the latest calculation on one quiet line only when verdict or score differs', () => {
-  assert.ok(/const differs = !!calc && \(calc\.q !== q \|\| calc\.s !== /.test(src));
-  assert.ok(src.includes("q === 'needs_data' && !differs ?"), 'a No-data record with a calculated result is not described as having no data');
+test('7 Dec 2026: category, score and order come from the calculation for open pipeline records; stored rejections and allocator cards keep theirs', () => {
+  assert.ok(/function calcOf\(m\) \{[\s\S]*?if \(!m \|\| typeof m !== 'object' \|\| m\._alloc\) return null;[\s\S]*?if \(stored === 'rejected'/.test(src));
+  assert.ok(/function bandOf\(m\) \{\s*const c = calcOf\(m\);\s*if \(c\) return c\.q;/.test(src), 'the category is the calculated one');
+  assert.ok(/const sortFit = \(m\) => \{[\s\S]*?const c = calcOf\(m\);\s*if \(c\) return c\.s;/.test(src), 'the score and the sort key are the calculated number');
+  assert.ok(src.includes("const inMode = (m) => oppsMode === 'all' ? ['matched', 'review'].includes(modeOf(m)) : modeOf(m) === oppsMode;"), 'a record the rule rejects is in no open section');
+  assert.ok(src.includes("' worth a look (84% down to 40%)'"));
 });
