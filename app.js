@@ -1650,7 +1650,7 @@ function openGrokPanel() {
       el('button', { type: 'button', class: 'grok-x', 'aria-label': 'Close the Grok Bot panel', onclick: () => closeGrokPanel() }, '×')),
     note, log, el('div', { class: 'grok-compose' }, ta, send),
     // 7 Dec 2026 (user): Grok Bot's scheduled check (grok-todo), so people know when to expect an answer.
-    el('p', { class: 'grok-sched' }, 'Grok checks every 5 minutes, Sunday–Thursday 08:00–20:00 Cairo time.'));
+    el('p', { class: 'grok-sched' }, 'Grok checks every 5 minutes, Monday–Friday 08:00–20:00 Cairo time.'));
   const submit = () => {
     const q = ta.value.trim();
     if (q.length < 3) { ta.focus(); return; }
