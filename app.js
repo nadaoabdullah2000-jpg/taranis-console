@@ -5617,7 +5617,7 @@ RENDER.opps = function (body) {
     const bigBtn = (mode, label, count, tone) => {
       const on = oppsMode === mode;
       const b = el('button', {
-        class: 'btn' + (on ? '' : ' btn-quiet'),
+        class: 'btn opps-big' + (on ? '' : ' btn-quiet'),
         style: 'flex:1;min-width:200px;padding:16px 20px;font-size:16px;border-radius:12px;'
              + 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;'
              + (on ? 'background:var(--' + tone + ');border-color:var(--' + tone + ');color:#fff' : ''),
@@ -5632,7 +5632,7 @@ RENDER.opps = function (body) {
       bigBtn('all',     'All opportunities', nMatched + nReview, 'accent'),
       bigBtn('matched', 'Matched',      nMatched, 'good'),
       bigBtn('review',  'Under review', nReview,  'signal'));
-    const sideLink = (mode, label, n, title) => el('button', { class: 'btn btn-sm' + (oppsMode === mode ? '' : ' btn-quiet'), style: 'align-self:center', title,
+    const sideLink = (mode, label, n, title) => el('button', { class: 'btn btn-sm opps-side' + (oppsMode === mode ? '' : ' btn-quiet'), style: 'align-self:center', title,
       onclick: () => { oppsMode = oppsMode === mode ? 'all' : mode; redrawOpps(); } }, label + ' · ' + n);
     modeRow.appendChild(sideLink('low', 'Low fit', nLow, 'Some signal, below 40%.'));
     modeRow.appendChild(sideLink('nodata', 'No data available', nNoData, 'Nothing to score on the platform: 0%, 0 of 3 criteria.'));
@@ -8320,6 +8320,52 @@ const RPT_CSS = `
 .rpt-ob.prim{border-color:var(--accent);color:var(--accent)} .rpt-ob:hover{background:rgba(0,168,208,.06)}
 .rpt-ob[disabled]{opacity:.6;cursor:default}
 @media (max-width:860px){.rpt-kpis{grid-template-columns:repeat(3,1fr)}.rpt-cols{grid-template-columns:1fr}.rpt-opps{grid-template-columns:1fr}}
+/* 7 Dec 2026 (UI/UX Behaves, chart + passive): the same figures, laid out to be read. Period and as-of time under the picker;
+   four main figures large and three secondary ones smaller; changes say what they compare with; section headings ask the
+   question the chart answers; bar labels wrap above the bar instead of being cut off; no text under 12 px. */
+.wr-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;margin:0 0 14px}
+.wr-head .search{max-width:280px;min-height:40px}
+.wr-asof{font-size:13px;color:var(--ink-3);line-height:1.5}
+.wr-asof b{color:var(--ink);font-weight:600}
+.wr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 10px}
+.wr-kpis2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 6px}
+.wr-kpi{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.wr-kpi .l{font-size:13px;color:var(--ink-2);font-weight:600;line-height:1.3}
+.wr-kpi .v{font-family:var(--font-display);font-size:32px;font-weight:500;color:var(--ink);line-height:1.1;font-variant-numeric:tabular-nums}
+.wr-kpis2 .wr-kpi{padding:10px 14px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px}
+.wr-kpis2 .wr-kpi .v{font-size:22px;grid-column:2;grid-row:1 / span 2;text-align:right}
+.wr-kpis2 .wr-kpi .l{grid-column:1;grid-row:1}
+.wr-kpis2 .wr-kpi .d,.wr-kpis2 .wr-kpi .note{grid-column:1;grid-row:2}
+.wr-kpi .v.na{font-family:var(--font-body);font-size:13px;color:var(--ink-3)}
+.wr-kpi .d{font-size:12px;color:var(--ink-3);line-height:1.4}
+.wr-kpi .d.up{color:var(--good)} .wr-kpi .d.down{color:var(--bad)}
+.wr-kpi .note{font-size:12px;color:var(--ink-3);line-height:1.4}
+.wr-kpi.rpt-c1 .v,.wr-kpi.rpt-c2 .v,.wr-kpi.rpt-c4 .v,.wr-kpi.rpt-cbad .v{color:var(--c)}
+@media (prefers-color-scheme: dark){ .wr-kpi.rpt-c4 .v{color:#9FDCE9} }
+.wr-h{margin:30px 0 4px;font-family:var(--font-display);font-size:19px;font-weight:500;color:var(--ink);line-height:1.3}
+.wr-hsub{margin:0 0 14px;font-size:13px;color:var(--ink-3);line-height:1.5;max-width:70ch}
+.wr-sec{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:16px 18px}
+.wr-stage{display:grid;grid-template-columns:minmax(120px,190px) 1fr minmax(110px,max-content);align-items:center;gap:12px;margin:0 0 10px}
+.wr-stage .k{font-size:13.5px;color:var(--ink);font-weight:600}
+.wr-stage .t{height:22px;background:var(--rule-2);border-radius:6px;overflow:hidden}
+.wr-stage .f{height:100%;border-radius:6px}
+.wr-stage .n{font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.wr-stage .n b{color:var(--ink);font-size:14px}
+.wr-bar{margin:0 0 12px}
+.wr-bar .k{font-size:13px;color:var(--ink);line-height:1.4;overflow-wrap:anywhere;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.wr-bar .row{display:grid;grid-template-columns:1fr 48px;align-items:center;gap:10px;margin-top:4px}
+.wr-bar .t{height:12px;background:var(--rule-2);border-radius:4px;overflow:hidden}
+.wr-bar .f{height:100%;border-radius:4px}
+.wr-bar .n{font-size:13px;font-weight:600;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.wr-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.wr-cols > div > .wr-h{margin-top:30px}
+.wr-note{font-size:12.5px;color:var(--ink-3);margin:10px 0 0;line-height:1.5}
+.rpt-oc .sub{font-size:12px}
+.rpt-oc .cr .mk{font-size:10px}
+@media (max-width:1100px){.wr-cols{grid-template-columns:1fr}}
+@media (max-width:860px){.wr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.wr-kpis2{grid-template-columns:1fr}}
+@media (max-width:520px){.wr-kpi .v{font-size:28px}.wr-stage{grid-template-columns:1fr auto;gap:4px 10px}.wr-stage .t{grid-column:1/-1;grid-row:2}
+  .wr-sec{padding:14px}.wr-head .search{max-width:none;width:100%}.rpt-oc{padding:16px}}
 `;
 
 function wiJobj(v) { let x = v; for (let i = 0; i < 2 && typeof x === 'string'; i++) { try { x = JSON.parse(x); } catch (_) { x = {}; } } return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
@@ -8406,8 +8452,15 @@ RENDER.reports = function (body) {
 
   if (!$('rpt-css')) document.head.appendChild(el('style', { id: 'rpt-css' }, RPT_CSS));
 
-  fill(body, () => supaSelect('weekly_snapshots',
-    'select=taken_at,metrics&order=taken_at.desc&limit=60'), (rows) => {
+  fill(body, async () => {
+    // Sample mode has no database: say so in words instead of the internal code (helpful feedback: what happened, what to do).
+    try { return await supaSelect('weekly_snapshots', 'select=taken_at,metrics&order=taken_at.desc&limit=60'); }
+    catch (e) { if (e && e.message === 'NO_SUPABASE') return { sample: true }; throw e; }
+  }, (rows) => {
+    if (rows && rows.sample) {
+      return body.appendChild(empty('The weekly report needs the database',
+        'It is read from the snapshot OPS 02 stores every Friday at 19:00 Cairo, and sample mode does not connect to the database. Sign in with your account to see the stored weeks.'));
+    }
 
     // Snapshots before 26 Aug 2026 are hidden from the week picker only; the rows
     // stay in the database and in `rows`, so the first shown week still compares
@@ -8428,11 +8481,13 @@ RENDER.reports = function (body) {
     let liCount = null;
     const host = el('div');
 
-    const pick = el('select', { class: 'search', style: 'max-width:280px' });
+    const pick = el('select', { class: 'search wr-week', 'aria-label': 'Week' });
     for (const i of shown) pick.appendChild(el('option', { value: String(i) },
       'Week to ' + fmtDate(rows[i].taken_at)));
     pick.addEventListener('change', () => { at = Number(pick.value) || 0; draw(); });
-    body.append(el('div', { class: 'toolbar' }, pick), host);
+    const asof = el('div', { class: 'wr-asof', role: 'status', 'aria-live': 'polite' });
+    body.append(el('div', { class: 'wr-head' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Week'), pick), asof), host);
+    const when = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
     const oppsWrap = el('div');
     body.appendChild(oppsWrap);
@@ -8442,91 +8497,91 @@ RENDER.reports = function (body) {
       clear(host);
       const m = J(rows[at].metrics);
       const p = rows[at + 1] ? J(rows[at + 1].metrics) : null;
+      clear(asof);
+      asof.append('Snapshot taken ', el('b', null, when(rows[at].taken_at)),
+        p ? '. Changes are against the week to ' + fmtDate(rows[at + 1].taken_at) + '.' : '. The first snapshot: changes appear once there are two.');
       const d = (k) => p && p[k] !== undefined ? n(m[k]) - n(p[k]) : null;
+      // The change says what it compares with, in words, not only an arrow (never colour alone).
       const delta = (k) => {
         const x = d(k); if (x === null) return null;
         const cls = x > 0 ? 'up' : x < 0 ? 'down' : '';
-        const s = x > 0 ? '\u25B2' + x : x < 0 ? '\u25BC' + Math.abs(x) : '\u2014';
+        const s = x > 0 ? '\u25B2 ' + x + ' more than last week' : x < 0 ? '\u25BC ' + Math.abs(x) + ' fewer than last week' : 'Same as last week';
         return el('div', { class: 'd ' + cls }, s);
       };
-      const H = (t) => el('p', { class: 'rpt-h' }, t);
+      const H = (t, sub) => [el('h2', { class: 'wr-h' }, t), sub ? el('p', { class: 'wr-hsub' }, sub) : null].filter(Boolean);
 
       // Snapshots from 16 Oct 2026 count investors, as the Opportunities Waiting button
       // does; older ones counted rows, so their label says so.
       const awaitLbl = m.wi_awaiting_basis === 'investors' ? 'Investors awaiting you' : 'Rows awaiting you';
-      const kpis = el('div', { class: 'rpt-kpis' });
       // Brand palette: Primary #00A1C4 (rpt-c1), Secondary #C48500 (rpt-c2),
       // Accent #9FDCE9 (rpt-c3), Accent-dark #00657B (rpt-c4); Rejected keeps
       // the app's brick (--bad) so it still reads as a stop.
-      for (const [lbl, val, key, tone] of [
-        ['Screened', n(m.wi_new), 'wi_new', 'rpt-c4'],
-        ['Matched', n(m.wi_matched), 'wi_matched', 'rpt-c1'],
-        ['Rejected', n(m.wi_rejected), 'wi_rejected', 'rpt-cbad'],
-        [awaitLbl, n(m.wi_awaiting), null, 'rpt-c2'],
-        ['Matched value', shortMoney(m.wi_ticket_value), null, 'rpt-c1'],
-        ['Emails', n(m.crm_week), 'crm_week', 'rpt-c4'],
-        // A running total of contacts with a LinkedIn profile, not a weekly
-        // figure: the label says so, as no snapshot holds it per week.
-        ['LinkedIn on file', liCount == null ? '\u2014' : String(liCount), null, 'rpt-c4']
-      ]) {
-        kpis.appendChild(el('div', { class: 'rpt-kpi' },
-          el('div', { class: 'l' }, lbl),
-          el('div', { class: 'v ' + tone }, String(val)),
-          key ? delta(key) : null));
-      }
-      host.append(kpis);
+      const kpi = (lbl, val, key, tone, note) => el('div', { class: 'wr-kpi ' + tone },
+        el('div', { class: 'l' }, lbl), el('div', { class: 'v' + (val === 'Not available' ? ' na' : '') }, String(val)), key ? delta(key) : null, note ? el('div', { class: 'note' }, note) : null);
+      // The four figures of the week first, large; the three others below, smaller.
+      host.append(el('div', { class: 'wr-kpis' },
+        kpi('Screened', n(m.wi_new), 'wi_new', 'rpt-c4'),
+        kpi('Matched', n(m.wi_matched), 'wi_matched', 'rpt-c1'),
+        kpi('Rejected', n(m.wi_rejected), 'wi_rejected', 'rpt-cbad'),
+        // Not a weekly count: everything still waiting for a decision, from every week.
+        kpi(awaitLbl, n(m.wi_awaiting), null, 'rpt-c2', 'Still to decide, from every week')),
+        el('div', { class: 'wr-kpis2' },
+          kpi('Matched value', shortMoney(m.wi_ticket_value), null, 'rpt-c1'),
+          kpi('Emails', n(m.crm_week), 'crm_week', 'rpt-c4'),
+          // A running total of contacts with a LinkedIn profile, not a weekly
+          // figure: the label says so, as no snapshot holds it per week.
+          kpi('LinkedIn on file', liCount == null ? 'Not available' : String(liCount), null, 'rpt-c4', 'Running total')));
 
-      const scr = n(m.wi_new) || 1;
-      const stage = (lbl, val, grad) => {
-        const pct = Math.max(6, Math.round(val / scr * 100));
-        return el('div', { class: 'rpt-stage' },
-          el('div', { class: 'bar', style: 'width:' + pct + '%;background:' + grad }, String(val)),
-          el('div', { class: 'meta' }, lbl + '  \u00B7  ' + Math.round(val / scr * 100) + '% of screened'));
-      };
-      host.appendChild(H('Screening outcome'));
-      host.appendChild(el('div', { class: 'rpt-funnel' },
+      // One base for every bar: the alerts screened this week. The awaiting figure is not part of this week's
+      // screening (it counts every week), so it is not drawn as a share of it; it stays a key figure above.
+      const scr = n(m.wi_new);
+      const stage = (lbl, val, color) => el('div', { class: 'wr-stage' },
+        el('div', { class: 'k' }, lbl),
+        el('div', { class: 't', role: 'img', 'aria-label': lbl + ': ' + val + (scr ? ', ' + Math.round(val / scr * 100) + '% of screened' : '') },
+          el('div', { class: 'f', style: 'width:' + (scr ? Math.max(val ? 1.5 : 0, val / scr * 100) : 0) + '%;background:' + color })),
+        el('div', { class: 'n' }, el('b', null, String(val)), scr ? '  \u00B7  ' + Math.round(val / scr * 100) + '%' : ''));
+      host.append(...H('How this week\u2019s alerts were screened', 'Each bar is a share of the ' + scr + ' alerts screened this week.'));
+      host.appendChild(el('div', { class: 'wr-sec' },
         stage('Screened', n(m.wi_new), '#00657B'),
         stage('Matched', n(m.wi_matched), '#00A1C4'),
-        stage(awaitLbl, n(m.wi_awaiting), '#C48500'),
-        stage('Rejected', n(m.wi_rejected), '#A6402E')));   // the light theme's --bad: white text stays readable in dark mode too
+        stage('Rejected', n(m.wi_rejected), '#A6402E')));   // the light theme's --bad
 
-      const bar = (label, value, max, grad, tagAddr) => {
-        const k = el('div', { class: 'k' }, label);
-        if (tagAddr) k.appendChild(el('span', { class: 'rpt-tag' }, 'addressable'));
-        return el('div', { class: 'rpt-bar' }, k,
-          el('div', { class: 't' }, el('div', { class: 'f',
-            style: 'width:' + Math.max(3, value / max * 100) + '%;background:' + grad })),
-          el('div', { class: 'n' }, String(value)));
+      // Labels wrap above their bar, so a long reason is read in full instead of cut off.
+      const bar = (label, value, max, color, tagAddr) => {
+        const k = el('div', { class: 'k' }, el('span', null, label));
+        if (tagAddr) k.appendChild(el('span', { class: 'rpt-tag', style: 'margin-left:0' }, 'addressable'));
+        return el('div', { class: 'wr-bar' }, k, el('div', { class: 'row' },
+          el('div', { class: 't', 'aria-hidden': 'true' }, el('div', { class: 'f', style: 'width:' + Math.max(2, value / max * 100) + '%;background:' + color })),
+          el('div', { class: 'n' }, String(value))));
       };
       const rej = A(m.wi_reject_reasons);
       const cty = A(m.wi_by_country);
-      const cols = el('div', { class: 'rpt-cols' });
+      const cols = el('div', { class: 'wr-cols' });
 
       const cA = el('div');
       if (rej.length) {
-        cA.appendChild(H('Why opportunities were rejected'));
+        cA.append(...H('Why opportunities were rejected', 'The most common reasons in this snapshot.'));
+        const box = el('div', { class: 'wr-sec' });
         const max = Math.max.apply(null, rej.map((r) => n(r.n)).concat([1]));
-        for (const r of rej) cA.appendChild(bar(String(r.k), n(r.n), max, '#00657B'));
+        for (const r of rej) box.appendChild(bar(String(r.k), n(r.n), max, '#00657B'));
+        cA.appendChild(box);
       }
       const cB = el('div');
       if (cty.length) {
-        cB.appendChild(H('Where the flow comes from'));
+        cB.append(...H('Where the flow comes from', 'Alerts by the investor\u2019s country, all weeks; the countries Taranis can approach are marked addressable.'));
+        const box = el('div', { class: 'wr-sec' });
         const ADDR = ['GB', 'CH', 'US'];
         const max = Math.max.apply(null, cty.map((c) => n(c.n)).concat([1]));
         for (const c of cty.slice(0, 8)) {
           const addr = ADDR.indexOf(String(c.k)) > -1;
-          cB.appendChild(bar(String(c.k), n(c.n), max,
-            addr ? '#00A1C4' : '#9FDCE9', addr));
+          const nm = String(c.k) === 'unknown' ? '' : countryName(c.k);
+          const name = String(c.k) === 'unknown' ? 'Country not stated' : nm && nm !== String(c.k) ? nm + ' (' + c.k + ')' : String(c.k);
+          box.appendChild(bar(name, n(c.n), max, addr ? '#00A1C4' : '#9FDCE9', addr));
         }
+        cB.appendChild(box);
       }
       cols.append(cA, cB);
       host.appendChild(cols);
-
-      if (!p) {
-        host.appendChild(el('p', { class: 'mono',
-          style: 'color:var(--ink-3);font-size:12px;margin-top:18px' },
-          'First snapshot \u2014 week-on-week movement appears once there are two.'));
-      }
     }
     draw();
 

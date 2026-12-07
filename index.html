@@ -720,6 +720,25 @@ main{
   #pg-body, .body > div{max-width:100%;min-width:0}
   .iconn-kv{grid-template-columns:minmax(84px,max-content) 1fr!important}
 }
+/* Phone reading and touch pass (7 Dec 2026, UI/UX Behaves: 375 px read and act, WCAG 2.5.8 target size). On small touch screens:
+   no running text under 12 px, and the buttons people tap (filter chips, card actions, Comments, score links, Ask modes) at least
+   36-40 px tall. Desktop is unchanged. Scoped to #pg-body so it also wins over the styles the app adds at run time. */
+@media (max-width:640px){
+  #pg-body .mw-n, #pg-body .mcard-sub, #pg-body .mcard-int-t, #pg-body .mcard-hfnote, #pg-body .alst-score-note, #pg-body .pq-k,
+  #pg-body .hf-chip-n, #pg-body .hf-date, #pg-body .hf-meta-k, #pg-body .hf-src, #pg-body .cbox-pill, #pg-body .mono,
+  #pg-body .ask-hint, #pg-body .alc-sub-h, #pg-body .ic-sub, #pg-body .rpt-tag{font-size:12px}
+  #pg-body .chip, #pg-body .alc-chip, #pg-body .find-chip, #pg-body .hf-chip{min-height:38px;padding-top:7px;padding-bottom:7px}
+  #pg-body .cbox-btn, #pg-body .rpt-ob, #pg-body .btn-sm{min-height:38px;padding-top:8px;padding-bottom:8px;display:inline-flex;align-items:center}
+  #pg-body .cmt-h{min-height:38px}
+  #pg-body .linkish{padding:11px 4px;margin:-11px -4px;display:inline-block}
+  #pg-body .ask-seg-btn{min-height:36px}
+  #pg-body .chips{gap:6px}
+  /* Opportunities sections: the three main ones a full row each, Low fit and No data side by side at equal width */
+  #pg-body .opps-big{flex:1 1 100%!important;min-width:0!important;padding:13px 16px!important}
+  #pg-body .opps-side{flex:1 1 40%;justify-content:center}
+  /* contact lists and platform links on the cards: each link its own comfortable touch row */
+  #pg-body .mcard a[href], #pg-body .icn-card a[href], #pg-body .resp-table a[href], #pg-body .md-links a[href]{display:inline-block;padding:8px 0;max-width:100%;overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
