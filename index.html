@@ -536,6 +536,9 @@ main{
 /* Hedge funds in the alerts and Taranis's Peers (7 Dec 2026): compact cards in the cbox look. The category is a text label with a
    small dot; the colour only adds to the words. */
 .hf-panel{display:grid;gap:10px}
+.hf-tools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px 12px;align-items:end}
+.hf-tools .search{min-height:40px;border-radius:10px}
+@media (max-width:760px){.hf-tools{grid-template-columns:1fr 1fr}.hf-tools .hf-search{grid-column:1/-1}}
 .hf-chips{display:flex;flex-wrap:wrap;gap:6px}
 .hf-chip{font:inherit;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);border-radius:999px;padding:5px 11px;cursor:pointer;min-height:32px}
 .hf-chip:hover{border-color:var(--accent);color:var(--ink)}

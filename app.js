@@ -3320,9 +3320,13 @@ function geoRank(m) {
 }
 // Verified Preqin information: a Preqin profile link, or Preqin facts recorded with the allocator (not a link alone
 // for compatibility, only as the last tie-breaker).
+// Tie-breaker 4 (7 Dec 2026): platform coverage, iConnections and Preqin. 2 = on both, 1 = on one, 0 = neither. Ranking only:
+// it never changes a score or a verdict.
 function hasPreqinInfo(m) {
   const as = !m ? [] : m._alloc ? [m._alloc] : (Array.isArray(m._allocs) ? m._allocs : []);
-  return as.some(a => a && (a.preqin_url || /\bPreqin\b/.test(String(a.iconn_notes || '')))) ? 1 : 0;
+  const pq = as.some(a => a && (a.preqin_url || /\bPreqin\b/.test(String(a.iconn_notes || '')))) ? 1 : 0;
+  const ic = as.some(a => a && a.iconn_url) ? 1 : 0;
+  return pq + ic;
 }
 // Confirmed hedge fund evidence on the card: on its own row or on any alert it folds.
 const sortHf = (m) => {
@@ -6635,7 +6639,8 @@ function hedgeFundKind(m) {
 
 /* Hedge funds page (7 Dec 2026): cards instead of the table. Same rows, same order, same categories, search and
    links; only the presentation changed. The search and the category are kept while you move between pages. */
-const HF_VIEW = { kind: 'all', q: '' };
+const HF_VIEW = { kind: 'all', q: '', sort: 'new', strat: 'any' };
+const HF_SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['az', 'Fund A to Z'], ['kind', 'By category']];
 const HF_TONE = { launch: 'launch', people: 'people', perf: 'perf', closing: 'closing', other: 'other' };
 function hfKindLabel(k) { return (HF_KIND.find(x => x[0] === k) || [, 'Other news'])[1]; }
 // What the card shows as the fund and the headline. When the stored "name" is really the start of the headline
@@ -6685,18 +6690,49 @@ RENDER.hedgefunds = function (body) {
   let all = null;
   const out = el('div');
   const find = el('input', { class: 'search', type: 'search', placeholder: 'Fund, headline or strategy', value: HF_VIEW.q, 'aria-label': 'Search hedge-fund alerts' });
-  find.addEventListener('input', () => { clearTimeout(find._t); find._t = setTimeout(() => { HF_VIEW.q = find.value; paint(); }, 200); });
+  find.addEventListener('input', () => { clearTimeout(find._t); find._t = setTimeout(() => { HF_VIEW.q = find.value; chips(); paint(); }, 200); });
   const chipRow = el('div', { class: 'hf-chips', role: 'group', 'aria-label': 'Alert category' });
   const count = el('div', { class: 'find-count hf-count', role: 'status', 'aria-live': 'polite' });
-  body.append(el('div', { class: 'card find-panel hf-panel' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), find), chipRow), count, out);
+  const sortSel = el('select', { class: 'search', 'data-hf': 'sort', 'aria-label': 'Sort alerts' });
+  for (const [v, t] of HF_SORTS) sortSel.appendChild(el('option', { value: v }, t));
+  sortSel.value = HF_VIEW.sort;
+  sortSel.addEventListener('change', () => { HF_VIEW.sort = sortSel.value; paint(); });
+  const stratSel = el('select', { class: 'search', 'data-hf': 'strat', 'aria-label': 'Strategy' });
+  stratSel.addEventListener('change', () => { HF_VIEW.strat = stratSel.value; chips(); paint(); });
+  body.append(el('div', { class: 'card find-panel hf-panel' },
+    el('div', { class: 'hf-tools' },
+      el('label', { class: 'field find-field hf-search' }, el('span', { class: 'find-lab' }, 'Search'), find),
+      el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Strategy'), stratSel),
+      el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Sort'), sortSel)),
+    chipRow), count, out);
+  // Strategy list with counts, from the alerts within the chosen category and search (the same test as the list).
+  function strats() {
+    const q = String(HF_VIEW.q || '').trim().toLowerCase();
+    const base = all.filter(m => (HF_VIEW.kind === 'all' || hedgeFundKind(m) === HF_VIEW.kind) && hfMatchQ(m, q));
+    const n = {}; for (const m of base) for (const s of new Set(hfStrategies(m))) n[s] = (n[s] || 0) + 1;
+    const none = base.filter(m => !hfStrategies(m).length).length;
+    clear(stratSel);
+    stratSel.appendChild(el('option', { value: 'any' }, 'Any strategy (' + base.length + ')'));
+    for (const s of Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b))) stratSel.appendChild(el('option', { value: s }, s + ' (' + n[s] + ')'));
+    if (none) stratSel.appendChild(el('option', { value: 'none' }, 'Not stated (' + none + ')'));
+    if (![...stratSel.options].some(o => o.value === HF_VIEW.strat)) HF_VIEW.strat = 'any';
+    stratSel.value = HF_VIEW.strat;
+  }
+  const hfMatchQ = (m, q) => !q || [hedgeFundName(m).name, m.investor_name, m.intention_summary, asText(m.strategies), m.investor_tag]
+    .filter(Boolean).join(' ').toLowerCase().indexOf(q) > -1;
+  const hfMatchStrat = (m) => HF_VIEW.strat === 'any' || (HF_VIEW.strat === 'none' ? !hfStrategies(m).length : hfStrategies(m).includes(HF_VIEW.strat));
 
   function chips() {
     clear(chipRow);
-    const n = (k) => k === 'all' ? all.length : all.filter(m => hedgeFundKind(m) === k).length;
+    strats();
+    // A chip's count is what picking it shows: within the chosen strategy and the search.
+    const q = String(HF_VIEW.q || '').trim().toLowerCase();
+    const base = all.filter(m => hfMatchStrat(m) && hfMatchQ(m, q));
+    const n = (k) => k === 'all' ? base.length : base.filter(m => hedgeFundKind(m) === k).length;
     const list = [['all', 'Everything']].concat(HF_KIND.map(x => [x[0], x[1]]), [['other', 'Other news']]);
     for (const [k, label] of list) {
       const c = n(k);
-      if (k !== 'all' && !c) continue;
+      if (k !== 'all' && !c && HF_VIEW.kind !== k) continue;
       chipRow.appendChild(el('button', { type: 'button', class: 'hf-chip hf-' + (HF_TONE[k] || 'all') + (HF_VIEW.kind === k ? ' on' : ''), 'data-hfk': k,
         'aria-pressed': String(HF_VIEW.kind === k), onclick: () => { HF_VIEW.kind = k; chips(); paint(); } },
         k === 'all' ? null : el('span', { class: 'hf-dot', 'aria-hidden': 'true' }), label, el('span', { class: 'hf-chip-n' }, String(c))));
@@ -6708,22 +6744,34 @@ RENDER.hedgefunds = function (body) {
     if (!all) return;
     const kind = HF_VIEW.kind;
     const q = String(HF_VIEW.q || '').trim().toLowerCase();
-    const rows = all.filter(m => (kind === 'all' || hedgeFundKind(m) === kind)
-      && (!q || [hedgeFundName(m).name, m.investor_name, m.intention_summary, asText(m.strategies), m.investor_tag]
-        .filter(Boolean).join(' ').toLowerCase().indexOf(q) > -1));
+    const rows = all.filter(m => (kind === 'all' || hedgeFundKind(m) === kind) && hfMatchQ(m, q) && hfMatchStrat(m));
+    // Sort: newest first is the stored order; the others are stable re-sorts of it (ties keep newest first).
+    const KORDER = HF_KIND.map(x => x[0]).concat(['other']);
+    const fundKey = (m) => (hfCardText(m).fund || hfCardText(m).headline || '').toLowerCase();
+    if (HF_VIEW.sort === 'old') rows.reverse();
+    else if (HF_VIEW.sort === 'az') rows.sort((a, b) => fundKey(a).localeCompare(fundKey(b)));
+    else if (HF_VIEW.sort === 'kind') rows.sort((a, b) => KORDER.indexOf(hedgeFundKind(a)) - KORDER.indexOf(hedgeFundKind(b)));
     clear(count);
+    const sname = HF_VIEW.strat === 'none' ? 'no stated strategy' : HF_VIEW.strat;
     count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + all.length),
-      el('span', null, ' alerts' + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + (q ? ' matching “' + HF_VIEW.q.trim() + '”' : '')));
+      el('span', null, ' alerts' + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + (HF_VIEW.strat !== 'any' ? ', ' + sname : '')
+        + (q ? ' matching “' + HF_VIEW.q.trim() + '”' : '') + ' · ' + HF_SORTS.find(s => s[0] === HF_VIEW.sort)[1].toLowerCase()));
     if (!all.length) return out.appendChild(empty('No hedge-fund news yet', 'Launches, hires, closures and performance news from the With Intelligence alerts appear here as they arrive.'));
     if (!rows.length) {
-      const reset = el('button', { type: 'button', class: 'cbox-btn primary', onclick: () => { HF_VIEW.kind = 'all'; HF_VIEW.q = ''; find.value = ''; chips(); paint(); find.focus(); } }, 'Clear search and category');
+      const reset = el('button', { type: 'button', class: 'cbox-btn primary', onclick: () => { HF_VIEW.kind = 'all'; HF_VIEW.q = ''; HF_VIEW.strat = 'any'; find.value = ''; chips(); paint(); find.focus(); } }, 'Clear search and filters');
       return out.appendChild(el('div', { class: 'empty hf-noresults' }, el('div', { class: 'big' }, 'No alert matches'),
-        el('p', null, (q ? 'Nothing for “' + HF_VIEW.q.trim() + '”' : 'Nothing') + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + '. The ' + all.length + ' alerts are all still here.'), reset));
+        el('p', null, (q ? 'Nothing for “' + HF_VIEW.q.trim() + '”' : 'Nothing') + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + (HF_VIEW.strat !== 'any' ? ' with ' + sname : '') + '. The ' + all.length + ' alerts are all still here.'), reset));
     }
-    // Newest first, as before, with a heading for each month so the dates are easy to scan.
+    // A heading for each month when sorted by date, for each category when sorted by category; none for A to Z.
     const grid = el('div', { class: 'hf-grid' });
     let month = null;
     for (const m of rows) {
+      if (HF_VIEW.sort === 'az') { grid.appendChild(hfCard(m)); continue; }
+      if (HF_VIEW.sort === 'kind') {
+        const k = hedgeFundKind(m);
+        if (k !== month) { month = k; grid.appendChild(el('h2', { class: 'hf-month' }, hfKindLabel(k))); }
+        grid.appendChild(hfCard(m)); continue;
+      }
       const d = m.alert_date || m.source_email_date;
       const mk = d ? String(d).slice(0, 7) : 'none';
       if (mk !== month) {
@@ -8385,7 +8433,9 @@ function renderOpenOpps(host) {
     'select=id,investor_name,organization_name,investor_country,investor_city,investor_type,open_to_emerging_managers,strategies,asset_classes,aum_usd,aum_band,'
     + 'qualification,fit_score,new_qualification,new_fit_score,intention_summary,requirements_raw,appetite_raw,'
     + 'view_investor_url,linkedin_url,contact_name,evidence,seen_at,approved_at,alert_date'
-    + '&qualification=in.(matched,uncertain)&approved_at=is.null&seen_at=is.null&' + NOT_PENDING
+    // 7 Dec 2026: the current verdict column (new_qualification); the old qualification column still says "uncertain" on
+    // 421 rows the rule has since moved to No data, Low fit or Matched.
+    + '&new_qualification=in.(matched,uncertain)&approved_at=is.null&seen_at=is.null&' + NOT_PENDING
     + '&order=new_fit_score.desc.nullslast,fit_score.desc.nullslast&limit=24'), (rows) => {
 
     if (!rows.length) return emptyOut();
@@ -8394,7 +8444,7 @@ function renderOpenOpps(host) {
     for (const m of rows) {
       const crit = critOf(m);
       const score = crit.filter(Boolean).length;
-      const card = el('div', { class: 'rpt-oc q-' + (m.qualification || 'open') });
+      const card = el('div', { class: 'rpt-oc q-' + (m.new_qualification || m.qualification || 'open') });
       card.appendChild(el('h4', {}, m.investor_name || m.organization_name || 'Investor'));
       card.appendChild(el('div', { class: 'sub' },
         [m.investor_country, m.aum_band].filter(Boolean).join('  \u00B7  ') || '\u00A0'));
