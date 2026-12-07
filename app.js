@@ -1399,6 +1399,8 @@ const TABS = [
     sub: 'Screened out on two or more criteria. Kept so you can see what was turned away, and why.' },
   { id: 'hedgefunds', icon: '\u25C6', label: 'Hedge funds', title: 'Hedge funds in the alerts', group: 'wi',
     sub: 'Managers With Intelligence writes about: launches, new firms, hires, closures, performance. They raise money rather than place it, so they are kept out of Opportunities and listed here.' },
+  { id: 'peers', icon: '◇', label: 'Taranis’s Peers', title: 'Taranis’s Peers', group: 'wi', sub2: true,
+    sub: 'Hedge funds that compete with Taranis: strategy, size, performance and risk, as the peers workflow sends them. Kept apart from the alerts.' },
   { id: 'hfn',      icon: '\u25A4', label: 'HFA & FOC',     title: 'Hedge Fund Alert & Family Office Confidential', group: 'wi',
     sub: 'Filed by publication, each with a summary written beside it so you need not open the PDF.' },
   { id: 'validate', icon: '\u2713', label: 'To validate',   title: 'To validate', group: 'wi', sub2: true,
@@ -6631,15 +6633,62 @@ function hedgeFundKind(m) {
   return 'other';
 }
 
+/* Hedge funds page (7 Dec 2026): cards instead of the table. Same rows, same order, same categories, search and
+   links; only the presentation changed. The search and the category are kept while you move between pages. */
+const HF_VIEW = { kind: 'all', q: '' };
+const HF_TONE = { launch: 'launch', people: 'people', perf: 'perf', closing: 'closing', other: 'other' };
+function hfKindLabel(k) { return (HF_KIND.find(x => x[0] === k) || [, 'Other news'])[1]; }
+// What the card shows as the fund and the headline. When the stored "name" is really the start of the headline
+// (the intake took a headline's first words), the card shows the headline alone, so the same words are not printed twice.
+function hfCardText(m) {
+  const f = hedgeFundName(m);
+  const headline = String(m.intention_summary || m.investor_name || '').replace(/\s+/g, ' ').trim();
+  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const nameIsHeadline = f.named && headline && norm(headline).startsWith(norm(f.name)) && norm(f.name).split(' ').length > 3;
+  const fund = f.named && !nameIsHeadline ? f.name : '';
+  // A summary only when the record has one that says more than the headline (21 of the 455 on 7 Dec); never made up.
+  const sum = [m.requirements_raw, m.appetite_raw].map(s => String(s || '').replace(/\s+/g, ' ').trim())
+    .find(s => s && norm(s) !== norm(headline) && !norm(headline).includes(norm(s))) || '';
+  return { fund, headline, summary: sum };
+}
+function hfStrategies(m) { return jsonArr(m.strategies).map(x => String(x).replace(/_/g, ' ').trim()).filter(Boolean); }
+function hfCard(m) {
+  const k = hedgeFundKind(m), t = hfCardText(m), strat = hfStrategies(m);
+  const when = m.alert_date || m.source_email_date;
+  const title = t.fund || t.headline || 'Untitled alert';
+  const card = el('article', { class: 'hf-card hf-' + HF_TONE[k], 'data-mid': String(m.id), 'data-kind': k, 'aria-label': title });
+  card.appendChild(el('div', { class: 'hf-top' },
+    el('span', { class: 'hf-kind' }, el('span', { class: 'hf-dot', 'aria-hidden': 'true' }), hfKindLabel(k)),
+    when ? el('time', { class: 'hf-date', datetime: String(when).slice(0, 10) }, fmtDate(when)) : null));
+  card.appendChild(el('h3', { class: 'hf-name' }, title));
+  if (!t.fund) card.appendChild(el('div', { class: 'hf-unnamed' }, 'Fund not named in the alert'));
+  else if (t.headline) card.appendChild(el('p', { class: 'hf-head' }, t.headline));
+  if (t.summary) card.appendChild(el('p', { class: 'hf-sum' }, t.summary));
+  const meta = el('div', { class: 'hf-meta' });
+  if (strat.length) {
+    meta.appendChild(el('span', { class: 'hf-meta-k' }, 'Strategy'));
+    for (const s of strat.slice(0, 3)) meta.appendChild(el('span', { class: 'cbox-pill' }, s));
+    if (strat.length > 3) meta.appendChild(el('span', { class: 'cbox-pill', title: strat.slice(3).join(', ') }, '+' + (strat.length - 3)));
+  }
+  if (meta.childNodes.length) card.appendChild(meta);
+  const acts = el('div', { class: 'hf-acts' },
+    el('button', { type: 'button', class: 'cbox-btn primary hf-open', onclick: () => openMandate(m) }, 'Open record'));
+  if (m.view_article_url) acts.appendChild(el('a', { class: 'cbox-btn', href: m.view_article_url, target: '_blank', rel: 'noopener noreferrer' },
+    'View article', el('span', { 'aria-hidden': 'true' }, ' ↗')));
+  if (m.investor_tag) acts.appendChild(el('span', { class: 'hf-src', title: 'The With Intelligence alert this came in' }, 'Alert: ' + m.investor_tag));
+  card.appendChild(acts);
+  return card;
+}
+
 RENDER.hedgefunds = function (body) {
   clear(body);
-  ensureIconnCss();
-  let all = null, kind = 'all';
+  let all = null;
   const out = el('div');
-  const find = el('input', { class: 'search', type: 'search', placeholder: 'Fund, headline or strategy…' });
-  find.addEventListener('input', () => { clearTimeout(find._t); find._t = setTimeout(paint, 200); });
-  const chipRow = el('div', { class: 'chips', style: 'margin:12px 0 10px' });
-  body.append(el('div', { class: 'toolbar' }, find), chipRow, out);
+  const find = el('input', { class: 'search', type: 'search', placeholder: 'Fund, headline or strategy', value: HF_VIEW.q, 'aria-label': 'Search hedge-fund alerts' });
+  find.addEventListener('input', () => { clearTimeout(find._t); find._t = setTimeout(() => { HF_VIEW.q = find.value; paint(); }, 200); });
+  const chipRow = el('div', { class: 'hf-chips', role: 'group', 'aria-label': 'Alert category' });
+  const count = el('div', { class: 'find-count hf-count', role: 'status', 'aria-live': 'polite' });
+  body.append(el('div', { class: 'card find-panel hf-panel' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), find), chipRow), count, out);
 
   function chips() {
     clear(chipRow);
@@ -6648,43 +6697,44 @@ RENDER.hedgefunds = function (body) {
     for (const [k, label] of list) {
       const c = n(k);
       if (k !== 'all' && !c) continue;
-      chipRow.appendChild(el('button', { class: 'btn btn-sm ' + (kind === k ? '' : 'btn-quiet'), 'aria-pressed': String(kind === k),
-        onclick: () => { kind = k; chips(); paint(); } }, label + ' ' + c));
+      chipRow.appendChild(el('button', { type: 'button', class: 'hf-chip hf-' + (HF_TONE[k] || 'all') + (HF_VIEW.kind === k ? ' on' : ''), 'data-hfk': k,
+        'aria-pressed': String(HF_VIEW.kind === k), onclick: () => { HF_VIEW.kind = k; chips(); paint(); } },
+        k === 'all' ? null : el('span', { class: 'hf-dot', 'aria-hidden': 'true' }), label, el('span', { class: 'hf-chip-n' }, String(c))));
     }
   }
 
   function paint() {
     clear(out);
     if (!all) return;
-    const q = find.value.trim().toLowerCase();
+    const kind = HF_VIEW.kind;
+    const q = String(HF_VIEW.q || '').trim().toLowerCase();
     const rows = all.filter(m => (kind === 'all' || hedgeFundKind(m) === kind)
       && (!q || [hedgeFundName(m).name, m.investor_name, m.intention_summary, asText(m.strategies), m.investor_tag]
         .filter(Boolean).join(' ').toLowerCase().indexOf(q) > -1));
+    clear(count);
+    count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + all.length),
+      el('span', null, ' alerts' + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + (q ? ' matching “' + HF_VIEW.q.trim() + '”' : '')));
+    if (!all.length) return out.appendChild(empty('No hedge-fund news yet', 'Launches, hires, closures and performance news from the With Intelligence alerts appear here as they arrive.'));
     if (!rows.length) {
-      return out.appendChild(empty('Nothing here', all.length ? 'No item matches.' : 'No hedge-fund news has come in the alerts yet.'));
+      const reset = el('button', { type: 'button', class: 'cbox-btn primary', onclick: () => { HF_VIEW.kind = 'all'; HF_VIEW.q = ''; find.value = ''; chips(); paint(); find.focus(); } }, 'Clear search and category');
+      return out.appendChild(el('div', { class: 'empty hf-noresults' }, el('div', { class: 'big' }, 'No alert matches'),
+        el('p', null, (q ? 'Nothing for “' + HF_VIEW.q.trim() + '”' : 'Nothing') + (kind !== 'all' ? ' in ' + hfKindLabel(kind) : '') + '. The ' + all.length + ' alerts are all still here.'), reset));
     }
-    const table = el('table', { class: 'ic-table' },
-      el('thead', null, el('tr', null,
-        el('th', { scope: 'col', style: 'width:24%' }, 'Hedge fund'),
-        el('th', { scope: 'col' }, 'What the alert says'),
-        el('th', { scope: 'col', style: 'width:16%' }, 'Strategy'),
-        el('th', { scope: 'col', style: 'width:15%' }, 'Alert'))),
-      el('tbody', null, ...rows.map(m => {
-        const f = hedgeFundName(m);
-        const strat = jsonArr(m.strategies).map(x => String(x).replace(/_/g, ' ')).join(', ');
-        return el('tr', null,
-          el('td', null, f.named ? el('span', { class: 'ic-nm' }, f.name) : el('span', { class: 'ic-dash' }, 'not named'),
-            el('div', { class: 'ic-sub' }, (HF_KIND.find(x => x[0] === hedgeFundKind(m)) || [, , ])[1] || 'Other news')),
-          el('td', null, m.intention_summary || m.investor_name || '—'),
-          el('td', null, strat || el('span', { class: 'ic-dash' }, '—')),
-          el('td', null, el('div', null, fmtDate(m.alert_date || m.source_email_date)),
-            el('div', { class: 'ic-sub' }, m.investor_tag || 'With Intelligence'),
-            el('button', { class: 'ic-link', style: 'margin-top:4px', onclick: () => openMandate(m) }, 'Open the record')));
-      })));
-    out.appendChild(el('div', { class: 'ic-wrap' }, respTable(table)));
-    out.appendChild(el('p', { class: 'mono', style: 'color:var(--ink-3);font-size:12px;margin-top:14px' },
-      'Showing ' + rows.length + ' of ' + all.length + '. The same story sent in several alerts is listed once. '
-      + 'None of these is an investor: they stay out of Opportunities, Find and Ask.'));
+    // Newest first, as before, with a heading for each month so the dates are easy to scan.
+    const grid = el('div', { class: 'hf-grid' });
+    let month = null;
+    for (const m of rows) {
+      const d = m.alert_date || m.source_email_date;
+      const mk = d ? String(d).slice(0, 7) : 'none';
+      if (mk !== month) {
+        month = mk;
+        grid.appendChild(el('h2', { class: 'hf-month' }, d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'No date'));
+      }
+      grid.appendChild(hfCard(m));
+    }
+    out.appendChild(grid);
+    out.appendChild(el('p', { class: 'hf-foot' },
+      'The same story sent in several alerts is listed once. None of these is an investor: they stay out of Opportunities, Find and Ask.'));
   }
 
   fill(out, () => readAllRows('wi_mandates',
@@ -6701,6 +6751,105 @@ RENDER.hedgefunds = function (body) {
       seen.add(k); all.push(m);
     }
     chips(); paint();
+  });
+};
+
+/* Taranis's Peers (7 Dec 2026): hedge funds that compete with Taranis, sent by a workflow the user is building. It reads only its
+   own table, peer_funds (schema-44, docs/peer-funds-contract.md), never wi_mandates, so peers and alerts cannot mix or overwrite each
+   other. Every field but fund_name, source and the record key is optional: a field that did not arrive is left out, never shown as 0.
+   Returns are fractions (0.052 = 5.2%). Until the table exists and the workflow sends rows, the page says so; no sample rows. */
+const PEER_PERIODS = [['return_mtd', 'MTD'], ['return_qtd', 'QTD'], ['return_ytd', 'YTD'], ['return_1y', '1 year'],
+  ['return_3y_ann', '3 years a.a.'], ['return_5y_ann', '5 years a.a.'], ['return_itd_ann', 'Since inception a.a.']];
+const PEER_RISK = [['volatility_ann', 'Volatility a.a.', 'level'], ['max_drawdown', 'Max drawdown', 'pct'], ['sharpe', 'Sharpe', 'x'], ['sortino', 'Sortino', 'x'], ['beta', 'Beta', 'x'], ['correlation_sp500', 'Correlation to S&P 500', 'x']];
+const PEER_VIEW = { group: 'any', strategy: 'any', q: '' };
+const peerNum = (v) => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+const peerPct = (v) => { const n = peerNum(v); return n === null ? null : (n > 0 ? '+' : '') + (n * 100).toFixed(1) + '%'; };
+function peerMoney(v) { const n = peerNum(v); if (n === null || n <= 0) return null;
+  return n >= 1e9 ? '$' + (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'bn' : n >= 1e6 ? '$' + Math.round(n / 1e6) + 'm' : '$' + Math.round(n).toLocaleString('en-US'); }
+function peerCard(p) {
+  const card = el('article', { class: 'hf-card peer-card', 'data-peer': String(p.id), 'aria-label': p.fund_name || 'Peer fund' });
+  const top = el('div', { class: 'hf-top' });
+  if (p.peer_group) top.appendChild(el('span', { class: 'hf-kind' }, el('span', { class: 'hf-dot', 'aria-hidden': 'true' }), p.peer_group));
+  if (p.source_date) top.appendChild(el('time', { class: 'hf-date', datetime: String(p.source_date).slice(0, 10) }, 'As of ' + fmtDate(p.source_date)));
+  if (top.childNodes.length) card.appendChild(top);
+  card.appendChild(el('h3', { class: 'hf-name' }, p.fund_name || 'Unnamed fund'));
+  if (p.manager_name && p.manager_name !== p.fund_name) card.appendChild(el('div', { class: 'hf-unnamed' }, p.manager_name));
+  const dl = el('dl', { class: 'cbox-lines' });
+  const line = (k, v) => { if (v !== null && v !== undefined && String(v).trim() !== '') dl.append(el('dt', null, k), el('dd', null, String(v))); };
+  line('Strategy', [p.strategy, p.sub_strategy].filter(Boolean).join(' · '));
+  line('Geography', p.geography);
+  line('Classification', p.classification);
+  const aum = peerMoney(p.aum_usd);
+  if (aum) line('AUM', aum + (p.aum_as_of ? ' (' + fmtDate(p.aum_as_of) + ')' : ''));
+  if (dl.childNodes.length) card.appendChild(dl);
+  const perf = PEER_PERIODS.filter(([k]) => peerNum(p[k]) !== null);
+  if (perf.length) {
+    const row = el('div', { class: 'peer-perf', role: 'list', 'aria-label': 'Performance' + (p.perf_as_of ? ' as of ' + fmtDate(p.perf_as_of) : '') });
+    for (const [k, lab] of perf) row.appendChild(el('div', { class: 'peer-stat ' + (peerNum(p[k]) < 0 ? 'neg' : 'pos'), role: 'listitem' },
+      el('span', { class: 'peer-stat-k' }, lab), el('span', { class: 'peer-stat-v' }, peerPct(p[k]))));
+    card.appendChild(row);
+    if (p.perf_as_of) card.appendChild(el('div', { class: 'cbox-sub' }, 'Returns as of ' + fmtDate(p.perf_as_of)));
+  }
+  const risk = PEER_RISK.filter(([k]) => peerNum(p[k]) !== null);
+  if (risk.length) {
+    const rl = el('dl', { class: 'cbox-lines peer-risk' });
+    for (const [k, lab, f] of risk) rl.append(el('dt', null, lab), el('dd', null, f === 'pct' ? peerPct(p[k]) : f === 'level' ? (peerNum(p[k]) * 100).toFixed(1) + '%' : peerNum(p[k]).toFixed(2)));
+    card.appendChild(rl);
+  }
+  const acts = el('div', { class: 'hf-acts' });
+  if (p.source_url) acts.appendChild(el('a', { class: 'cbox-btn', href: p.source_url, target: '_blank', rel: 'noopener noreferrer' }, 'Source', el('span', { 'aria-hidden': 'true' }, ' ↗')));
+  acts.appendChild(el('span', { class: 'hf-src' }, 'Source: ' + (p.source || 'not stated')));
+  card.appendChild(acts);
+  return card;
+}
+function peersWaiting(body, why) {
+  body.appendChild(el('div', { class: 'empty peer-empty' },
+    el('div', { class: 'big' }, 'No peer data yet'),
+    el('p', null, 'Hedge funds that compete with Taranis will appear here when the peers workflow starts sending them. '
+      + 'Nothing is shown until then: there are no sample or placeholder funds.'),
+    why ? el('p', { class: 'peer-why' }, why) : null,
+    el('details', { class: 'peer-contract' }, el('summary', null, 'What the workflow will send'),
+      el('p', null, 'One record per fund, kept apart from the hedge-fund alerts. Required: fund name, source, and the source’s own id for the record. '
+        + 'Everything else is optional and is left out of the card when it is missing, never shown as zero: manager, strategy, geography, AUM (in dollars) '
+        + 'and its date, returns for MTD, QTD, YTD, 1, 3 and 5 years and since inception with their date, volatility, drawdown, Sharpe, Sortino, beta, '
+        + 'peer group, classification, source link and source date.'))));
+}
+RENDER.peers = function (body) {
+  clear(body);
+  fill(body, async () => {
+    try { return { rows: await readAllRows('peer_funds', 'select=*&deleted_at=is.null&order=fund_name.asc', 'peers.list', {}), missing: false }; }
+    catch (e) { if (/PGRST205|could not find the table|does not exist|relation .*peer_funds/i.test(String(e && e.message))) return { rows: [], missing: true }; throw e; }
+  }, (d) => {
+    const all = (d.rows || []).filter(p => p && p.fund_name);
+    if (!all.length) return peersWaiting(body, d.missing ? 'The peers table has not been set up in the database yet; it will be before the workflow is connected.' : '');
+    const groups = [...new Set(all.map(p => p.peer_group).filter(Boolean))].sort();
+    const strats = [...new Set(all.map(p => p.strategy).filter(Boolean))].sort();
+    const out = el('div');
+    const find = el('input', { class: 'search', type: 'search', placeholder: 'Fund or manager', value: PEER_VIEW.q, 'aria-label': 'Search peers' });
+    const sel = (key, label, vals) => { const s = el('select', { class: 'search', 'aria-label': label });
+      s.appendChild(el('option', { value: 'any' }, 'Any')); for (const v of vals) s.appendChild(el('option', { value: v }, v));
+      s.value = vals.includes(PEER_VIEW[key]) ? PEER_VIEW[key] : 'any'; PEER_VIEW[key] = s.value;
+      s.addEventListener('change', () => { PEER_VIEW[key] = s.value; paint(); });
+      return el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, label), s); };
+    const grid = el('div', { class: 'find-grid' });
+    if (groups.length > 1) grid.appendChild(sel('group', 'Peer group', groups));
+    if (strats.length > 1) grid.appendChild(sel('strategy', 'Strategy', strats));
+    find.addEventListener('input', () => { PEER_VIEW.q = find.value; paint(); });
+    const count = el('div', { class: 'find-count', role: 'status', 'aria-live': 'polite' });
+    body.append(el('div', { class: 'card find-panel' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), find), grid.childNodes.length ? grid : null), count, out);
+    function paint() {
+      clear(out); clear(count);
+      const q = PEER_VIEW.q.trim().toLowerCase();
+      const rows = all.filter(p => (PEER_VIEW.group === 'any' || p.peer_group === PEER_VIEW.group) && (PEER_VIEW.strategy === 'any' || p.strategy === PEER_VIEW.strategy)
+        && (!q || [p.fund_name, p.manager_name].filter(Boolean).join(' ').toLowerCase().includes(q)));
+      count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + all.length), el('span', null, ' peer funds'));
+      if (!rows.length) return out.appendChild(el('div', { class: 'empty' }, el('div', { class: 'big' }, 'No peer matches'),
+        el('p', null, 'Change the search or the filters; all ' + all.length + ' peer funds are still here.')));
+      const g = el('div', { class: 'hf-grid' });
+      for (const p of rows) g.appendChild(peerCard(p));
+      out.appendChild(g);
+    }
+    paint();
   });
 };
 
