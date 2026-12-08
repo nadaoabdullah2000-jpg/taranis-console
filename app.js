@@ -1644,16 +1644,28 @@ function grokFocusAnswer(id) {
     bub.classList.add('grok-hit'); setTimeout(() => bub.classList.remove('grok-hit'), 2600); };
   seek(); setTimeout(seek, 1200);
 }
+// New answers to questions asked on the Ask page: one line in the panel that opens them in their Ask conversation.
+function grokAskLine(panel) {
+  const old = panel.querySelector('.grok-askline'); if (old) old.remove();
+  const askU = askGrokUnread().filter(u => grokIsAsk(u));
+  if (!askU.length) return;
+  const last = askU[askU.length - 1];
+  const line = el('p', { class: 'grok-askline' }, askU.length === 1 ? 'A new answer to a question you asked on the Ask page. ' : askU.length + ' new answers to questions you asked on the Ask page. ',
+    el('button', { type: 'button', class: 'grok-sys-btn', onclick: () => openGrokAnswer(last.id) }, 'Open in Ask'));
+  const log = panel.querySelector('.grok-log');
+  log.parentNode.insertBefore(line, log);
+}
 function openGrokPanel(opts) {
   if ($('grok-panel')) {
     const p = $('grok-panel');
     // Answers that arrived since the panel was opened are added to it, then the count clears.
     const shown = new Set([...p.querySelectorAll('.grok-bub[data-req]')].map(x => x.getAttribute('data-req')));
-    const unread = askGrokUnread(), log = p.querySelector('.grok-log');
+    const all = askGrokUnread(), unread = all.filter(u => !grokIsAsk(u)), log = p.querySelector('.grok-log');
     for (const u of unread) if (!shown.has(String(u.id))) { const e = log.querySelector('.grok-empty'); if (e) e.remove(); askGrokBot(log, u.q, '', u.id, { noDb: true }); }
     const fid = opts && opts.focusId && String(opts.focusId).replace(/[^0-9]/g, '');
     if (fid && !shown.has(fid) && !unread.some(u => String(u.id) === fid)) { const e = log.querySelector('.grok-empty'); if (e) e.remove(); askGrokBot(log, 'Your Grok Bot question (request ' + fid + ')', '', fid, { noDb: true }); }
-    if (unread.length) setAskGrokUnread([]);
+    if (unread.length) setAskGrokUnread(all.filter(u => grokIsAsk(u)));
+    grokAskLine(p);
     if (opts && opts.focusId) grokFocusAnswer(opts.focusId); else { const ta = p.querySelector('textarea'); if (ta) ta.focus(); }
     return;
   }
@@ -1686,11 +1698,13 @@ function openGrokPanel(opts) {
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeGrokPanel(); } });
   document.body.appendChild(panel);
   // Answers that arrived while the panel was closed first (then cleared), then questions still waiting.
-  const unread = askGrokUnread();
+  // 7 Dec 2026: only questions asked in this panel; answers to questions asked on the Ask page open there (grokAskLine).
+  const allUnread = askGrokUnread(), unread = allUnread.filter(u => !grokIsAsk(u));
   for (const u of unread) askGrokBot(log, u.q, '', u.id, { noDb: true });
-  if (unread.length) setAskGrokUnread([]);
-  const pend = askGrokPending();
+  if (unread.length) setAskGrokUnread(allUnread.filter(u => grokIsAsk(u)));
+  const pend = askGrokPending().filter(p => !grokIsAsk(p));
   for (const p of pend) askGrokBot(log, p.q, '', p.id, { noDb: true });
+  grokAskLine(panel);
   // Opened for one answer that this browser has not listed (a notification clicked after Taranis was closed): load it.
   // console_grok_answers returns only the signed-in person's own questions.
   const fid = opts && opts.focusId && String(opts.focusId).replace(/[^0-9]/g, '');
@@ -5469,18 +5483,11 @@ async function openOpportunities(read) {
   return dedupeInvestors(uniq);
 }
 
-// What the badge needs from a row that has a DB verdict: the verdict, the names
-// the investor key is built from and the fields dedupe ranks by. A row without a
-// DB verdict falls back to the browser rule, which reads the whole row.
-// investor_type too: entityRejected hides an investor's open rows when a
-// rejected row types it as a hedge fund, PE or VC firm, and the badge must
-// hide the same ones the tab does.
-const OPPS_COUNT_COLS = 'id,qualification,new_qualification,new_fit_score,investor_name,investor_type,'
-  + 'organization_name,investor_tag,hard_fail_reasons,fit_reason,wi_enriched_at,fit_score,'
-  + 'alert_date,created_at';
-
 // 4 Dec 2026: the badge counts what Opportunities shows: Matched and Under review, allocators from the file included.
-const inOpportunities = (m) => scoreBand(m) === 'matched' || !['low', 'needs_data'].includes(bandOf(m));
+// 7 Dec 2026: one definition for the badge and the cards (oppsModeOf). The badge used to count a record the rule rejects
+// (bandOf 'rejected', e.g. #237: a manual "Under review" with a hard fail), which the cards leave out: 380 vs 379.
+const oppsModeOf = (m) => { const b = bandOf(m); if (b === 'rejected') return 'rejected'; if (scoreBand(m) === 'matched') return 'matched'; return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review'; };
+const inOpportunities = (m) => ['matched', 'review'].includes(oppsModeOf(m));
 async function openOpportunityCount() {
   // The tab's own load, in flight or under a minute old, is the same list.
   if (OPPS_LOADING) return (await OPPS_LOADING).filter(inOpportunities).length;
@@ -5488,8 +5495,11 @@ async function openOpportunityCount() {
   const rows = await openOpportunities(async (verdict, limit) => {
     const q = (sel, extra) => readAllRows('wi_mandates',
       'select=' + sel + '&' + verdict + extra + '&order=id.desc', 'wi.mandates.list', {}, limit);
+    // 7 Dec 2026: the same columns as the Opportunities tab (MANDATE_LIST_COLS). The short list (OPPS_COUNT_COLS) leaves
+    // out fields the category is calculated from: on the same rows it counted 178 where the cards counted 451, whenever
+    // the badge refreshed more than a minute after the Opportunities tab had loaded (on any other tab).
     const [scored, unscored] = await Promise.all([
-      q(OPPS_COUNT_COLS, '&new_qualification=not.is.null'),
+      q(MANDATE_LIST_COLS, '&new_qualification=not.is.null'),
       q(MANDATE_LIST_COLS, '&new_qualification=is.null')
     ]);
     return scored.concat(unscored).sort((a, b) => Number(b.id) - Number(a.id)).slice(0, limit);
@@ -5743,7 +5753,7 @@ RENDER.opps = function (body) {
   // with nothing to score (0%, 0/3).
   // 7 Dec 2026: from the calculated category; a record the rule now rejects (e.g. a manual decision the rule no longer
   // supports) leaves the open sections ('rejected' is in none of them). Its stored decision is unchanged in the database.
-  const modeOf = (m) => { const b = bandOf(m); if (b === 'rejected') return 'rejected'; if (scoreBand(m) === 'matched') return 'matched'; return b === 'low' ? 'low' : b === 'needs_data' ? 'nodata' : 'review'; };
+  const modeOf = oppsModeOf;
   if (oppsMode === 'other') oppsMode = 'low';
   if (!['all', 'matched', 'review', 'low', 'nodata'].includes(oppsMode)) oppsMode = 'all';
   const inMode = (m) => oppsMode === 'all' ? ['matched', 'review'].includes(modeOf(m)) : modeOf(m) === oppsMode;
@@ -5755,7 +5765,6 @@ RENDER.opps = function (body) {
     const nReview  = all.filter(m => modeOf(m) === 'review').length;
     const nLow     = all.filter(m => modeOf(m) === 'low').length;
     const nNoData  = all.filter(m => modeOf(m) === 'nodata').length;
-    const nAlloc   = all.filter(m => m._alloc && !['low', 'nodata'].includes(modeOf(m))).length;
     const bigBtn = (mode, label, count, tone) => {
       const on = oppsMode === mode;
       const b = el('button', {
@@ -5780,13 +5789,6 @@ RENDER.opps = function (body) {
     modeRow.appendChild(sideLink('nodata', 'No data available', nNoData, 'Nothing to score on the platform: 0%, 0 of 3 criteria.'));
     if (['low', 'nodata'].includes(oppsMode)) modeRow.appendChild(el('button', { class: 'btn btn-sm btn-quiet', style: 'align-self:center',
       onclick: () => { oppsMode = 'all'; redrawOpps(); } }, '← Back to Opportunities'));
-    if (OPPS_ALLOC_STATS && OPPS_ALLOC_STATS.file) {
-      const s = OPPS_ALLOC_STATS;
-      modeRow.appendChild(el('p', { class: 'alc-muted', style: 'flex-basis:100%;margin:0;font-size:12.5px' },
-        'Includes the enriched allocator file (' + s.file + ' allocators): ' + s.onCard + ' already on a card here, '
-        + s.ownCard + ' as their own cards (' + nAlloc + ' Matched or Under review)'
-        + (s.outPipeline + s.personRejected ? ', ' + (s.outPipeline + s.personRejected) + ' whose pipeline row is rejected or waiting in To validate' : '') + '.'));
-    }
 
     const F = oppsFilters;
     const anyFilter = !!(F.q || F.country || F.type || F.strategy || F.asset || F.tmin || F.emerging || F.tech);
@@ -9551,7 +9553,8 @@ let askEpoch = 0, askBusy = false;
 // The search context rides after the (trimmed) text, so a long answer cannot
 // push it out: it is what lets "show more" continue from the right row.
 function askHistory() {
-  return ASK_THREAD.slice(-ASK_TURNS).map(t => ({ role: t.role,
+  // 7 Dec 2026: Grok Bot answers stay in the conversation on screen but are not sent to the agent as its own turns.
+  return ASK_THREAD.filter(t => t.role !== 'grok').slice(-ASK_TURNS).map(t => ({ role: t.role,
     text: String(t.text || '').slice(0, 1500) + (t.context ? '\n' + t.context : '') }));
 }
 
@@ -9562,12 +9565,63 @@ function askHistory() {
    in the app: it goes through Supabase with the person's sign-in. Grok Bot cannot change any record this way. */
 function askGrokOn() { try { return localStorage.getItem('taranis.askGrok') === '1'; } catch (_) { return false; } }
 function askGrokPending() { try { const v = JSON.parse(localStorage.getItem('taranis.askGrokPending') || '[]'); return Array.isArray(v) ? v.slice(-10) : []; } catch (_) { return []; } }
-function askGrokKeep(id, q, done) {
+function askGrokKeep(id, q, done, from) {
   try {
-    const list = askGrokPending().filter(p => p.id !== id);
-    if (!done) list.push({ id, q });
+    const list = askGrokPending().filter(p => String(p.id) !== String(id));
+    if (!done) list.push(from ? { id, q, from } : { id, q });
     localStorage.setItem('taranis.askGrokPending', JSON.stringify(list.slice(-10)));
   } catch (_) {}
+}
+/* Where a Grok question was asked (7 Dec 2026): 'ask' (the Ask page toggle) or the launcher panel. Answers open where
+   they were asked: an Ask question in its Ask conversation, a launcher question in the panel. Kept per request id in this
+   browser (the last 50), so a notification clicked later still knows. Older entries without an origin: a launcher
+   question carries the "[Asked from the Taranis app, … tab]" prefix; anything else came from Ask. */
+const GROK_FROM_KEY = 'taranis.grokFrom';
+function grokFromMap() { try { const v = JSON.parse(localStorage.getItem(GROK_FROM_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
+function grokSetFrom(id, from, q) {
+  try { const m = grokFromMap(); m[String(id)] = { from, q: String(q || '').slice(0, 500) };
+    const keys = Object.keys(m); for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete m[k];
+    localStorage.setItem(GROK_FROM_KEY, JSON.stringify(m)); } catch (_) {}
+}
+function grokIsAsk(x) { return !!x && (x.from === 'ask' || (!x.from && !/^\[Asked from the Taranis app/.test(String(x.q || '')))); }
+function grokOrigin(id) {
+  const k = String(id), m = grokFromMap()[k];
+  const p = [...askGrokPending(), ...askGrokUnread()].find(x => String(x.id) === k);
+  const from = (m && m.from) || (p && p.from) || (p && (grokIsAsk(p) ? 'ask' : 'panel')) || 'panel';
+  return { from, q: (p && p.q) || (m && m.q) || '' };
+}
+/* One delivery step for every Grok answer, whoever sees it first (an open bubble's own check or the background check):
+   it acts only while the request is still pending in this browser, so an answer is delivered once. If the person is
+   looking at that answer right now (page in front and focused, its bubble on screen), it is simply shown; otherwise it
+   becomes unread (badge) and is returned for the pop-up and the system notification. */
+function grokOnScreen(id) {
+  if (document.hidden || !document.hasFocus()) return false;
+  const sel = '.grok-bub[data-req="' + String(id).replace(/[^0-9]/g, '') + '"]';
+  for (const host of [$('grok-panel'), $('ask-log')]) {
+    const b = host && host.isConnected ? host.querySelector(sel) : null;
+    if (!b) continue;
+    const r = b.getBoundingClientRect();
+    if (r.bottom > 0 && r.top < innerHeight && r.width > 0) return true;
+  }
+  return false;
+}
+function grokDeliver(id, r) {
+  const p = askGrokPending().find(x => String(x.id) === String(id));
+  if (!p) return null;
+  askGrokKeep(p.id, p.q, true);
+  const from = p.from || (grokIsAsk(p) ? 'ask' : 'panel');
+  grokSetFrom(p.id, from, p.q);
+  if (grokOnScreen(p.id)) return null;
+  const unread = askGrokUnread();
+  if (unread.some(u => String(u.id) === String(p.id))) return null;
+  unread.push({ id: p.id, q: p.q, status: r.status, from });
+  setAskGrokUnread(unread);
+  return { id: p.id, q: p.q, status: r.status, answer: r.answer, error: r.error, from };
+}
+function grokAnnounce(fresh) {
+  if (!fresh.length) return;
+  grokNotify(fresh, askGrokUnread().length);
+  grokSystemNotify(fresh);
 }
 function askGrokGaps(dbText) {
   const t = String(dbText || '').trim();
@@ -9607,7 +9661,56 @@ function grokInline(text, hrefs) {
   if (last < s.length) out.push(document.createTextNode(s.slice(last)));
   return out;
 }
+/* HTML in a Grok answer (8 Dec 2026). If the answer contains HTML tags, they are read in an inert document (DOMParser:
+   no script runs, no image or other resource loads, no handler fires) and turned into the plain Markdown-style text the
+   renderer below already understands: headings, paragraphs, line breaks, lists, bold and http(s) links. Scripts, styles,
+   images, frames, forms and any other active element are dropped with their content; every attribute is ignored except an
+   anchor's href, and only an http(s) href survives. Links to javascript:, data: or vbscript: lose the link and keep their
+   words. Nothing from the answer is ever inserted as HTML: the result is text, rendered with text nodes as before. */
+const GROK_DROP = new Set(['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'img', 'picture', 'svg', 'math',
+  'video', 'audio', 'source', 'track', 'canvas', 'link', 'meta', 'base', 'head', 'title', 'form', 'input', 'button', 'textarea',
+  'select', 'option', 'noscript', 'template', 'applet', 'map', 'area', 'dialog']);
+function grokCleanHtml(text) {
+  let s = String(text || '');
+  // Markdown-style links to a non-web address keep their words only; bare script addresses are removed.
+  s = s.replace(/\[([^\]\n]{1,300})\]\(\s*(?:javascript|vbscript|data):[^\s]*\)/gi, '$1')
+       .replace(/\b(?:javascript|vbscript):[^\s<>"']*/gi, '');
+  if (!/<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i.test(s)) return s;
+  let doc;
+  try { doc = new DOMParser().parseFromString('<!doctype html><body>' + s, 'text/html'); } catch (_) { return s.replace(/<[^>]*>/g, ''); }
+  const out = [];
+  const walk = (n, ctx) => {
+    if (n.nodeType === 3) { out.push(n.nodeValue); return; }
+    if (n.nodeType !== 1) return;
+    const t = n.tagName.toLowerCase();
+    if (GROK_DROP.has(t)) return;
+    const kids = (c) => { for (const k of n.childNodes) walk(k, c || ctx); };
+    const inner = () => { const save = out.length; kids(); return out.splice(save).join('').replace(/\s+/g, ' ').trim(); };
+    if (t === 'br') { out.push('\n'); return; }
+    if (/^h[1-6]$/.test(t)) { const x = inner(); if (x) out.push('\n\n## ' + x + '\n\n'); return; }
+    if (t === 'b' || t === 'strong') { const x = inner(); if (x) out.push(/\*\*/.test(x) ? x : '**' + x + '**'); return; }
+    if (t === 'a') {
+      const x = inner(), h = safeHref(n.getAttribute('href'));
+      out.push(h ? (x && x !== h ? '[' + x.replace(/[\[\]]/g, '') + '](' + h + ')' : h) : x);
+      return;
+    }
+    if (t === 'ul' || t === 'ol') { out.push('\n\n'); kids({ list: t, n: 0 }); out.push('\n\n'); return; }
+    if (t === 'li') {
+      const x = inner(); if (!x) return;
+      const num = ctx && ctx.list === 'ol' ? (++ctx.n) + '. ' : '- ';
+      out.push('\n' + num + x); return;
+    }
+    if (['p', 'div', 'section', 'article', 'blockquote', 'table', 'tr', 'header', 'footer', 'main', 'aside', 'figure', 'pre'].includes(t)) {
+      out.push('\n\n'); kids(); out.push('\n\n'); return;
+    }
+    if (t === 'td' || t === 'th') { kids(); out.push('  '); return; }
+    kids();
+  };
+  for (const k of doc.body.childNodes) walk(k, null);
+  return out.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 function grokAnswerNodes(answer) {
+  answer = grokCleanHtml(answer);
   const hrefs = new Set(), nodes = []; let hasSources = false;
   const ITEM = /^\s*(?:[-*•]|(\d{1,3})[.)])\s+(.*)$/;
   for (const block of String(answer || '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
@@ -9666,15 +9769,21 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-sh' }, 'Sources'));
         body.appendChild(ul);
       } else if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-date' }, 'Grok Bot gave no sources: treat this as unverified.'));
-      askGrokKeep(id, q, true); stopped = true;
+      bub.classList.remove('grok-wait', 'grok-fail'); bub.classList.add('grok-done');
+      grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
     } else if (r.status === 'failed' || r.status === 'expired') {
       status.textContent = (r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.')
         + STANDS;
-      askGrokKeep(id, q, true); stopped = true;
+      bub.classList.remove('grok-wait', 'grok-done'); bub.classList.add('grok-fail');
+      grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
     } else {
+      bub.classList.add('grok-wait');
       status.textContent = r.status === 'taken' ? 'Grok Bot is researching this…' : 'Waiting for Grok Bot to pick this up (it checks in regularly). You can keep working; the answer appears here.';
     }
   };
+  // The background check (checkGrokAnswers) hands a finished row straight to a bubble on screen, so it never waits for
+  // its own next check to say "Answered".
+  bub._grokShow = (r) => { if (!stopped) show(r); };
   const poll = async () => {
     if (stopped || !bub.isConnected) return;
     if (Date.now() - started > ASK_GROK_GIVE_UP_MS) { status.textContent = 'Still waiting for Grok Bot. Open Ask again later to see its answer.'; return; }
@@ -9693,7 +9802,9 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         id = r && r.id;
         if (!id) throw new Error('no request id came back');
         bub.setAttribute('data-req', String(id));
-        askGrokKeep(id, q, false);
+        const from = opts && opts.from === 'ask' ? 'ask' : 'panel';
+        askGrokKeep(id, q, false, from); grokSetFrom(id, from, q);
+        if (opts && opts.thread) opts.thread.id = id;
         if (r.duplicate) status.textContent = 'You asked Grok Bot this a moment ago: showing that request.';
       } catch (e) {
         // 7 Dec 2026: "not available" only when the channel itself is missing (no such function); a server error says so.
@@ -9734,7 +9845,11 @@ RENDER.ask = function (body) {
   // that answer and what it leaves open go to Grok Bot, whose research comes back below it with its sources.
   const grokBox = el('input', { type: 'checkbox', id: 'ask-grok' });
   grokBox.checked = askGrokOn();
-  grokBox.addEventListener('change', () => { try { localStorage.setItem('taranis.askGrok', grokBox.checked ? '1' : '0'); } catch (_) {} });
+  // 7 Dec 2026: the same system-notification setting as the Grok Bot panel (grokSysLine), shown while the toggle is on.
+  const grokSysHost = el('div', { class: 'ask-grok-sys' });
+  const paintGrokSys = () => { clear(grokSysHost); if (grokBox.checked) grokSysHost.appendChild(grokSysLine()); };
+  grokBox.addEventListener('change', () => { try { localStorage.setItem('taranis.askGrok', grokBox.checked ? '1' : '0'); } catch (_) {} paintGrokSys(); });
+  paintGrokSys();
   const grokToggle = el('label', { class: 'ask-grok-toggle', title: 'Also ask Grok Bot. The database answers first; Grok Bot researches what it does not cover and its answer appears below, with sources. Grok Bot cannot change any record.' },
     grokBox, el('span', { class: 'ask-switch', 'aria-hidden': 'true' }), el('span', null, 'Ask Grok Bot'));
 
@@ -9768,7 +9883,7 @@ RENDER.ask = function (body) {
   const bar = el('div', { id: 'ask-bar' }, el('div', { class: 'ask-wrap' }, chips,
     el('div', { id: 'ask-row', class: 'ask-composer' }, input,
       el('div', { class: 'ask-tools' }, modeRow, grokToggle, el('span', { class: 'ask-tools-gap' }), btn)),
-    modeNote));
+    modeNote, grokSysHost));
   setMode('local');
   body.append(el('div', { style: 'display:flex;flex-direction:column;height:100%;min-height:0' }, log, bar));
 
@@ -9799,7 +9914,13 @@ RENDER.ask = function (body) {
         'with \u201Cshow more\u201D or \u201Conly the UK ones\u201D.')));
   }
   // Coming back to Ask: the conversation so far is still there.
+  const askShown = new Set();
   for (const t of ASK_THREAD) {
+    if (t.role === 'grok') {
+      // A Grok Bot question asked here, in its place in the conversation (its answer, or where it stands).
+      if (t.id) { askGrokBot(log, t.q, null, t.id, { from: 'ask' }); askShown.add(String(t.id)); }
+      continue;
+    }
     if (t.role === 'user') {
       log.appendChild(el('div', { class: 'msg me' }, el('div', { class: 'from' }, 'You'), el('div', { class: 'bub' }, t.text)));
     } else {
@@ -9818,8 +9939,19 @@ RENDER.ask = function (body) {
     log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Taranis'),
       el('div', { class: 'bub' }, el('span', { class: 'typing' }, el('i'), el('i'), el('i')))));
   }
-  // Grok Bot questions still open from earlier (also after a refresh) come back with their answers.
-  for (const p of askGrokPending()) askGrokBot(log, p.q, null, p.id);
+  // Grok Bot questions asked here and still open from earlier (also after a refresh) come back with their answers.
+  // Questions from the Grok Bot panel on other tabs stay in that panel.
+  for (const p of askGrokPending()) if (grokIsAsk(p) && !askShown.has(String(p.id))) { askGrokBot(log, p.q, null, p.id, { from: 'ask' }); askShown.add(String(p.id)); }
+  // Answers from Ask that were unread are now on screen here: the count clears for them.
+  if (askShown.size) { const u = askGrokUnread(), rest = u.filter(x => !askShown.has(String(x.id))); if (rest.length !== u.length) setAskGrokUnread(rest); }
+
+  // Sends to Grok Bot from Ask: kept in the conversation (role 'grok') so it stays with its question.
+  function askGrokHere(q, dbText) {
+    const entry = { role: 'grok', id: null, q };
+    ASK_THREAD.push(entry);
+    // The Ask tab may have been redrawn while the agent was answering: use the log on screen.
+    askGrokBot(log.isConnected ? log : ($('ask-log') || log), q, dbText, null, { from: 'ask', thread: entry });
+  }
 
   // The agent's suggested next questions, one tap each.
   function nextChips(list) {
@@ -9864,7 +9996,7 @@ RENDER.ask = function (body) {
       ASK_THREAD.push({ role: 'assistant', text: bub.innerText });
       bub.appendChild(el('div', { class: 'srcs' },
         'From the Taranis database — read directly, no model, nothing invented'));
-      if (grokBox.checked) askGrokBot(log, q, bub.innerText);
+      if (grokBox.checked) askGrokHere(q, bub.innerText);
       log.scrollTop = log.scrollHeight;
       return;
     }
@@ -9900,12 +10032,12 @@ RENDER.ask = function (body) {
         bub.appendChild(el('div', { class: 'srcs' }, 'From the Taranis database — queried: ' + d.sources.join(', ')));
       }
       log.appendChild(m);
-      if (grokBox.checked) askGrokBot(log, q, bub.innerText);
+      if (grokBox.checked) askGrokHere(q, bub.innerText);
     } catch (e) {
       if (epoch !== askEpoch) return;
       wait.remove();
       // The agent failing must not stop Grok Bot: it still gets the question (with no database answer).
-      if (grokBox.checked) askGrokBot(log, q, '');
+      if (grokBox.checked) askGrokHere(q, '');
       const bad = el('div', { class: 'bub', style: 'border-color:var(--bad);color:var(--bad)' },
         el('div', null, e.message),
         el('div', { class: 'acts', style: 'margin-top:10px' },
@@ -11575,20 +11707,41 @@ async function checkGrokAnswers() {
   const rows = await supaRpc('console_grok_answers', { p_ids: pend.map(p => Number(p.id)).filter(n => isFinite(n)) });
   const done = (Array.isArray(rows) ? rows : []).filter(r => r && ['answered', 'failed', 'expired'].includes(r.status));
   if (!done.length) return;
-  const unread = askGrokUnread(), fresh = [];
+  // The same delivery step as an open answer bubble (grokDeliver): once per answer, nothing announced for an answer on
+  // screen, and an id already unread (or handled by another open Taranis tab) is not announced again.
+  const fresh = [];
   for (const r of done) {
-    const p = pend.find(x => String(x.id) === String(r.id)); if (!p) continue;
-    askGrokKeep(p.id, p.q, true);
-    // Already on screen in the open panel: it shows there, no badge and no pop-up.
-    const panel = $('grok-panel');
-    if (panel && panel.querySelector('.grok-bub[data-req="' + String(p.id).replace(/[^0-9]/g, '') + '"]')) continue;
-    // Once per answer: an id already in the unread list (or handled by another open app tab) is not announced again.
-    if (unread.some(u => String(u.id) === String(p.id))) continue;
-    unread.push({ id: p.id, q: p.q, status: r.status });
-    fresh.push({ id: p.id, q: p.q, status: r.status, answer: r.answer, error: r.error });
+    // A bubble already showing this question (panel or Ask) shows the answer now; it delivers it itself (grokDeliver).
+    const sel = '.grok-bub[data-req="' + String(r.id).replace(/[^0-9]/g, '') + '"]';
+    for (const host of [$('grok-panel'), $('ask-log')]) {
+      const bub = host && host.isConnected ? host.querySelector(sel) : null;
+      if (bub && typeof bub._grokShow === 'function') bub._grokShow(r);
+    }
+    const f = grokDeliver(r.id, r); if (f) fresh.push(f);
   }
-  setAskGrokUnread(unread);
-  if (fresh.length) { grokNotify(fresh, unread.length); grokSystemNotify(fresh); }
+  paintGrokBadge();
+  grokAnnounce(fresh);
+}
+/* Opens an answer where it was asked (7 Dec 2026): the Ask conversation for an Ask question, the panel otherwise. Used by
+   the pop-up, the launcher, the system notification and a Taranis link opened from it (?grok=<id>). */
+function openGrokAnswer(id) {
+  const k = String(id).replace(/[^0-9]/g, ''); if (!k) return;
+  const o = grokOrigin(k);
+  if (o.from !== 'ask') { openGrokPanel({ focusId: k }); return; }
+  setAskGrokUnread(askGrokUnread().filter(u => String(u.id) !== k));
+  if (!ASK_THREAD.some(t => t.role === 'grok' && String(t.id) === k))
+    ASK_THREAD.push({ role: 'grok', id: k, q: o.q || 'Your Grok Bot question (request ' + k + ')' });
+  if ($('grok-panel')) closeGrokPanel(false);
+  const focus = () => {
+    const log = $('ask-log'); if (!log) return false;
+    let b = log.querySelector('.grok-bub[data-req="' + k + '"]');
+    if (!b) { askGrokBot(log, o.q || 'Your Grok Bot question (request ' + k + ')', null, k, { from: 'ask' }); b = log.querySelector('.grok-bub[data-req="' + k + '"]'); }
+    if (!b) return false;
+    b.scrollIntoView({ block: 'center' }); b.classList.add('grok-hit'); setTimeout(() => b.classList.remove('grok-hit'), 2600);
+    return true;
+  };
+  if (current === 'ask' && $('ask-log')) { focus(); setTimeout(focus, 1200); return; }
+  go('ask'); setTimeout(focus, 300); setTimeout(focus, 1500);
 }
 /* System notifications (7 Dec 2026). Native Notifications API, only after the person turns them on with a click in the
    Grok Bot panel (never asked on load), and only while Taranis is in the background or not focused (in front, the in-app
@@ -11617,7 +11770,7 @@ async function grokSystemNotify(items) {
   let sent = 0;
   for (const it of items) {
     if (!grokSysSentOnce(it.id)) continue;
-    const tab = (/^\[Asked from the Taranis app, (.*?) tab\]/.exec(String(it.q || '')) || [])[1];
+    const tab = it.from === 'ask' ? 'Ask' : (/^\[Asked from the Taranis app, (.*?) tab\]/.exec(String(it.q || '')) || [])[1];
     const title = it.status === 'answered' ? 'Grok Bot answered' : 'Grok Bot could not answer';
     const body = (tab ? 'Your question from the ' + tab + ' tab' : 'Your question') + (it.status === 'answered' ? ' has an answer.' : ' did not get an answer.') + ' Click to open it in Taranis.';
     const opts = { body, tag: 'grok-' + it.id, icon: './icon-192.png', badge: './icon-192.png', data: { grokId: String(it.id) } };
@@ -11625,7 +11778,7 @@ async function grokSystemNotify(items) {
       const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
       if (reg && reg.active) { await reg.showNotification(title, opts); sent++; continue; }
       const n = new Notification(title, opts);
-      n.onclick = () => { try { window.focus(); } catch (_) {} n.close(); openGrokPanel({ focusId: String(it.id) }); };
+      n.onclick = () => { try { window.focus(); } catch (_) {} n.close(); openGrokAnswer(it.id); };
       sent++;
     } catch (_) { /* unsupported here (e.g. a phone browser without the worker): the in-app pop-up still shows */ }
   }
@@ -11648,7 +11801,7 @@ function grokSysLine() {
 }
 /* The pop-up (7 Dec 2026): compact, bottom right (full width at the bottom on phones), never blocks the page. Shows what came
    back, a short preview, and opens the panel at that answer. Built from text nodes only (the answer is external text). */
-const grokPlain = (s) => String(s || '').replace(/^\[Asked from the Taranis app, [^\]]*\]\s*/, '').replace(/\n{2,}Sources?:[\s\S]*$/i, '')
+const grokPlain = (s) => grokCleanHtml(s).replace(/^\[Asked from the Taranis app, [^\]]*\]\s*/, '').replace(/\n{2,}Sources?:[\s\S]*$/i, '')
   .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1').replace(/\*\*/g, '').replace(/^\s*#{1,6}\s+(.*)$/gm, '$1:')
   .replace(/^\s*(?:[-*•]|\d{1,3}[.)])\s+/gm, '').replace(/:\s*\n/g, ': ').replace(/\s+/g, ' ').trim();
 const grokCut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s;
@@ -11656,7 +11809,7 @@ function grokNotify(items, unreadCount) {
   const old = $('grok-pop'); if (old) old.remove();
   const it = items[items.length - 1];
   const ok = it.status === 'answered';
-  const open = () => { pop.remove(); openGrokPanel({ focusId: it.id }); };
+  const open = () => { pop.remove(); openGrokAnswer(it.id); };
   const pop = el('aside', { id: 'grok-pop', class: 'grok-pop' + (ok ? '' : ' warn'), role: 'status', 'aria-live': 'polite' },
     el('div', { class: 'grok-pop-h' },
       el('span', { class: 'grok-pop-ic', 'aria-hidden': 'true' }, '✦'),
@@ -14255,14 +14408,14 @@ function start() {
       document.addEventListener('visibilitychange', () => { if (!document.hidden && session && !DEMO) poll(); });
       // A click on a system notification (sw.js) for an open Taranis window: open that answer here.
       if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
-        if (e.data && e.data.type === 'grok-open' && /^\d+$/.test(String(e.data.id))) openGrokPanel({ focusId: String(e.data.id) });
+        if (e.data && e.data.type === 'grok-open' && /^\d+$/.test(String(e.data.id))) openGrokAnswer(e.data.id);
       });
     }
     // Opened from a system notification when no Taranis window was open (sw.js opens ./?grok=<id>).
     const gid = new URLSearchParams(location.search).get('grok');
     if (gid && /^\d+$/.test(gid)) {
       try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
-      setTimeout(() => openGrokPanel({ focusId: gid }), 600);
+      setTimeout(() => openGrokAnswer(gid), 600);
     }
   } else {
     counts.today = 3; counts.approvals = 2; paintCounts();
