@@ -1691,7 +1691,7 @@ function openGrokPanel(opts) {
     const q = ta.value.trim();
     if (q.length < 3) { ta.focus(); return; }
     if (empty.isConnected) empty.remove();
-    log.appendChild(el('div', { class: 'msg me' }, el('div', { class: 'from' }, 'You'), el('div', { class: 'bub' }, q)));
+    // 8 Dec 2026: the question shows once, as the "Your question" card of its conversation.
     // The tab's name travels with the question so the answering bot knows where it was asked; nothing else from the page.
     askGrokBot(log, '[Asked from the Taranis app, ' + (t.title || 'Taranis') + ' tab] ' + q, '', null, { noDb: true });
     ta.value = '';
@@ -9812,7 +9812,7 @@ function grokInline(text, hrefs) {
   let last = 0, m;
   const s = String(text);
   while ((m = re.exec(s))) {
-    if (m.index > last) out.push(document.createTextNode(s.slice(last, m.index)));
+    if (m.index > last) out.push(...grokText(s.slice(last, m.index)));
     if (m[2]) { const h = safeHref(m[2]); if (h) hrefs.add(h); out.push(safeLink(m[2], m[1])); last = re.lastIndex; }
     else if (m[3]) {
       // Trailing punctuation belongs to the sentence, not the URL (a closing bracket only when the URL has no opening one).
@@ -9823,7 +9823,7 @@ function grokInline(text, hrefs) {
       last = re.lastIndex;
     } else { out.push(el('strong', null, m[4])); last = re.lastIndex; }
   }
-  if (last < s.length) out.push(document.createTextNode(s.slice(last)));
+  if (last < s.length) out.push(...grokText(s.slice(last)));
   return out;
 }
 /* HTML in a Grok answer (8 Dec 2026). If the answer contains HTML tags, they are read in an inert document (DOMParser:
@@ -9928,9 +9928,11 @@ function grokAnswerNodes(answer) {
       for (const l of lines) list.appendChild(el('li', null, grokInline(ITEM.exec(l)[2], hrefs)));
       nodes.push(list);
     } else {
+      // 8 Dec 2026: an opening "Summary:" / "Short answer:" paragraph is set apart as the summary.
+      const lead = /^\s*\**(executive summary|summary|short answer|in short|bottom line|key finding)\**\s*:\s*/i.exec(lines[0]);
       const p = el('p');
-      lines.forEach((l, i) => { if (i) p.appendChild(el('br')); for (const n of grokInline(l.trim(), hrefs)) p.appendChild(n); });
-      nodes.push(p);
+      lines.forEach((l, i) => { if (i) p.appendChild(el('br')); for (const n of grokInline((i === 0 && lead ? l.slice(lead[0].length) : l).trim(), hrefs)) p.appendChild(n); });
+      nodes.push(lead && !nodes.length ? el('div', { class: 'grok-summary' }, el('div', { class: 'grok-summary-l' }, lead[1].replace(/^./, c => c.toUpperCase())), p) : p);
     }
   }
   return { nodes, hrefs, hasSources };
@@ -10006,6 +10008,266 @@ function grokSetStatus(node, kind, text, sub) {
       el('span', { class: 'gs-txt' }, text, sub ? el('span', { class: 'gs-sub' }, sub) : null));
   } else node.append(el('span', { class: 'gs-txt' }, text, sub ? el('span', { class: 'gs-sub' }, sub) : null));
 }
+function grokQIcon() {
+  return svgEl('svg', { class: 'grok-q-ic', viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' },
+    [svgEl('path', { d: 'M8 2.5a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z' }), svgEl('path', { d: 'M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4' })]);
+}
+function grokWhen(iso) {
+  const d = new Date(iso); if (!isFinite(d)) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+/* Grok Bot research layout (8 Dec 2026, user). Allocator research written as numbered investors, each with a status
+   (QUALIFIES / PROBABLE / BORDERLINE / EXCLUDED) and "Key: value" lines, is shown as an executive summary, small charts
+   built only from values the answer states, a comparison table and one expandable card per investor; the excluded list,
+   caveats and sources follow, and the original answer stays available in full at the end. Nothing is inferred: a value
+   the answer does not give shows as "Not stated"; a value with a second figure in brackets is marked "Sources differ".
+   Everything is built from text nodes (grokInline / grokText); links only through safeHref. Any other answer: null. */
+const GROK_ST = { QUALIFIES: 'q', QUALIFIED: 'q', PROBABLE: 'p', BORDERLINE: 'b', EXCLUDED: 'x' };
+const GROK_ST_LABEL = { q: 'Qualifies', p: 'Probable', b: 'Borderline', x: 'Excluded' };
+function grokStChip(c) { return el('span', { class: 'grok-st st-' + c }, GROK_ST_LABEL[c]); }
+const GROK_STRATS = [
+  ['Long/short equity', /(?:long\/short|l\/s|long-short)\s+equity|equity\s+long\/short/i],
+  ['Technology / AI', /\btech(?:nology)?\b|\bAI\b/],
+  ['Equity market neutral', /equity\s+market[- ]neutral/i],
+  ['Low net / market neutral', /\blow[- ]net\b|(?<!equity\s)\bmarket[- ]neutral/i],
+  ['Quant', /\bquant/i], ['Statistical arbitrage', /\bstat(?:istical)?\.?\s*arb/i],
+  ['Arbitrage', /(?<!stat\s)\barbitrage\b/i], ['Macro', /\bmacro\b/i], ['Credit', /\bcredit\b/i], ['CTA', /\bCTA\b/],
+  ['Relative value', /relative\s+value/i], ['Multi-strategy', /multi[- ]strateg/i], ['Event driven', /event[- ]driven/i],
+  ['ILS / cat bonds', /\bILS\b|cat(?:astrophe)?\s+bond/i]];
+// Amount in a phrase: "USD 5.3bn", "about $4bn", "USD 1-2.5bn", "USD 370m" -> { lo, hi, approx } in units, or null.
+function grokMoney(s) {
+  const m = /(\d[\d,]*(?:\.\d+)?)(?:\s?[-–]\s?(\d[\d,]*(?:\.\d+)?))?\s?(bn|billion|B|mn|million|m|M)\b/.exec(String(s || ''));
+  if (!m) return null;
+  const k = /^(bn|billion|B)$/.test(m[3]) ? 1e9 : 1e6, n = (x) => parseFloat(x.replace(/,/g, '')) * k;
+  return { lo: n(m[1]), hi: m[2] ? n(m[2]) : n(m[1]), approx: /\b(about|approx\w*|around|roughly|estimated)\b|~|≈/i.test(String(s).slice(0, m.index + 2)) };
+}
+function grokMoneyText(v) {
+  const f = (x) => x >= 1e9 ? (+(x / 1e9).toFixed(x < 1e10 ? 2 : 1)) + 'bn' : (+(x / 1e6).toFixed(0)) + 'm';
+  return (v.approx ? '≈ ' : '') + (v.lo === v.hi ? f(v.lo) : f(v.lo).replace(/bn$|m$/, '') + '–' + f(v.hi));
+}
+// Words and numbers inside answer text: statuses become small labels, amounts and percentages are emphasised.
+const GROK_TEXT_RE = /\b(QUALIFIES|QUALIFIED|PROBABLE|BORDERLINE|EXCLUDED)\b|((?:(?:USD|EUR|GBP|CHF|US\$)\s?|[$€£])\d[\d,]*(?:\.\d+)?(?:\s?[-–]\s?\d[\d,]*(?:\.\d+)?)?\s?(?:bn|billion|mn|million|[BMKbmk])?\b|\b\d[\d,]*(?:\.\d+)?\s?(?:bn|billion|mn|million)\b|\b\d+(?:\.\d+)?%)/g;
+function grokText(s) {
+  const out = []; let last = 0, m; s = String(s); GROK_TEXT_RE.lastIndex = 0;
+  while ((m = GROK_TEXT_RE.exec(s))) {
+    if (m.index > last) out.push(document.createTextNode(s.slice(last, m.index)));
+    out.push(m[1] ? grokStChip(GROK_ST[m[1]]) : el('span', { class: 'grok-num' }, m[2]));
+    last = GROK_TEXT_RE.lastIndex;
+  }
+  if (last < s.length) out.push(document.createTextNode(s.slice(last)));
+  return out;
+}
+// Names in a sentence of the excluded list: "SCERS (1 Dec 2026) and OpenArc (1 Dec 2026) name no strategy" -> 2 names.
+function grokExcludedNames(seg) {
+  const words = seg.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().split(' '), names = [];
+  let curName = [];
+  for (const w of words) {
+    if (/^(and|&)$/i.test(w)) { if (curName.length) names.push(curName.join(' ')); curName = []; continue; }
+    if (/^(of|the|de|du|la|von|van)$/.test(w) && curName.length) { curName.push(w); continue; }
+    if (/^[A-Z0-9"'“]/.test(w)) { curName.push(w.replace(/[,:]$/, '')); if (/[,:]$/.test(w)) break; continue; }
+    break;
+  }
+  if (curName.length) names.push(curName.join(' '));
+  return names.filter(n => n.length > 1);
+}
+function grokResearch(answer, meta) {
+  const text = grokCleanHtml(answer).replace(/\r\n?/g, '\n');
+  const ENTRY = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(\d{1,2})[).]\s+(.+?)\s*$/;
+  const STAT = /\s*(?:[-–—:|]|\()\s*\**\s*(QUALIFIES|QUALIFIED|PROBABLE|BORDERLINE|EXCLUDED)\s*\**\)?\s*\**\s*$/i;
+  const SECTION = /^\s*(?:#{1,6}\s*)?\**([A-Z][A-Za-z ,/&'-]{2,40}?)\**\s*:\s*(.*)$/;
+  const BULLET = /^\s*[-*•]\s+(.*)$/;
+  const intro = [], entries = [], sections = [];
+  let cur = null, sec = null, m;
+  for (const raw of text.split('\n')) {
+    const l = raw.replace(/\s+$/, '');
+    if ((m = ENTRY.exec(l)) && !sec) {
+      const st = STAT.exec(m[2]);
+      cur = { n: +m[1], name: (st ? m[2].slice(0, st.index) : m[2]).replace(/\*\*/g, '').trim(), st: st ? GROK_ST[st[1].toUpperCase()] : null, lines: [] };
+      entries.push(cur); continue;
+    }
+    if (cur && (m = BULLET.exec(l))) { cur.lines.push(m[1].trim()); continue; }
+    if (!l.trim()) { if (cur) cur.gap = true; if (sec) sec.gap = true; continue; }
+    // Right under an investor, a "Key: value" line is one of its fields unless it opens a known closing section.
+    const closing = (m = SECTION.exec(l)) && /^(checked|excluded|also (checked|considered)|caveats?|sources?|notes?|limitations?|method)/i.test(m[1]);
+    if (cur && !cur.gap && !closing) { cur.lines.push(l.trim()); continue; }
+    if (entries.length && (m = SECTION.exec(l)) && !/^https?$/i.test(m[1])) {
+      cur = null; sec = { title: m[1].trim(), text: m[2] ? [m[2].trim()] : [], items: [] }; sections.push(sec); continue;
+    }
+    if (sec) { if ((m = BULLET.exec(l))) sec.items.push(m[1].trim()); else sec.text.push(l.trim()); continue; }
+    if (cur && !cur.gap) { cur.lines.push(l.trim()); continue; }
+    if (cur) { cur = null; sec = { title: '', text: [l.trim()], items: [] }; sections.push(sec); continue; }
+    intro.push(l.trim());
+  }
+  if (entries.length < 2 || entries.filter(e => e.st || e.lines.length >= 3).length < 2) return null;
+
+  const hrefs = new Set();
+  const inl = (s) => grokInline(s, hrefs);
+  const KV = /^\**([A-Za-z][A-Za-z /&()'.-]{1,40}?)\**\s*:\s+(.*)$/;
+  for (const e of entries) {
+    e.kv = e.lines.map(t => { const x = KV.exec(t); return x && !/^https?$/i.test(x[1]) ? { k: x[1].trim(), v: x[2].trim() } : { k: '', v: t }; });
+    const get = (re) => e.kv.find(x => re.test(x.k));
+    const url = (x) => { const u = x && /https?:\/\/[^\s)<>"']+/.exec(x.v); return u ? safeHref(u[0].replace(/[.,;]+$/, '')) : null; };
+    e.f = { aum: get(/^aum\b|assets/i), loc: get(/location|based|headquarter|^hq$/i), type: get(/type/i), ticket: get(/ticket/i),
+      intent: get(/intention/i), crit: get(/criteria|requirement/i), wi: get(/with intelligence|^wi$/i), ic: get(/iconnections/i), pq: get(/preqin/i) };
+    e.aumMain = e.f.aum ? e.f.aum.v.split('[')[0] : '';
+    e.money = grokMoney(e.aumMain);
+    e.aumOther = e.f.aum && /\[([^\]]+)\]/.exec(e.f.aum.v) ? /\[([^\]]+)\]/.exec(e.f.aum.v)[1] : '';
+    e.country = e.f.loc ? e.f.loc.v.replace(/\([^)]*\)/g, '').split(',').pop().trim().replace(/^(USA|United States(?: of America)?|U\.S\.)$/i, 'US') : '';
+    e.typeShort = e.f.type ? e.f.type.v.replace(/\([^)]*\)/g, '').trim() : '';
+    const dm = e.f.intent && /^\s*((?:\d{1,2}\s+)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4})(\s*\([^)]{1,40}\))?/i.exec(e.f.intent.v);
+    e.intentDate = dm ? (dm[1] + (dm[2] || '')).trim() : '';
+    const stratText = (e.f.intent ? e.f.intent.v : '') + ' ' + e.kv.filter(x => /strateg/i.test(x.k)).map(x => x.v).join(' ');
+    e.strats = GROK_STRATS.filter(([, re]) => re.test(stratText)).map(([n]) => n);
+    const all = e.kv.map(x => x.v).join(' ');
+    const emNo = /\bno emerging managers?\b|emerging managers?\s*:\s*no\b/i.test(all), emYes = /open to emerging managers?|emerging managers?\s*:\s*yes\b|emerging managers? welcome/i.test(all);
+    e.em = emNo && emYes ? 'Conflicting' : emNo ? 'No' : emYes ? 'Open' : 'Not stated';
+    e.wiUrl = url(e.f.wi); e.icUrl = url(e.f.ic);
+    e.ic = e.icUrl ? 'yes' : (e.f.ic && /\bno\b/i.test(e.f.ic.v) ? 'no' : 'unknown');
+    const pqText = [e.f.ic && e.f.ic.v, e.f.pq && e.f.pq.v].filter(Boolean).join(' ');
+    const pqName = /External Allocators[^"“]*?as\s+["“]([^"”]+)["”]/i.exec(pqText);
+    e.pq = /no (?:results?|match)[^.;]*External Allocators|External Allocators[^.;"]*:\s*no\b/i.test(pqText) ? 'no'
+      : pqName || /External Allocators|Preqin/i.test(pqText) ? 'yes' : 'unknown';
+    e.pqName = pqName ? pqName[1] : '';
+  }
+  // Excluded: investors marked so, plus the "checked and excluded" sentences (names counted from each).
+  const exSec = sections.find(s => /exclu/i.test(s.title));
+  const exRows = exSec ? [...exSec.text.join(' ').split(/;\s*/), ...exSec.items].map(t => t.trim().replace(/\.$/, '')).filter(Boolean)
+    .map(t => ({ t, names: grokExcludedNames(t) })) : [];
+  const count = { q: 0, p: 0, b: 0, x: 0 };
+  for (const e of entries) if (e.st) count[e.st]++;
+  count.x += exRows.reduce((a, r) => a + Math.max(1, r.names.length), 0);
+  const nodes = [];
+
+  // A. Executive summary.
+  const summary = intro.join('\n').replace(/^\s*\**(executive summary|summary|short answer|in short)\**\s*:\s*/i, '').trim();
+  const asked = String((meta && meta.asked) || '') + ' ' + summary;
+  const win = /last\s+(\d+)\s+days/i.exec(asked), after = /on\/after\s+([^),;]+)/i.exec(asked);
+  const total = count.q + count.p + count.b + count.x;
+  const tiles = el('div', { class: 'grok-tiles' });
+  for (const c of ['q', 'p', 'b', 'x']) tiles.appendChild(el('div', { class: 'grok-tile st-' + c }, el('b', null, String(count[c])), grokStChip(c)));
+  const bar = el('div', { class: 'grok-stbar', role: 'img', 'aria-label': ['q', 'p', 'b', 'x'].map(c => count[c] + ' ' + GROK_ST_LABEL[c].toLowerCase()).join(', ') });
+  for (const c of ['q', 'p', 'b', 'x']) if (count[c]) bar.appendChild(el('span', { class: 'st-' + c, style: 'flex:' + count[c], title: GROK_ST_LABEL[c] + ': ' + count[c] }));
+  const metaLine = [meta && meta.answeredAt ? 'Researched ' + grokWhen(meta.answeredAt).split(',')[0] : '',
+    win ? 'Window: last ' + win[1] + ' days' + (after ? ' (on or after ' + after[1].trim() + ')' : '') : ''].filter(Boolean).join(' · ');
+  const sumBox = el('section', { class: 'grok-exec', 'aria-label': 'Executive summary' },
+    el('div', { class: 'grok-sec-h' }, 'Executive summary'), tiles, total ? bar : null,
+    metaLine ? el('div', { class: 'grok-meta' }, metaLine) : null);
+  for (const para of summary.split(/\n{2,}|\n/).filter(Boolean)) sumBox.appendChild(el('p', null, inl(para)));
+  nodes.push(sumBox);
+
+  // C. At a glance: AUM comparison (only stated values), where they are and what they are.
+  const withMoney = entries.filter(e => e.money);
+  if (withMoney.length >= 2) {
+    const max = Math.max(...withMoney.map(e => e.money.hi));
+    const fig = el('figure', { class: 'grok-aum' }, el('figcaption', null, 'Assets under management, as stated (the first figure each investor lists)'));
+    // Largest first (by the top of a range); investors with no stated AUM last, marked as not stated.
+    const byAum = entries.slice().sort((a, b) => (b.money ? b.money.hi : -1) - (a.money ? a.money.hi : -1));
+    for (const e of byAum) {
+      const v = e.money, row = el('div', { class: 'grok-aum-row', title: e.name + ': ' + (e.f.aum ? e.f.aum.v : 'not stated') });
+      const track = el('div', { class: 'grok-aum-track' });
+      if (v) {
+        if (v.lo !== v.hi) track.appendChild(el('span', { class: 'grok-aum-bar range', style: 'left:' + (v.lo / max * 100).toFixed(1) + '%;width:' + Math.max(1, (v.hi - v.lo) / max * 100).toFixed(1) + '%' }));
+        else track.appendChild(el('span', { class: 'grok-aum-bar' + (v.approx ? ' approx' : ''), style: 'width:' + Math.max(1, v.lo / max * 100).toFixed(1) + '%' }));
+      }
+      row.append(el('span', { class: 'grok-aum-n' }, e.name), track,
+        el('span', { class: 'grok-aum-v' }, v ? grokMoneyText(v) : 'Not stated', e.aumOther ? el('span', { class: 'grok-flag', title: 'Other sources: ' + e.aumOther }, 'Sources differ') : null));
+      fig.appendChild(row);
+    }
+    fig.appendChild(el('div', { class: 'grok-note-s' }, '≈ approximate; a light bar is a range. Other sources’ figures are in each investor’s card.'));
+    nodes.push(el('section', { class: 'grok-glance', 'aria-label': 'At a glance' }, el('div', { class: 'grok-sec-h' }, 'At a glance'), fig,
+      grokDist('Location', entries.map(e => e.country)), grokDist('Investor type', entries.map(e => e.typeShort))));
+  }
+
+  // Comparison table and strategies named.
+  const order = { q: 0, p: 1, b: 2, x: 3 };
+  const ranked = entries.slice().sort((a, b) => (order[a.st] ?? 4) - (order[b.st] ?? 4));
+  const na = (s) => s ? s : el('span', { class: 'grok-na' }, 'Not stated');
+  const tbl = el('table', { class: 'grok-tbl' }, el('thead', null, el('tr', null, ...['Investor', 'Status', 'AUM', 'Type', 'Location', 'Ticket', 'Intention', 'Emerging managers'].map(h => el('th', { scope: 'col' }, h)))));
+  const tb = el('tbody'); tbl.appendChild(tb);
+  for (const e of ranked) tb.appendChild(el('tr', null, el('th', { scope: 'row' }, e.name), el('td', null, e.st ? grokStChip(e.st) : na('')),
+    el('td', null, e.money ? grokMoneyText(e.money) : na('')), el('td', null, na(e.typeShort)), el('td', null, na(e.f.loc && e.f.loc.v.replace(/\([^)]*\)/g, '').trim())),
+    el('td', null, na(e.f.ticket && e.f.ticket.v)), el('td', null, na(e.intentDate)), el('td', null, grokEm(e.em))));
+  const allStrats = GROK_STRATS.map(([n]) => n).filter(n => entries.some(e => e.strats.includes(n)));
+  const cmp = el('details', { class: 'grok-fold', open: '' }, el('summary', null, 'Comparison'), el('div', { class: 'grok-scroll' }, tbl));
+  if (allStrats.length) {
+    const st = el('table', { class: 'grok-tbl grok-matrix' }, el('caption', null, 'Strategies mentioned in each investor’s intention notes'),
+      el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Investor'), ...allStrats.map(s => el('th', { scope: 'col' }, s)))));
+    const sb = el('tbody'); st.appendChild(sb);
+    for (const e of entries) sb.appendChild(el('tr', null, el('th', { scope: 'row' }, e.name),
+      ...allStrats.map(s => e.strats.includes(s) ? el('td', { class: 'yes' }, el('span', { 'aria-label': 'named', title: s }, '●')) : el('td', { class: 'no' }, el('span', { 'aria-label': 'not named' }, '·')))));
+    cmp.appendChild(el('div', { class: 'grok-scroll' }, st));
+  }
+  nodes.push(cmp);
+
+  // B. Investor cards (closed: name, status and the three key facts; open: everything the answer says about it).
+  nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, 'Investors (' + entries.length + ')'));
+  for (const e of entries) {
+    const fact = (k, v, flag) => el('div', { class: 'grok-fact' }, el('span', { class: 'k' }, k), el('span', { class: 'v' }, v || el('span', { class: 'grok-na' }, 'Not stated'), flag || null));
+    const tag = (x) => {
+      const t = [];
+      if (/intention/i.test(x.k)) t.push(['Reported intention', 'rep']);
+      if (/not provided|not yet set|cannot be confirmed|not stated|not shown|unknown/i.test(x.v)) t.push(['To confirm', 'conf']);
+      if ((/^aum\b|assets/i.test(x.k) && /\[[^\]]*\d/.test(x.v)) || /Preqin says|per WI[^.;]*per Preqin|per Preqin[^.;]*per WI/i.test(x.v)) t.push(['Sources differ', 'diff']);
+      return t.map(([l, c]) => el('span', { class: 'grok-ev ev-' + c }, l));
+    };
+    const ev = el('dl', { class: 'grok-evid' });
+    for (const x of e.kv) ev.append(el('dt', null, x.k || 'Note', ...tag(x)), el('dd', null, inl(x.v)));
+    const links = el('div', { class: 'grok-links' },
+      e.wiUrl ? el('a', { href: e.wiUrl, target: '_blank', rel: 'noopener noreferrer', class: 'grok-lk' }, 'With Intelligence profile') : el('span', { class: 'grok-lk off' }, 'With Intelligence: not stated'),
+      e.icUrl ? el('a', { href: e.icUrl, target: '_blank', rel: 'noopener noreferrer', class: 'grok-lk' }, 'iConnections profile')
+        : el('span', { class: 'grok-lk off' }, e.ic === 'no' ? 'No iConnections profile' : 'iConnections: not stated'),
+      el('span', { class: 'grok-lk' + (e.pq === 'yes' ? ' pq' : ' off') }, e.pq === 'yes' ? 'Preqin (iConnections External Allocators)' + (e.pqName ? ': “' + e.pqName + '”' : '')
+        : e.pq === 'no' ? 'No Preqin record' : 'Preqin: not stated'));
+    if (e.wiUrl) hrefs.add(e.wiUrl); if (e.icUrl) hrefs.add(e.icUrl);
+    const card = el('details', { class: 'grok-inv' + (e.st ? ' st-' + e.st : '') },
+      el('summary', null, el('span', { class: 'grok-inv-n' }, String(e.n)),
+        el('span', { class: 'grok-inv-t' }, el('strong', { class: 'grok-inv-name' }, e.name),
+          el('span', { class: 'grok-inv-sub' }, [e.money ? 'AUM ' + grokMoneyText(e.money) : '', e.country, e.typeShort].filter(Boolean).join(' · '))),
+        e.st ? grokStChip(e.st) : null),
+      el('div', { class: 'grok-inv-b' },
+        el('div', { class: 'grok-facts' },
+          fact('AUM', e.aumMain.trim(), e.aumOther ? el('span', { class: 'grok-sub-v' }, 'Other sources: ' + e.aumOther) : null),
+          fact('Location', e.f.loc && e.f.loc.v), fact('Investor type', e.f.type && e.f.type.v), fact('Ticket size', e.f.ticket && e.f.ticket.v),
+          fact('Hedge fund intention', e.intentDate), fact('Emerging managers', grokEm(e.em))),
+        e.strats.length ? el('div', { class: 'grok-chips-row' }, el('span', { class: 'k' }, 'Strategies mentioned'), ...e.strats.map(s => el('span', { class: 'grok-chip' }, s))) : null,
+        links,
+        el('div', { class: 'grok-sec-h' }, 'Research and evidence'), ev));
+    nodes.push(card);
+  }
+
+  // D. The rest: excluded, caveats, sources, anything else; then the original answer in full.
+  let hasSources = false;
+  for (const s of sections) {
+    if (s === exSec) {
+      const ul = el('ul', { class: 'grok-exl' });
+      for (const r of exRows) ul.appendChild(el('li', null, grokStChip('x'), el('span', null, inl(r.t))));
+      nodes.push(el('details', { class: 'grok-fold' },el('summary', null, (s.title || 'Excluded') + ' (' + exRows.reduce((a, r) => a + Math.max(1, r.names.length), 0) + ')'), ul));
+    } else if (/^sources?$/i.test(s.title)) {
+      hasSources = true;
+      const ul = el('ul', { class: 'grok-srcs' });
+      for (const t of [...s.text, ...s.items]) ul.appendChild(el('li', null, inl(t)));
+      nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, 'Sources'), ul);
+    } else if (/caveat|note|limitation|warning/i.test(s.title)) {
+      nodes.push(el('div', { class: 'grok-caveat' }, el('b', null, s.title + ': '), inl([...s.text, ...s.items].join(' '))));
+    } else {
+      if (s.title) nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, s.title));
+      for (const t of s.text) nodes.push(el('p', null, inl(t)));
+      if (s.items.length) nodes.push(el('ul', { class: 'grok-list' }, ...s.items.map(t => el('li', null, inl(t)))));
+    }
+  }
+  const orig = el('details', { class: 'grok-fold grok-orig' }, el('summary', null, 'Original answer, as written'));
+  for (const n of grokAnswerNodes(answer).nodes) orig.appendChild(n);
+  nodes.push(orig);
+  return { nodes, hrefs, hasSources, research: true };
+}
+function grokEm(v) { return el('span', { class: 'grok-em em-' + v.toLowerCase().replace(/\s+/g, '-') }, v); }
+function grokDist(label, values) {
+  const counts = new Map();
+  for (const v of values) if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  if (counts.size < 1) return null;
+  return el('div', { class: 'grok-dist' }, el('span', { class: 'k' }, label),
+    ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => el('span', { class: 'grok-chip' }, k, el('b', null, ' ' + n))));
+}
 const GROK_KEEP_WORKING = 'You can keep working; the answer will appear here.';
 const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
 function askGrokBot(log, q, dbText, existingId, opts) {
@@ -10016,8 +10278,13 @@ function askGrokBot(log, q, dbText, existingId, opts) {
   const body = el('div', { class: 'grok-body' });
   // 8 Dec 2026: the source of the question is a small icon (tooltip "Asked from …"), not the long technical prefix.
   const qs = grokSource(q, (opts && opts.from === 'ask') || !(opts && opts.noDb));
-  const qText = el('span', { class: 'grok-qt' }, qs.text);
-  const qBox = el('div', { class: 'grok-q' }, grokSrcBadge(qs.src), qText);
+  // 8 Dec 2026 (user): one conversation container with two cards, "Your question" (neutral) and the Grok Bot answer
+  // (light blue, the Grok Bot mark first, the date under the name). The question card stays pinned at the top of the
+  // conversation while a long answer scrolls under it.
+  const qText = el('div', { class: 'grok-qt' }, qs.text);
+  const qBox = el('div', { class: 'grok-q' },
+    el('div', { class: 'grok-q-h' }, grokQIcon(), el('span', { class: 'grok-q-lbl' }, 'Your question'), grokSrcBadge(qs.src)),
+    qText);
   if (qs.text.length > 240) {
     qBox.classList.add('grok-clamp');
     const more = el('button', { type: 'button', class: 'grok-more', 'aria-expanded': 'false' }, 'Show the full question');
@@ -10025,10 +10292,13 @@ function askGrokBot(log, q, dbText, existingId, opts) {
       more.textContent = open ? 'Show the full question' : 'Show less'; });
     qBox.appendChild(more);
   }
-  const bub = el('div', { class: 'bub grok-bub grok-wait', 'data-req': existingId ? String(existingId) : null },
-    el('div', { class: 'grok-h' }, grokMark('m'), el('span', { class: 'grok-name' }, 'Grok Bot'),
+  const when = el('div', { class: 'grok-adate' });
+  const aCard = el('section', { class: 'grok-a', 'aria-label': 'Grok Bot answer' },
+    el('div', { class: 'grok-h' }, grokMark('l'),
+      el('div', { class: 'grok-h-t' }, el('span', { class: 'grok-name' }, 'Grok Bot'), when),
       el('span', { class: 'grok-tag', title: 'New research from outside sources, not from the Taranis database' }, 'External research')),
-    qBox, status, body);
+    status, body);
+  const bub = el('div', { class: 'grok-bub grok-conv grok-wait', 'data-req': existingId ? String(existingId) : null }, qBox, aCard);
   log.appendChild(el('div', { class: 'msg grok-msg' }, bub));
   log.scrollTop = log.scrollHeight;
   if (DEMO || !session) { grokSetStatus(status, 'note', 'Ask Grok Bot works when signed in.' + STANDS); bub.classList.remove('grok-wait'); return; }
@@ -10040,10 +10310,13 @@ function askGrokBot(log, q, dbText, existingId, opts) {
     const atEnd = host && host.scrollHeight - host.scrollTop - host.clientHeight < 80;
     if (atEnd && r.status !== 'pending' && r.status !== 'taken') requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
     clear(body);
+    if (r.created_at && !when.textContent) when.textContent = 'Asked ' + grokWhen(r.created_at);
     if (r.status === 'answered') {
       grokSetStatus(status, 'done', 'Answered' + (r.answered_at ? ' ' + fmtDate(r.answered_at) : ''));
+      when.textContent = 'Answered ' + (r.answered_at ? grokWhen(r.answered_at) : '');
       // 7 Dec 2026: readable, safe rendering (grokAnswerNodes): text nodes only, detected http(s) links become anchors.
-      const ans = grokAnswerNodes(r.answer);
+      // 8 Dec 2026: allocator research (numbered investors with a status) gets the research layout (grokResearch).
+      const ans = grokResearch(r.answer, { asked: q, answeredAt: r.answered_at }) || grokAnswerNodes(r.answer);
       for (const n of ans.nodes) body.appendChild(n);
       // Sources passed as links that the answer text does not already show.
       const srcs = (Array.isArray(r.sources) ? r.sources : []).filter(s => s && safeHref(s.url) && !ans.hrefs.has(safeHref(s.url)));
@@ -10064,7 +10337,8 @@ function askGrokBot(log, q, dbText, existingId, opts) {
     } else {
       bub.classList.add('grok-wait');
       // 8 Dec 2026: short states, no polling details. A longer wait gets one calm line of context.
-      const mins = (Date.now() - started) / 60000;
+      const t0 = Date.parse((r.status === 'taken' ? r.taken_at : r.created_at) || '');
+      const mins = (Date.now() - (isFinite(t0) ? t0 : started)) / 60000;
       if (r.status === 'taken') grokSetStatus(status, 'work', 'Grok Bot is researching…',
         mins > 6 ? 'Still researching: thorough answers can take a few minutes. ' + GROK_KEEP_WORKING : dup || GROK_KEEP_WORKING);
       else grokSetStatus(status, 'work', 'Waiting for Grok Bot…',
@@ -11989,6 +12263,9 @@ function paintGrokBadge() {
   // Unread answers keep the launcher (with its count) on every tab until they are opened.
   b.hidden = !GROK_TABS.includes(current) && !n && !$('grok-panel');
   b.setAttribute('aria-label', n ? 'Ask Grok Bot, ' + n + ' new answer' + (n === 1 ? '' : 's') : 'Ask Grok Bot');
+  // 8 Dec 2026: unread answers also show in the browser tab's title, "(1) Taranis", until they are opened.
+  const base = document.title.replace(/^\(\d+\)\s+/, '');
+  document.title = n ? '(' + n + ') ' + base : base;
 }
 async function checkGrokAnswers() {
   if (DEMO || !session) return;
@@ -12111,10 +12388,15 @@ function grokNotify(items, unreadCount) {
     !ok && it.error ? el('div', { class: 'grok-pop-a' }, grokCut(grokPlain(it.error), 140)) : null,
     el('button', { type: 'button', class: 'cbox-btn primary grok-pop-open', onclick: (e) => { e.stopPropagation(); open(); } }, ok ? 'Open answer' : 'Open'));
   pop.addEventListener('click', open);
-  let t = setTimeout(() => pop.remove(), 20000);
+  // 8 Dec 2026: an answer that arrives while the person is away (tab hidden, window not focused) keeps its pop-up until
+  // it is opened or dismissed, so a long research answer is not announced to an empty room; one that arrives while they
+  // are looking closes by itself after a while (the unread count stays on the launcher and in the tab title).
+  const away = document.hidden || !document.hasFocus();
+  let t = away ? null : setTimeout(() => pop.remove(), 20000);
   pop.addEventListener('mouseenter', () => clearTimeout(t));
   pop.addEventListener('focusin', () => clearTimeout(t));
-  pop.addEventListener('mouseleave', () => { clearTimeout(t); t = setTimeout(() => pop.remove(), 8000); });
+  pop.addEventListener('mouseleave', () => { if (pop.classList.contains('stay')) return; clearTimeout(t); t = setTimeout(() => pop.remove(), 8000); });
+  if (away) pop.classList.add('stay');
   document.body.appendChild(pop);
 }
 
