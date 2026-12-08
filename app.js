@@ -1246,8 +1246,8 @@ function wiMatchLine(m) {
   const st = String((m && m.wi_match_status) || '').trim();
   if (!st || !WI_MATCH_TEXT[st] || st === 'No link') return null;
   const note = st === 'Correct' ? '' : String(m.wi_match_note || '').trim();
-  return el('div', { class: 'banner', style: 'margin-top:-8px' + (st === 'Not found' ? ';color:var(--ink-3)' : '') },
-    el('b', null, WI_MATCH_TEXT[st]), note ? ' ' + note + (/[.!?]$/.test(note) ? '' : '.') : '');
+  return infoNote(st === 'Not found' ? 'muted' : 'link', st === 'Not found' ? 'alert' : st === 'Correct' ? 'check' : 'link',
+    WI_MATCH_TEXT[st].replace(/\.$/, ''), note ? note + (/[.!?]$/.test(note) ? '' : '.') : '');
 }
 
 /* The iConnections section of the investor card (indigo, set apart from the rest):
@@ -2748,10 +2748,52 @@ function aiOpinion(m) {
     .filter(([, v]) => v.length);
   if (!r && !lists.length) return null;
   const score = m.fit_score !== null && m.fit_score !== undefined && m.fit_score !== '' ? scoreText(m.fit_score) : '';
-  return el('details', { class: 'ai-opinion', style: 'margin:-8px 0 18px;font-size:13px;color:var(--ink-3)' },
-    el('summary', { style: 'cursor:pointer' }, 'AI opinion at intake (not used for the verdict)'),
-    r ? el('p', { style: 'margin:6px 0 0' }, r + (score ? '  \u00B7  ' + score : '')) : null,
-    ...lists.map(([k, v]) => el('p', { style: 'margin:4px 0 0' }, k + ': ' + v.join('; '))));
+  // 8 Dec 2026: same words, set out as a quiet fold: a label, a "not used for the verdict" tag, then the opinion
+  // and each list as its own labelled row.
+  return el('details', { class: 'ai-opinion' },
+    el('summary', null, el('span', { class: 'aio-label' }, 'AI opinion at intake'),
+      el('span', { class: 'aio-tag' }, 'not used for the verdict')),
+    el('div', { class: 'aio-body' },
+      r ? el('p', { class: 'aio-reason' }, r, score ? el('span', { class: 'aio-score' }, score) : null) : null,
+      ...lists.map(([k, v]) => el('p', { class: 'aio-row' }, el('span', { class: 'aio-k' }, k), el('span', null, v.join('; '))))));
+}
+
+/* Information notes on the investor card (8 Dec 2026): the verdict, the hedge-fund evidence and the With Intelligence
+   link check. One design: a tinted card with a coloured edge, an icon, a bold status line and its explanation below.
+   Display only; the words are the same ones the record and verdictReason give. */
+const NOTE_ICONS = {
+  check: 'M5 10.5l3 3 7-7',
+  x: 'M6 6l8 8M14 6l-8 8',
+  review: 'M10 6.5v3.8l2.4 1.4M3.8 10a6.2 6.2 0 1012.4 0a6.2 6.2 0 10-12.4 0',
+  alert: 'M10 6v5M10 14h.01',
+  link: 'M8.5 11.5l3-3M7.4 9.2L6 10.6a2.4 2.4 0 003.4 3.4l1.4-1.4M12.6 10.8L14 9.4A2.4 2.4 0 0010.6 6L9.2 7.4',
+  fund: 'M4 15h12M6 15V9M10 15V6M14 15v-4'
+};
+function noteIcon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', NOTE_ICONS[name] || NOTE_ICONS.alert);
+  s.appendChild(p);
+  return el('span', { class: 'inote-ic' }, s);
+}
+// kind: matched | review | rejected | confirmed | pending | bad | link | muted
+function infoNote(kind, icon, title, body, tag) {
+  return el('div', { class: 'inote inote-' + kind, role: 'note' },
+    noteIcon(icon),
+    el('div', { class: 'inote-txt' },
+      el('div', { class: 'inote-head' }, el('b', null, title), tag ? el('span', { class: 'inote-tag' }, tag) : null),
+      body ? el('div', { class: 'inote-body' }, body) : null));
+}
+// The verdict note: "Set by hand." / "Decided by hand:" becomes a tag beside the status; the reason is unchanged.
+function verdictNote(q, reason) {
+  let tag = '', body = String(reason || '');
+  if (body.startsWith('Set by hand. ')) { tag = 'Set by hand'; body = body.slice(13); }
+  else if (body.startsWith('Decided by hand: ')) { tag = 'Decided by hand'; body = capFirst(body.slice(17)); }
+  return q === 'rejected' ? infoNote('rejected', 'x', 'Rejected', body, tag)
+    : q === 'matched' ? infoNote('matched', 'check', 'Matched', body, tag)
+    : infoNote('review', 'review', 'Awaiting a decision', body, tag);
 }
 
 function ensureMatchCss() {
@@ -6172,8 +6214,8 @@ function hfLine(m) {
   const cls = String((m && m.hf_evidence) || '');
   if (!cls || !HF_LABEL[cls]) return null;
   const bad = cls === 'no' || cls === 'not_allocator';
-  return el('div', { class: 'banner', style: 'margin-top:-8px' + (bad ? ';border-color:var(--bad);color:var(--bad)' : cls === 'confirmed' ? '' : ';color:var(--ink-2)') },
-    el('b', null, HF_LABEL[cls] + '. '), String(m.hf_evidence_note || ''));
+  return infoNote(bad ? 'bad' : cls === 'confirmed' ? 'confirmed' : 'pending', bad ? 'x' : cls === 'confirmed' ? 'fund' : 'alert',
+    HF_LABEL[cls], String(m.hf_evidence_note || '').trim());
 }
 
 async function setApproved(m, on, after) {
@@ -7012,7 +7054,9 @@ RENDER.peers = function (body) {
 RENDER.meetings = function (body) {
   clear(body);
 
-  let filter = 'live';
+  // "Book a Zoom" on a contact opens the form with that person as the recipient (8 Dec 2026).
+  const prefillFor = PENDING.meet; PENDING.meet = null;
+  let filter = prefillFor ? 'new' : 'live';
   const VIEWS = [['new', 'Schedule a meeting'], ['live', 'Upcoming'],
                  ['scheduled', 'Scheduled'], ['pending', 'Not issued yet'],
                  ['cancelled', 'Cancelled'], ['all', 'Everything']];
@@ -7052,11 +7096,13 @@ RENDER.meetings = function (body) {
   mWhen.addEventListener('change', drawTzNote);
   drawTzNote();
 
+  // 8 Dec 2026: a switch with its explanation (same checkbox underneath, same id, same behaviour).
   const firefliesBox = (id) => {
-    const box = el('input', { type: 'checkbox', id });
-    const label = el('label', { for: id,
-      style: 'display:flex;gap:7px;align-items:center;font-size:13px;color:var(--ink-2);margin:4px 0 8px' },
-      box, 'Add Fireflies notetaker (records and transcribes the meeting)');
+    const box = el('input', { type: 'checkbox', id, class: 'mtg-switch-in', role: 'switch' });
+    const label = el('label', { for: id, class: 'mtg-switch' },
+      box, el('span', { class: 'mtg-switch-ui', 'aria-hidden': 'true' }),
+      el('span', { class: 'mtg-switch-txt' }, el('b', null, 'Add Fireflies notetaker'),
+        el('span', null, 'Records and transcribes the meeting')));
     return { box, label };
   };
   const firefliesText = (st) => st === 'on' ? 'Fireflies: on'
@@ -7074,12 +7120,49 @@ RENDER.meetings = function (body) {
   mLang.value = meetingLanguage;
   mLang.addEventListener('change', () => { meetingLanguage = mLang.value; });
 
-  const mFor = el('input', { class: 'search',
-    placeholder: 'Start typing a name, or write one that is not in the book' });
-  const mForSugg = el('div', { class: 'chips' });
+  // 8 Dec 2026: segmented choices for platform and language. The selects stay the source of truth (hidden), so
+  // every path that reads mProv.value / mLang.value is unchanged.
+  const segmented = (sel, label, opts) => {
+    const g = el('div', { class: 'mtg-seg', role: 'radiogroup', 'aria-label': label });
+    const draw = () => { for (const b of g.children) { const on = b.dataset.v === sel.value; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); } };
+    for (const [v, l, sub] of opts) {
+      g.appendChild(el('button', { type: 'button', class: 'mtg-seg-btn', role: 'radio', 'data-v': v,
+        onclick: () => { sel.value = v; sel.dispatchEvent(new Event('change')); } },
+        el('span', { class: 'mtg-seg-l' }, l), sub ? el('span', { class: 'mtg-seg-sub' }, sub) : null));
+    }
+    sel.addEventListener('change', draw); draw();
+    sel.style.display = 'none';
+    return el('div', null, g, sel);
+  };
+
+  // The recipient: typed freely, or picked from the contact book (then their address is known for the email).
+  const mFor = el('input', { class: 'search', autocomplete: 'off',
+    placeholder: 'Search a contact, or type an external name or address' });
+  const mForSugg = el('div', { class: 'mtg-sugg', role: 'listbox', 'aria-label': 'Contacts' });
+  const mForCard = el('div', { class: 'mtg-who' });
+  let mForPick = null;   // { name, email, company } when chosen from the book
+  function drawWho() {
+    clear(mForCard);
+    const typed = mFor.value.trim();
+    const p = mForPick || (typed ? { name: /@/.test(typed) ? '' : typed, email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typed) ? typed.toLowerCase() : '' } : null);
+    if (!p) { mForCard.style.display = 'none'; return; }
+    mForCard.style.display = '';
+    const fn = firstNameOf(p.name || p.email);
+    const ini = (p.name || p.email || '?').split(/[\s.@]+/).filter(Boolean).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('');
+    mForCard.append(el('span', { class: 'mtg-who-av', 'aria-hidden': 'true' }, ini),
+      el('span', { class: 'mtg-who-txt' },
+        el('b', null, p.name || p.email),
+        el('span', null, [p.company, p.email && p.name ? p.email : '', mForPick ? '' : 'not in the contact book'].filter(Boolean).join('  \u00B7  ')),
+        el('span', { class: 'mtg-who-greet' }, 'Greeting: ' + inviteGreeting(mLang.value || 'en', p.name || p.email))),
+      el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { mFor.value = ''; mForPick = null; drawWho(); refresh(); mFor.focus(); } }, 'Change'));
+  }
 
   let ft = null;
-  mFor.addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(nameLookup, 250); });
+  mFor.addEventListener('input', () => { mForPick = null; drawWho(); refresh(); clearTimeout(ft); ft = setTimeout(nameLookup, 250); });
+  mFor.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && mForSugg.firstChild && mForSugg.firstChild.tagName === 'BUTTON') { e.preventDefault(); mForSugg.firstChild.click(); }
+    else if (e.key === 'Escape') clear(mForSugg);
+  });
 
   async function nameLookup() {
     const q = mFor.value.trim();
@@ -7088,13 +7171,15 @@ RENDER.meetings = function (body) {
     try {
       const t = lk(q);
       const rows = await readRows('contacts_app',
-        'select=id,name,company&limit=6&or=(name.ilike.' + t + ',company.ilike.' + t + ')',
+        'select=id,name,company,email&limit=6&or=(name.ilike.' + t + ',company.ilike.' + t + ')',
         'contacts.search', { q: q, filter: 'all' });
+      if (mFor.value.trim() !== q) return;
       for (const c of rows) {
         if (!c.name) continue;
-        mForSugg.appendChild(el('button', { class: 'chip',
-          onclick: () => { mFor.value = c.name; clear(mForSugg); } },
-          c.name + (c.company ? '  \u00B7  ' + c.company : '')));
+        mForSugg.appendChild(el('button', { type: 'button', class: 'mtg-sugg-item', role: 'option',
+          onclick: () => { mFor.value = c.name; mForPick = { name: c.name, email: c.email ? String(c.email).toLowerCase().trim() : '', company: c.company || '' };
+            clear(mForSugg); drawWho(); refresh(); } },
+          el('b', null, c.name), el('span', null, [c.company, c.email].filter(Boolean).join('  \u00B7  '))));
       }
     } catch (_) { /* suggestions are a convenience; typing still works */ }
   }
@@ -7186,6 +7271,10 @@ RENDER.meetings = function (body) {
       add_fireflies: mFireflies.checked === true
     };
 
+    // Who the suggested email is addressed to, and in which language (kept before the form is cleared).
+    const typedFor = mFor.value.trim();
+    const recip = mForPick ? Object.assign({}, mForPick)
+      : { name: /@/.test(typedFor) ? '' : typedFor, email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typedFor) ? typedFor.toLowerCase() : '' };
     const pressed = (opts && opts.openEmail) ? emailBtn
                   : (sendInvites === false ? linkBtn : bookBtn);
     const pressedLabel = pressed.textContent;
@@ -7200,7 +7289,7 @@ RENDER.meetings = function (body) {
           buildGcalUrl(payload.title, payload.start_utc, payload.duration_min, url),
           { meeting_id: r.meeting_id || r.id, title: payload.title, start_utc: payload.start_utc,
             duration_min: payload.duration_min, tz: payload.tz, provider: payload.provider,
-            fireflies: r.fireflies || 'off' },
+            fireflies: r.fireflies || 'off', language: payload.language, recipient: recip, label: label },
           opts && opts.openEmail);
         if (r.time_warning) toast(r.time_warning, true);
         else if (payload.add_fireflies && r.fireflies !== 'on') toast('Meeting created, but ' + firefliesText(r.fireflies || 'not invited: no answer from the server'), true);
@@ -7209,8 +7298,8 @@ RENDER.meetings = function (body) {
         showPending(label, r.message || 'The gateway did not return a join link.');
         toast('Booked, but no link came back.', true);
       }
-      mTitle.value = ''; mWhen.value = ''; mFor.value = ''; mFireflies.checked = false;
-      clear(mForSugg); invited = []; drawInvited(); drawTzNote();
+      mTitle.value = ''; mWhen.value = ''; mFor.value = ''; mFireflies.checked = false; mForPick = null;
+      clear(mForSugg); invited = []; drawInvited(); drawTzNote(); drawWho(); refresh();
       run();
     } catch (e) {
       // Refused: nothing was booked, so nothing to keep. Timed out: the server
@@ -7233,7 +7322,7 @@ RENDER.meetings = function (body) {
         });
         showPending(label, e.message);
         toast('Saved without a link \u2014 ' + e.message, true);
-        mTitle.value = ''; mWhen.value = ''; mFireflies.checked = false; invited = []; drawInvited(); drawTzNote();
+        mTitle.value = ''; mWhen.value = ''; mFireflies.checked = false; invited = []; drawInvited(); drawTzNote(); refresh();
         run();
       } catch (e2) {
         toast(e2.message, true);
@@ -7277,22 +7366,31 @@ RENDER.meetings = function (body) {
       calUrl ? el('button', { class: 'btn btn-sm', style: 'background:#1a73e8;border-color:#1a73e8;color:#fff',
         onclick: () => openExternal(calUrl) }, 'Add to Google Calendar') : null));
 
+    // 8 Dec 2026: the suggested invitation is written here from the form's real values and the issued link,
+    // addressed to the chosen recipient, in the chosen language. It is only a draft: nothing is sent until the
+    // person presses Send below. When the server already emailed the invitation (invited), its text is shown as sent.
+    const recip = (meta && meta.recipient) || { name: '', email: '' };
+    const suggest = (name) => meetingInvitation({ lang: (meta && meta.language) || 'en', name: name,
+      title: meta && meta.title, startUtc: meta && meta.start_utc, tz: meta && meta.tz, minutes: meta && meta.duration_min,
+      platform: label, url: url, passcode: passcode });
+    const suggested = suggest(recip.name || recip.email);
     let draftBox = null;
-    if (message) {
-      issued.appendChild(el('p', { style: 'margin:18px 0 6px;font-size:11px;letter-spacing:.14em;'
-        + 'text-transform:none;--lbl:1;color:var(--ink-3)' },
-        invited ? 'Sent to ' + invited : 'The invitation \u2014 edit it, then send or copy'));
-      draftBox = el('textarea', { style: 'width:100%;min-height:220px;padding:13px 15px;'
-        + 'font:inherit;font-size:13.5px;line-height:1.6;border:1px solid var(--rule);'
-        + 'border-radius:6px;background:var(--card);color:var(--ink);resize:vertical' });
-      draftBox.value = message;
+    if (message || !invited) {
+      issued.appendChild(el('div', { class: 'mtg-draft-head' },
+        el('span', { class: 'mtg-k' }, invited ? 'Sent to ' + invited : 'Suggested invitation'),
+        invited ? null : el('span', { class: 'mtg-draft-note' }, 'Review and edit it. Nothing is sent until you press Send.')));
+      draftBox = el('textarea', { class: 'mtg-draft', 'aria-label': 'Invitation message', spellcheck: 'true' });
+      draftBox.value = invited && message ? message : suggested.body;
       issued.appendChild(draftBox);
       issued.appendChild(el('div', { class: 'acts' },
         el('button', { class: 'btn btn-sm', onclick: () => copy(draftBox.value, 'Message') },
           'Copy the message'),
         el('button', { class: 'btn btn-sm btn-quiet',
-          onclick: () => { draftBox.value = message; toast('Back to the original.'); } }, 'Reset')));
+          onclick: () => { draftBox.value = invited && message ? message : suggest(currentName()).body; lastGreeting = ''; toast('Back to the suggested text.'); } }, 'Reset')));
     }
+    // The name the greeting uses: the first To recipient once the email panel has one, otherwise the chosen recipient.
+    let currentName = () => recip.name || recip.email;
+    let lastGreeting = '';
 
     if (meta && meta.meeting_id) {
       const contactNames = {};
@@ -7311,11 +7409,16 @@ RENDER.meetings = function (body) {
         .then((rows) => { (rows || []).forEach(learn); })
         .catch(() => {});
 
-      const wrap = el('div', { style: 'margin-top:18px;border-top:1px solid var(--rule);padding-top:14px' });
-      const panel = el('div', { style: 'display:none;margin-top:12px' });
-      wrap.appendChild(el('button', { class: 'btn btn-sm', onclick: () => {
+      const wrap = el('div', { class: 'mtg-send-wrap' });
+      const panel = el('div', { class: 'mtg-sec mtg-send', style: 'display:none' },
+        el('header', { class: 'mtg-sec-h' }, el('span', { class: 'mtg-sec-n', 'aria-hidden': 'true' }, '\u2709'),
+          el('div', null, el('h3', null, 'Send the invitation'), el('p', null, 'Check the recipients and subject. The message is the one above.'))));
+      const toggle = el('button', { class: 'btn btn-sm', onclick: () => {
         panel.style.display = (panel.style.display === 'none') ? '' : 'none';
-      } }, '\u2709 Send an email'));
+        toggle.style.display = panel.style.display === 'none' ? '' : 'none';
+      } }, '\u2709 Send an email');
+      wrap.appendChild(toggle);
+      if (autoEmail) toggle.style.display = 'none';
       wrap.appendChild(panel);
       issued.appendChild(wrap);
       if (autoEmail) { panel.style.display = ''; setTimeout(() => { try { wrap.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {} }, 60); }
@@ -7383,9 +7486,10 @@ RENDER.meetings = function (body) {
       const ccI = field('CC (optional)');
       const bccI = field('BCC (optional)');
       if (invited) toI.value = invited + ', ';
-      const subjI = el('input', { class: 'search', style: 'margin:0', value: 'Invitation: ' + (meta.title || 'Meeting') });
+      else if (recip.email) { toI.value = recip.email + ', '; if (recip.name) learn({ email: recip.email, name: recip.name }); }
+      const subjI = el('input', { class: 'search', style: 'margin:0', value: suggested.subject });
       const lbl = (t, n) => el('div', null,
-        el('label', { class: 'field', style: 'margin-top:8px' }, el('span', null, t), n), n.sugg || null);
+        el('label', { class: 'field mtg-field', style: 'margin:8px 0 6px' }, el('span', null, t), n), n.sugg || null);
       const resolveList = (s) => {
         const emails = [], unresolved = [], seen = {};
         for (const raw of String(s || '').split(/[,;\n]+/)) {
@@ -7404,26 +7508,24 @@ RENDER.meetings = function (body) {
       };
       const parse = (s) => resolveList(s).emails;
 
-      let lastGreeting = '';
-      const firstName = () => {
+      // The first To recipient's name: from the contact book, else the chosen recipient, else the address itself.
+      const toName = () => {
         const first = (parse(toI.value)[0] || '').toLowerCase();
-        if (!first) return '';
-        let nm = contactNames[first] || first.split('@')[0].replace(/[._+-]+/g, ' ');
-        nm = String(nm).trim().split(/\s+/)[0] || '';
-        return nm ? nm.charAt(0).toUpperCase() + nm.slice(1) : '';
+        if (!first) return recip.name || recip.email || '';
+        return contactNames[first] || (recip.email === first && recip.name) || first;
       };
+      currentName = toName;
+      const firstName = () => firstNameOf(toName());
+      // The greeting follows the To field while the person has not rewritten it themselves.
       const personalise = () => {
-        if (!draftBox) return;
-        const nm = firstName();
-        if (!nm) return;
+        if (!draftBox || invited) return;
         const lines = draftBox.value.split('\n');
         const opener = (lines[0] || '').trim();
-        if (/^(Hello|Bonjour)\b.*,?$/.test(opener) && (lastGreeting === '' || opener === lastGreeting)) {
-          const fr = /^Bonjour\b/.test(opener);
-          lines[0] = (fr ? 'Bonjour ' : 'Hello ') + nm + ',';
-          lastGreeting = lines[0];
-          draftBox.value = lines.join('\n');
-        }
+        const auto = /^(Dear\b.*|Bonjour\b.*|Madame, Monsieur),$/.test(opener);
+        if (!auto || (lastGreeting && opener !== lastGreeting && opener !== inviteGreeting((meta && meta.language) || 'en', recip.name || recip.email))) return;
+        lines[0] = inviteGreeting((meta && meta.language) || 'en', toName());
+        lastGreeting = lines[0];
+        draftBox.value = lines.join('\n');
       };
       toI.addEventListener('change', personalise);
       toI.addEventListener('blur', personalise);
@@ -7449,7 +7551,7 @@ RENDER.meetings = function (body) {
       panel.appendChild(el('div', { style: 'font-size:12px;color:var(--ink-3);margin:0 0 4px' },
         '\uD83D\uDCC5 A calendar invite (.ics) is attached, so it lands in their calendar.'));
 
-      const sendNow = el('button', { class: 'btn btn-sm' }, 'Send from nada.osama@taranis.net');
+      const sendNow = el('button', { class: 'btn mtg-act-mail', style: 'border-radius:10px;font-weight:600' }, 'Send from nada.osama@taranis.net');
       sendNow.onclick = async () => {
         const toR = resolveList(toI.value), ccR = resolveList(ccI.value), bccR = resolveList(bccI.value);
         const to = toR.emails, cc = ccR.emails, bcc = bccR.emails;
@@ -7480,10 +7582,10 @@ RENDER.meetings = function (body) {
             toast('Meeting saved, but the email did not send: ' + r.email_status, true);
             sendNow.disabled = false; sendNow.textContent = 'Send from nada.osama@taranis.net';
           } else if (askedFf && r.fireflies !== 'on') {
-            panel.style.display = 'none';
+            panel.style.display = 'none'; toggle.style.display = '';
           } else {
             toast('Sent, with the calendar invite attached.');
-            panel.style.display = 'none';
+            panel.style.display = 'none'; toggle.style.display = '';
           }
         } catch (err) { toast(err.message, true); sendNow.disabled = false; sendNow.textContent = 'Send from nada.osama@taranis.net'; }
       };
@@ -7499,17 +7601,77 @@ RENDER.meetings = function (body) {
         'The meeting is in the diary, but ' + label + ' did not issue a link. ' + (why || ''))));
   }
 
-  const lbl = (t, n) => el('label', { class: 'field' }, el('span', null, t), n);
-  const form = el('div', { style: 'max-width:900px;margin:0 0 24px' },
-    el('div', { class: 'grid2' }, lbl('Title', mTitle), lbl('When', mWhen)),
-    el('div', { class: 'grid2' }, lbl('Minutes', mMins), lbl('Time zone', mTz)),
-    mTzNote,
-    el('div', { class: 'grid2' }, lbl('Platform', mProv), lbl('Invitation language', mLang)),
-    mFirefliesLbl,
-    lbl('Address the message to', mFor), mForSugg,
-    el('div', { class: 'acts', style: 'margin-top:16px' }, linkBtn, emailBtn),
-    issued);
+  // 8 Dec 2026: the form as three sections (details, setup, participants) beside a live summary of the meeting.
+  // Same inputs, same values, same two actions.
+  const lbl = (t, n, hint) => el('label', { class: 'field mtg-field' }, el('span', null, t), n, hint ? el('small', { class: 'mtg-hint' }, hint) : null);
+  const grp = (t, n) => el('div', { class: 'field mtg-field', role: 'group', 'aria-label': t }, el('span', null, t), n);
+  const section = (n, title, sub, ...kids) => el('section', { class: 'mtg-sec', 'aria-label': title },
+    el('header', { class: 'mtg-sec-h' }, el('span', { class: 'mtg-sec-n', 'aria-hidden': 'true' }, n),
+      el('div', null, el('h3', null, title), el('p', null, sub))), ...kids);
+
+  mTitle.placeholder = 'e.g. TMS review with Pictet';
+  const durChips = el('div', { class: 'mtg-quick', role: 'group', 'aria-label': 'Common lengths' });
+  for (const n of [15, 30, 45, 60, 90]) durChips.appendChild(el('button', { type: 'button', class: 'mtg-q', 'data-v': String(n),
+    onclick: () => { mMins.value = String(n); refresh(); } }, n + ' min'));
+  const tzChips = el('div', { class: 'mtg-quick', role: 'group', 'aria-label': 'Team time zones' });
+  for (const [z, name] of TEAM_ZONES) if (isZoomTimezone(z)) tzChips.appendChild(el('button', { type: 'button', class: 'mtg-q', 'data-v': z,
+    onclick: () => { mTz.value = z; mTz.dispatchEvent(new Event('change')); } }, name));
+  mTzNote.removeAttribute('style'); mTzNote.className = 'mtg-tznote';
+
+  const sum = el('aside', { class: 'mtg-sum', 'aria-label': 'Meeting summary', 'aria-live': 'polite' });
+  function refresh() {
+    for (const b of durChips.children) b.classList.toggle('on', b.dataset.v === String(Number(mMins.value) || ''));
+    for (const b of tzChips.children) b.classList.toggle('on', b.dataset.v === mTz.value);
+    clear(sum);
+    const tz = mTz.value || 'UTC';
+    const iso = mWhen.value ? zonedTimeToUtc(mWhen.value, tz) : '';
+    const okWhen = iso && !isNaN(new Date(iso).getTime());
+    const row = (k, v, muted) => el('div', { class: 'mtg-sum-row' + (muted ? ' muted' : '') }, el('dt', null, k), el('dd', null, v));
+    const who = mForPick ? mForPick.name : mFor.value.trim();
+    const note = teamZonesNote(mWhen.value, tz);
+    sum.append(el('div', { class: 'mtg-k' }, 'Summary'),
+      el('h4', { class: 'mtg-sum-t' + (mTitle.value.trim() ? '' : ' muted') }, mTitle.value.trim() || 'Untitled meeting'),
+      el('dl', null,
+        row('When', okWhen ? fmtInZone(iso, tz).replace(/ \(.*\)$/, '') : 'Pick a date and time', !okWhen),
+        row('Time zone', zoneShortName(tz) + ' · ' + utcOffsetLabel(okWhen ? iso : undefined, tz)),
+        okWhen && note.line ? row('Team clocks', note.line) : null,
+        row('Length', (Number(mMins.value) || 30) + ' minutes'),
+        row('Platform', providerLabel(mProv.value)),
+        row('Language', (MEETING_LANGUAGES.find(l => l[0] === mLang.value) || ['', 'English'])[1]),
+        row('Notetaker', mFireflies.checked ? 'Fireflies joins' : 'None'),
+        row('To', who || 'No recipient yet', !who),
+        who ? row('Greeting', inviteGreeting(mLang.value || 'en', (mForPick && (mForPick.name || mForPick.email)) || who)) : null));
+  }
+  for (const n of [mTitle, mWhen, mMins]) { n.addEventListener('input', refresh); n.addEventListener('change', refresh); }
+  for (const n of [mTz, mProv, mLang, mFireflies]) n.addEventListener('change', () => { refresh(); drawWho(); });
+
+  linkBtn.className = 'btn btn-quiet mtg-act-link';
+  emailBtn.className = 'btn mtg-act-mail';
+  emailBtn.textContent = 'Send an email';
+  const form = el('div', { class: 'mtg-form' },
+    el('div', { class: 'mtg-main' },
+      section('1', 'Meeting details', 'What it is about and when it starts.',
+        lbl('Title', mTitle),
+        el('div', { class: 'mtg-row' },
+          lbl('Date and time', mWhen),
+          el('div', { class: 'field mtg-field' }, el('span', null, 'Duration'),
+            el('div', { class: 'mtg-dur' }, mMins, el('span', { class: 'mtg-unit' }, 'min')), durChips))),
+      section('2', 'Meeting setup', 'Where it happens and how the invitation reads.',
+        el('div', { class: 'field mtg-field' }, el('span', null, 'Time zone'), tzChips, mTz, mTzNote),
+        grp('Platform', segmented(mProv, 'Platform', MEETING_PROVIDERS.map(([v, l]) => [v, l]))),
+        grp('Invitation language', segmented(mLang, 'Invitation language', MEETING_LANGUAGES.map(([v, l]) => [v, l]))),
+        mFirefliesLbl),
+      section('3', 'Participants', 'Who the invitation is addressed to.',
+        lbl('Address the message to', mFor, 'Pick someone from the contact book, or type an external name or email address.'),
+        mForSugg, mForCard),
+      el('div', { class: 'mtg-actions' },
+        el('div', { class: 'mtg-act' }, linkBtn, el('small', null, 'Creates the meeting link. No email is sent.')),
+        el('div', { class: 'mtg-act' }, emailBtn, el('small', null, 'Creates the link and opens a personalised invitation for you to review, edit and send.'))),
+      issued),
+    sum);
   body.appendChild(form);
+  if (prefillFor) { mFor.value = prefillFor; nameLookup(); }
+  drawWho(); refresh();
 
   const out = el('div');
   body.appendChild(out);
@@ -10473,23 +10635,22 @@ async function openMandate(m) {
     host.style.maxWidth = '980px';
     host.appendChild(recordHeaderCard(Object.assign({}, full, { _intentions: m._intentions }), { allocs: m._allocs }));
 
-    host.appendChild(el('div', { class: 'banner',
-      style: q === 'rejected' ? 'border-color:var(--bad);background:transparent;color:var(--bad)' : '' },
-      el('b', null, q === 'rejected' ? 'Rejected. ' : q === 'matched' ? 'Matched. ' : 'Awaiting a decision. '),
-      verdictReason(full)));
+    // 8 Dec 2026: the verdict, the AI opinion fold, the hedge-fund evidence and the link check sit together as notes.
+    const notes = el('div', { class: 'inotes' }, verdictNote(q, verdictReason(full)));
     const opinion = aiOpinion(full);
-    if (opinion) host.appendChild(opinion);
+    if (opinion) notes.appendChild(opinion);
     const hfl = hfLine(full);
-    if (hfl) host.appendChild(hfl);
+    if (hfl) notes.appendChild(hfl);
     const wm = wiMatchLine(full);
-    if (wm) host.appendChild(wm);
+    if (wm) notes.appendChild(wm);
+    host.appendChild(notes);
     host.appendChild(commentsBlock(Object.assign({}, full, { _intentions: m._intentions }), { open: true }));
     host.appendChild(iconnBlock(full));
 
     if (full.linkedin_url) {
       const handle = String(full.linkedin_url)
         .match(/linkedin\.com\/in\/([^/?#\s]+)/i);
-      const who = el('div', { class: 'banner', style: 'margin-top:-8px' },
+      const who = el('div', { class: 'inote-plain' },
         el('span', { style: 'color:var(--ink-3)' }, 'Checking who knows them\u2026'));
       host.appendChild(who);
 

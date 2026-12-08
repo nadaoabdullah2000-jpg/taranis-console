@@ -334,8 +334,96 @@ function teamZonesNote(local, tz) {
   return { label: label, line: m[2] + ' ' + name + ' = ' + parts.join(' \u00B7 ') };
 }
 
+/* ---------- The suggested invitation email (8 Dec 2026) ----------
+   Built in the browser from the values on the booking form and the link the server issued, so every detail is the
+   real one. Plain text (the email is sent as text/plain). Nothing is sent from here: the draft is shown for the
+   person to read and edit, and only their "Send" sends it. */
+const NAME_TITLES = /^(mr|mrs|ms|miss|mx|dr|prof|professor|sir|dame|lord|lady|m|mme|mlle|me|herr|frau|hr|fr)\.?$/i;
+const ORG_WORDS = /\b(ag|sa|sarl|gmbh|ltd|llc|llp|plc|inc|corp|bv|nv|spa|ab|as|kg|capital|partners|fund|funds|bank|banque|management|advisors|advisers|group|holdings|foundation|endowment|pension|office|trust|investments?|asset|assets|wealth|family|university|college|insurance|team|desk|info|contact|admin|office)\b/i;
+const capWord = (w) => w === w.toLowerCase() || w === w.toUpperCase()
+  ? w.split(/([-'’])/).map((p) => /^[-'’]$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('') : w;
+
+/* The first name to greet someone by, or '' when there is no personal name to use:
+   "Jane Smith" → Jane; "Dr Jane Smith" → Jane; "Smith, Jane" → Jane; "jean-luc.picard@x.com" → Jean-Luc;
+   "Pictet Asset Management", "info@x.com", "J. Smith" → '' (the greeting is then the formal one). */
+function firstNameOf(name) {
+  let s = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const mail = s.match(/^[^@\s]+@[^@\s]+$/) ? s : (s.match(/<([^<>@\s]+@[^<>\s]+)>/) || [])[1];
+  if (mail && mail === s) {
+    const parts = s.split('@')[0].split(/[._+]+/).filter(Boolean);
+    if (parts.length < 2 || ORG_WORDS.test(parts[0])) return '';
+    s = parts.join(' ');
+  } else if (mail) s = s.replace(/<[^<>]*>/, '').trim();
+  if (ORG_WORDS.test(s)) return '';
+  const comma = s.split(',').map((x) => x.trim()).filter(Boolean);
+  if (comma.length === 2 && !/\s/.test(comma[0])) s = comma[1] + ' ' + comma[0];
+  const words = s.split(' ').filter((w) => !NAME_TITLES.test(w));
+  const w = words[0] || '';
+  if (!/^[\p{L}][\p{L}'’-]*\p{L}$/u.test(w)) return '';   // at least two letters, no initials, digits or symbols
+  return capWord(w);
+}
+
+const INVITE_TEXT = {
+  en: { dear: (n) => 'Dear ' + n + ',', formal: 'Dear Sir or Madam,', hope: 'I hope you are doing well.',
+        arrange: (t) => 'I would be pleased to arrange a meeting with you to discuss ' + t + '.',
+        arrangeNoTitle: 'I would be pleased to arrange a meeting with you.',
+        below: 'Please find the meeting details below:',
+        k: { meeting: 'Meeting', date: 'Date', time: 'Time', duration: 'Duration', platform: 'Platform', link: 'Meeting Link', passcode: 'Passcode' },
+        sep: ': ', minutes: (n) => n + ' minutes', forward: 'I look forward to speaking with you.', regards: 'Best regards,', sign: 'Taranis Team',
+        subject: (t) => 'Meeting invitation: ' + t, locale: 'en-GB',
+        time: (hm, place, zone, off) => hm + (place ? ' ' + place + ' time' : '') + ' (' + zone + (off ? ', ' + off : '') + ')' },
+  fr: { dear: (n) => 'Bonjour ' + n + ',', formal: 'Madame, Monsieur,', hope: 'J’espère que vous allez bien.',
+        arrange: (t) => 'Nous serions heureux d’organiser une réunion avec vous afin d’échanger au sujet de « ' + t + ' ».',
+        arrangeNoTitle: 'Nous serions heureux d’organiser une réunion avec vous.',
+        below: 'Vous trouverez ci-dessous les détails de la réunion :',
+        k: { meeting: 'Réunion', date: 'Date', time: 'Heure', duration: 'Durée', platform: 'Plateforme', link: 'Lien de la réunion', passcode: 'Code d’accès' },
+        sep: ' : ', minutes: (n) => n + ' minutes', forward: 'Au plaisir d’échanger avec vous.', regards: 'Bien cordialement,', sign: 'L’équipe Taranis',
+        subject: (t) => 'Invitation à une réunion : ' + t, locale: 'fr-FR',
+        time: (hm, place, zone, off) => hm + (place ? ', heure de ' + place : '') + ' (' + zone + (off ? ', ' + off : '') + ')' }
+};
+const PLACE_FR = { Geneva: 'Genève', London: 'Londres', Cairo: 'Le Caire' };
+
+function inviteGreeting(lang, name) {
+  const T = INVITE_TEXT[lang] || INVITE_TEXT.en;
+  const n = firstNameOf(name);
+  return n ? T.dear(n) : T.formal;
+}
+
+/* { subject, body } for: lang ('en' | 'fr'), name (recipient's name or address), title, startUtc (ISO), tz, minutes,
+   platform (label), url, passcode. A detail that is missing or not valid is left out, never shown as blank,
+   "undefined" or "Invalid Date". */
+function meetingInvitation(o) {
+  const T = INVITE_TEXT[o && o.lang] || INVITE_TEXT.en;
+  const clean = (v) => (v === null || v === undefined) ? '' : String(v).replace(/\s+/g, ' ').trim();
+  const title = clean(o.title).replace(/[.\s]+$/, '');
+  const zone = clean(o.tz) || 'UTC';
+  const start = new Date(o.startUtc || '');
+  const ok = !isNaN(start.getTime());
+  let date = '', time = '';
+  if (ok) {
+    try {
+      date = new Intl.DateTimeFormat(T.locale, { timeZone: computeZone(zone), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(start);
+      const hm = new Intl.DateTimeFormat('en-GB', { timeZone: computeZone(zone), hour: '2-digit', minute: '2-digit', hour12: false }).format(start);
+      const team = TEAM_ZONES.find((z) => z[0] === zone);
+      const place = team ? (T === INVITE_TEXT.fr ? PLACE_FR[team[1]] || team[1] : team[1]) : '';
+      time = T.time(hm, place, zone, utcOffsetLabel(start.toISOString(), zone));
+    } catch (_) { date = ''; time = ''; }
+  }
+  const mins = Number(o.minutes);
+  const rows = [[T.k.meeting, title], [T.k.date, date], [T.k.time, time],
+    [T.k.duration, Number.isFinite(mins) && mins > 0 ? T.minutes(Math.round(mins)) : ''],
+    [T.k.platform, clean(o.platform)], [T.k.link, clean(o.url)], [T.k.passcode, clean(o.passcode)]]
+    .filter(([, v]) => v);
+  const body = [inviteGreeting(o.lang, o.name), '', T.hope, '',
+    title ? T.arrange(title) : T.arrangeNoTitle, '',
+    T.below, '', ...rows.map(([k, v]) => k + T.sep + v), '',
+    T.forward, '', T.regards, T.sign].join('\n');
+  return { subject: T.subject(title || (T === INVITE_TEXT.fr ? 'réunion' : 'meeting')), body };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { ZOOM_TIMEZONES, TZ_COMPUTE_ALIAS, isZoomTimezone, zonedTimeToUtc,
     utcToZonedLocal, zoomStartFields, utcOffsetLabel, timezoneLabel, defaultTimezone, fmtInZone,
-    TEAM_ZONES, teamZonesNote };
+    TEAM_ZONES, teamZonesNote, firstNameOf, inviteGreeting, meetingInvitation };
 }
