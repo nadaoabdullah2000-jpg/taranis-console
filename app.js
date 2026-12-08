@@ -9670,12 +9670,41 @@ function grokInline(text, hrefs) {
 const GROK_DROP = new Set(['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'img', 'picture', 'svg', 'math',
   'video', 'audio', 'source', 'track', 'canvas', 'link', 'meta', 'base', 'head', 'title', 'form', 'input', 'button', 'textarea',
   'select', 'option', 'noscript', 'template', 'applet', 'map', 'area', 'dialog']);
+// 8 Dec 2026: malformed and nested tags. A partial tag opener that runs straight into another tag ("<scr<script>ipt>",
+// "<sc<scr<script>", "<<script>") is removed, repeatedly, so the real tag behind it is read as what it is and dropped with
+// its content; markup that only appears after decoding (&lt;script&gt;) gets a further pass. Up to three passes; text
+// that holds no tag is returned as it is. Nothing here inserts HTML: the result is still plain text.
+const GROK_TAG = /<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i;
+// HTML element names: an opener of one of these that never closes (at the end of a line or of the answer) is a broken tag.
+const GROK_HTML_NAMES = 'a|abbr|applet|area|article|aside|audio|b|base|blockquote|body|br|button|canvas|code|dialog|details|div|em|embed|font|'
+  + 'form|frame|frameset|h[1-6]|head|html|i|iframe|img|input|li|link|map|marquee|math|meta|noscript|object|ol|option|p|picture|plaintext|pre|'
+  + 's|script|section|select|source|span|strong|style|summary|svg|table|td|template|textarea|th|title|tr|track|u|ul|video|xmp';
+const GROK_DANGLING = new RegExp('<\\/?(?:' + GROK_HTML_NAMES + ')\\b[^<>\\n]*(?=\\n|$)', 'gi');
+const GROK_ENCODED_TAG = /&(?:amp;)*(?:lt|#0*60|#x0*3c);\s*\/?\s*[a-z!?]/i;
+// Entity decoding in an inert document: a <textarea> holds text only, so setting its content decodes &lt; and friends and
+// can never create an element or run anything.
+function grokDecodeEntities(s) {
+  try { const t = document.implementation.createHTMLDocument('').createElement('textarea'); t.innerHTML = s; return t.value; } catch (_) { return s; }
+}
 function grokCleanHtml(text) {
   let s = String(text || '');
-  // Markdown-style links to a non-web address keep their words only; bare script addresses are removed.
-  s = s.replace(/\[([^\]\n]{1,300})\]\(\s*(?:javascript|vbscript|data):[^\s]*\)/gi, '$1')
-       .replace(/\b(?:javascript|vbscript):[^\s<>"']*/gi, '');
-  if (!/<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i.test(s)) return s;
+  for (let pass = 0; pass < 5; pass++) {
+    // Markdown-style links to a non-web address keep their words only; bare script addresses are removed.
+    s = s.replace(/\[([^\]\n]{1,300})\]\(\s*(?:javascript|vbscript|data):[^\s]*\)/gi, '$1')
+         .replace(/\b(?:javascript|vbscript):[^\s<>"']*/gi, '');
+    // Comments and CDATA are never content; an opener of a known tag that never closes is dropped up to the line's end.
+    s = s.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/gi, '').replace(GROK_DANGLING, '');
+    let prev;
+    do { prev = s; s = s.replace(/<\/?[a-z][a-z0-9-]*\s*(?=<)/gi, '').replace(/<(?=<)/g, ''); } while (s !== prev);
+    if (GROK_TAG.test(s)) { s = grokHtmlPass(s); continue; }
+    // Markup written as entities (&lt;script&gt;, also double-encoded): decode, then clean it like any other markup.
+    if (GROK_ENCODED_TAG.test(s)) { s = grokDecodeEntities(s); continue; }
+    return s;
+  }
+  // Still markup after five passes (deliberately layered input): keep the words, never the tags.
+  return s.replace(/<[^<>]*>/g, '').replace(GROK_DANGLING, '').trim();
+}
+function grokHtmlPass(s) {
   let doc;
   try { doc = new DOMParser().parseFromString('<!doctype html><body>' + s, 'text/html'); } catch (_) { return s.replace(/<[^>]*>/g, ''); }
   const out = [];
@@ -9690,7 +9719,8 @@ function grokCleanHtml(text) {
     if (/^h[1-6]$/.test(t)) { const x = inner(); if (x) out.push('\n\n## ' + x + '\n\n'); return; }
     if (t === 'b' || t === 'strong') { const x = inner(); if (x) out.push(/\*\*/.test(x) ? x : '**' + x + '**'); return; }
     if (t === 'a') {
-      const x = inner(), h = safeHref(n.getAttribute('href'));
+      // A link label is plain words: bold inside a link is not kept (the link itself is the emphasis).
+      const x = inner().replace(/\*\*/g, ''), h = safeHref(n.getAttribute('href'));
       out.push(h ? (x && x !== h ? '[' + x.replace(/[\[\]]/g, '') + '](' + h + ')' : h) : x);
       return;
     }
