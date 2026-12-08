@@ -69,7 +69,7 @@
      read comfortably at 15px, so the ink is a darker cousin of it. */
   --ink:#052A33;
   --ink-2:#00657B;
-  --ink-3:#5F8089;
+  --ink-3:#4E6F78;   /* 8 Dec 2026: was #5F8089 (4.2:1 on white); now 5.4:1, AA for small text */
   --paper:#F2F8F9;
   --card:#ffffff;
   --rule:#CDE2E7;
@@ -78,7 +78,7 @@
   /* --- states ------------------------------------------------ */
   --accent:#00657B;      --accent-soft:#DFEFF3;
   --good:#00657B;        --good-soft:#DFEFF3;
-  --signal:#A97300;      --signal-soft:#FAF0DA;   /* ochre, darkened for contrast */
+  --signal:#946500;      --signal-soft:#FAF0DA;   /* ochre, darkened for contrast (8 Dec 2026: #A97300 was 4.1:1; now 5.1:1) */
   --quiet:#7C7B4E;       --quiet-soft:#EFEFE4;    /* olive: screened out, not an error */
   /* The palette has no red, and a failure cannot be signalled in
      teal. This brick is mixed to sit beside the ochre. */
@@ -101,7 +101,7 @@
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --ink:#E6F2F4; --ink-2:#A4C6CE; --ink-3:#77969E;
+    --ink:#E6F2F4; --ink-2:#A4C6CE; --ink-3:#8AA9B1;
     --paper:#032027; --card:#082D37; --rule:#134450; --rule-2:#0D3843;
     --accent:#6CCADE; --accent-soft:#0B3A46;
     --good:#6CCADE;   --good-soft:#0B3A46;
@@ -218,7 +218,7 @@ nav{
 .brand p{font-family:var(--font-body);font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--sky);opacity:.75;margin:0;text-align:left;padding-left:2px}
 .navlist{padding:12px 9px;flex:1}
 /* Group label and indents (were inline styles until 7 Dec 2026; same desktop look). */
-.navlist p.navgrp{font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin:20px 0 6px;padding-left:12px}
+.navlist p.navgrp{font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:#86A3AB;margin:20px 0 6px;padding-left:12px}
 .navbtn.nav-l1{padding-left:26px}.navbtn.nav-l2{padding-left:42px}.navbtn.nav-l3{padding-left:58px}
 .navbtn.nav-foot{margin-top:18px}
 .navbtn{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:0;background:none;border-radius:6px;cursor:pointer;text-align:left;font-size:14.5px;color:#A9C3C9;margin-bottom:2px}
@@ -447,6 +447,8 @@ main{
 
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(120%);background:var(--ink);color:var(--paper);padding:11px 18px;border-radius:7px;font-size:14px;z-index:90;max-width:90vw}
 #toast.on{transform:translateX(-50%) translateY(0)}
+/* 8 Dec 2026: off screen by 120% of its own height left an empty box showing 22px above the bottom edge. */
+#toast:not(.on),#toast:empty{visibility:hidden}
 #toast.bad{background:var(--bad)}
 
 /* Upload drop zone (File a report, Documents). Its own class: the
@@ -469,8 +471,8 @@ main{
 .upzone h4{font-family:var(--font-display);font-stretch:125%;font-weight:600;font-size:18px;margin:0;color:var(--ink)}
 .upzone p{margin:0;max-width:440px;font-size:13px;line-height:1.5;color:var(--ink-3)}
 .upzone .up-btn{margin-top:12px;display:inline-block;padding:7px 16px;border-radius:999px;
-  border:1px solid #00A1C4;color:#00A1C4;font-size:13px;font-weight:600;letter-spacing:.01em;background:transparent}
-.upzone:hover .up-btn{background:#00A1C4;color:#fff}
+  border:1px solid var(--accent);color:var(--accent);font-size:13px;font-weight:600;letter-spacing:.01em;background:transparent}
+.upzone:hover .up-btn{background:var(--accent);color:var(--card)}
 .upzone.over .up-btn{visibility:hidden}
 .upzone.over::after{content:'Release to add it';position:absolute;bottom:22px;left:0;right:0;
   font-size:13px;font-weight:600;color:#00A1C4}
@@ -637,32 +639,77 @@ main{
 .ml-h{margin:16px 0 6px;font-size:14px;font-weight:600;color:var(--ink)}
 
 /* Ask Grok Bot (5 Dec 2026). */
-.ask-grok-toggle{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.ask-grok-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .ask-grok-toggle input{margin:0}
-.grok-bub{border-left:3px solid var(--sky);background:var(--card)}
-.grok-h{font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--ink-3);margin-bottom:4px}
-.grok-q{font-size:12.5px;color:var(--ink-3);margin-bottom:6px}
-.grok-status{font-size:13px;color:var(--ink-2)}
-.grok-wait .grok-status::before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--sky);vertical-align:1px;animation:grokpulse 1.4s ease-in-out infinite}
-.grok-done .grok-status{color:var(--good)}
-.grok-fail{border-left-color:var(--bad)}
-.grok-fail .grok-status{color:var(--bad)}
-@keyframes grokpulse{0%,100%{opacity:.35}50%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.grok-wait .grok-status::before{animation:none}}
 .ask-grok-sys .grok-sys{margin:2px 4px 0;font-size:12px}
-.grok-askline{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-2);background:var(--paper,transparent);border:1px solid var(--rule);border-radius:10px;padding:6px 10px}
-.grok-body p{margin:8px 0 0;line-height:1.55}
-.grok-sh{margin-top:10px;font-size:12px;font-weight:600;color:var(--ink-3)}
-.grok-srcs{margin:4px 0 0;padding-left:18px;font-size:13px}
+.grok-askline{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);background:var(--paper,transparent);border:1px solid var(--rule);border-radius:10px;padding:7px 11px}
+
+/* Grok Bot, one visual language for every surface (8 Dec 2026): launcher, panel, Ask page, pop-up.
+   The mark (grokMark) is one inline SVG; sizes only change here. */
+.grok-mark{display:block;flex:none;width:20px;height:20px}
+.grok-mark.gm-xs{width:15px;height:15px}.grok-mark.gm-s{width:18px;height:18px}.grok-mark.gm-m{width:22px;height:22px}.grok-mark.gm-l{width:26px;height:26px}
+.gm-bg{fill:var(--teal)} .gm-star{fill:#fff} .gm-spark{fill:var(--sky-2)}
+@media (prefers-color-scheme:dark){.gm-bg{fill:#0E7490}}
+
+/* The message: identity, the question, the live state, the answer. */
+.grok-msg{max-width:78ch}
+.grok-bub{white-space:normal;border-radius:14px;padding:14px 16px 15px;border:1px solid color-mix(in srgb,var(--sky) 30%,var(--rule));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--sky) 7%,var(--card)) 0,var(--card) 56px);box-shadow:0 1px 2px rgba(5,42,51,.04)}
+.grok-h{display:flex;align-items:center;gap:9px;margin-bottom:10px;min-width:0}
+.grok-name{font-size:14.5px;font-weight:600;color:var(--ink);letter-spacing:.005em}
+.grok-tag{margin-left:auto;flex:none;font-size:11.5px;font-weight:600;line-height:1.2;color:var(--ink-2);background:var(--accent-soft);border-radius:999px;padding:3px 9px;cursor:help}
+.grok-q{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:start;font-size:14px;line-height:1.55;color:var(--ink);
+  background:var(--paper);border-radius:10px;padding:9px 12px;margin-bottom:12px}
+.grok-qt{min-width:0;overflow-wrap:anywhere}
+.grok-q > .grok-qt:first-child{grid-column:1 / -1}
+.grok-clamp .grok-qt{display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.grok-more{grid-column:2;justify-self:start;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent);background:none;border:0;padding:4px 0 0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.grok-src{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-top:-1px;border-radius:7px;background:var(--card);border:1px solid var(--rule);color:var(--ink-2);cursor:help}
+.grok-src:focus-visible,.grok-more:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grok-src-ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.grok-status{display:flex;align-items:center;gap:10px;font-size:13.5px;line-height:1.45;color:var(--ink)}
+.gs-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.gs-txt b{font-weight:600}
+.gs-sub{font-size:12.5px;color:var(--ink-2);font-weight:400}
+.gs-work{padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--sky) 10%,var(--card))}
+.gs-done{font-size:12.5px;color:var(--ink-2);font-weight:600}
+.gs-fail{align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--bad-soft)}
+.gs-note{color:var(--ink-2)}
+.gs-ic{width:16px;height:16px;flex:none;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.gs-done .gs-ic{stroke:var(--tier-strong)} .gs-fail .gs-ic{stroke:var(--bad);margin-top:1px}
+.grok-dots{display:inline-flex;align-items:center;gap:4px;flex:none;padding:7px 9px;border-radius:999px;background:var(--card);border:1px solid var(--rule)}
+.grok-dots i{width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.35;animation:grokdot 1.25s ease-in-out infinite}
+.grok-dots i:nth-child(2){animation-delay:.18s}.grok-dots i:nth-child(3){animation-delay:.36s}
+@keyframes grokdot{0%,70%,100%{opacity:.3;transform:translateY(0)}35%{opacity:1;transform:translateY(-2px)}}
+.gs-work .gm-spark{animation:grokspark 2.4s ease-in-out infinite;transform-origin:17.25px 6px}
+@keyframes grokspark{0%,100%{opacity:1}50%{opacity:.35}}
+
+.grok-body{font-size:14.5px;line-height:1.62;color:var(--ink);overflow-wrap:anywhere}
+.grok-body:empty{display:none}
+.grok-done .grok-body{margin-top:8px}
+.grok-arrive .grok-body,.grok-arrive .grok-status{animation:grokin .35s ease-out}
+@keyframes grokin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.grok-body p{margin:10px 0 0}
+.grok-body > :first-child{margin-top:0}
+.grok-sh{margin-top:16px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.grok-body > .grok-sh:first-child{margin-top:2px}
+.grok-srcs{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.5}
 .grok-srcs a{color:var(--accent);overflow-wrap:anywhere}
-.grok-date{font-size:12px;color:var(--ink-3)}
-.grok-body{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.grok-date{font-size:12.5px;color:var(--ink-2);margin-top:10px}
+.grok-srcs .grok-date{margin:0}
 .grok-body a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .grok-body a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
-.grok-body .grok-sh{margin-top:12px}
-.grok-list{margin:6px 0 0;padding-left:20px;line-height:1.55}
-.grok-list li+li,.grok-srcs li+li{margin-top:3px}
+.grok-list{margin:8px 0 0;padding-left:20px}
+.grok-list li+li,.grok-srcs li+li{margin-top:4px}
 .grok-bub.grok-hit{box-shadow:0 0 0 2px var(--accent);transition:box-shadow .3s}
+@media (prefers-reduced-motion:reduce){
+  .grok-dots i{animation:none;opacity:.75}.gs-work .gm-spark{animation:none}
+  .grok-arrive .grok-body,.grok-arrive .grok-status{animation:none}}
+@media (max-width:640px){
+  .grok-bub{padding:12px 13px 13px}
+  .grok-q{padding:8px 10px;font-size:14px}
+  .grok-tag{font-size:11px;padding:2px 8px}}
 
 /* Simplified score block (4 Dec 2026): qualification + effective score, then the four parts as small tiles. */
 .mcard .mcard-score, .md-head .mcard-score{font-size:14px;color:var(--ink-2);margin:6px 0 2px;letter-spacing:0}
@@ -895,47 +942,76 @@ main{
   #pg-body, .body > div{max-width:100%;min-width:0}
   .iconn-kv{grid-template-columns:minmax(84px,max-content) 1fr!important}
 }
+/* Dark mode surfaces (8 Dec 2026). The injected card styles fix a light page and white cards; with the light-on-dark
+   text of the dark theme that left buttons, filters and headings nearly invisible. Here the page, the cards and their
+   buttons take the theme's own surfaces. Light mode is unchanged. */
+@media (prefers-color-scheme:dark){
+  html #pg-body{background:linear-gradient(rgba(3,32,39,.9),rgba(3,32,39,.9)),url('./brand-pattern.svg') center top / 1400px auto repeat;background-color:var(--paper)}
+  html .entry,html .entry .acts .btn.btn-sm,html .rpt-ob{background:var(--card)}
+  html .entry:hover{border-color:var(--accent)}
+  /* The iConnections / Preqin card stays white in both themes (by design): inside it, the light theme's colours. */
+  html .icn-card{--ink:#052A33;--ink-2:#00657B;--ink-3:#4E6F78;--paper:#F2F8F9;--card:#fff;--rule:#CDE2E7;--rule-2:#E5F1F3;
+    --accent:#00657B;--accent-soft:#DFEFF3;--good:#00657B;--signal:#946500;--signal-soft:#FAF0DA;--bad:#A6402E;--quiet:#7C7B4E;
+    --tier-strong:#1E8A4C;--tier-tech:#0E7490;--tier-em:#C2620E}
+  html .alst-links a,html .alst-plinks a{color:var(--accent)}
+  html .crit3 .alc-tier:not(.off){color:#04161B}
+  html .icn-card .crit3 .alc-tier:not(.off){color:#fff}
+  /* The selected big Opportunities card: white text on the light dark-theme accent was unreadable. */
+  html .opps-big:not(.btn-quiet){color:#04161B!important}
+}
+/* A filter chip with nothing in it (8 Dec 2026): muted and dashed instead of faded to 45%, so it stays readable. */
+.chip.chip-zero{color:var(--ink-3);border-style:dashed}
 /* Grok Bot launcher panel (7 Dec 2026): a side panel on desktop, a bottom sheet on phones; the page stays usable behind it. */
 .grok-launch[hidden]{display:none!important}
 .grok-launch{position:relative}
+.grok-launch .ic{display:inline-flex}
 .grok-n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--signal);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
-.grok-panel{position:fixed;top:16px;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));z-index:60;background:var(--card);border:1px solid var(--rule);
-  border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.grok-panel{position:fixed;top:16px;right:16px;bottom:16px;width:min(440px,calc(100vw - 32px));z-index:60;background:var(--card);border:1px solid var(--rule);
+  border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;padding:16px 18px}
 .grok-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.grok-panel-head h2{margin:0;font-family:var(--font-display);font-size:19px;font-weight:500;color:var(--ink)}
-.grok-x{font:inherit;font-size:22px;line-height:1;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);border-radius:999px;width:36px;height:36px;cursor:pointer}
+.grok-panel-head h2{margin:0;display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-size:20px;font-weight:500;color:var(--ink)}
+.grok-x{font:inherit;font-size:22px;line-height:1;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);border-radius:999px;width:36px;height:36px;cursor:pointer;flex:none}
 .grok-x:hover{border-color:var(--accent);color:var(--accent)}
 .grok-x:focus-visible,.grok-in:focus-visible,.grok-send:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.grok-note{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-3)}
-.grok-sched{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--ink-3)}
-.grok-sys{margin:2px 0 0;font-size:12px;line-height:1.45;color:var(--ink-3)}
+.grok-note{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2)}
+.grok-sched{margin:2px 0 0;font-size:12px;line-height:1.45;color:var(--ink-3)}
+.grok-sys{margin:0;font-size:12px;line-height:1.45;color:var(--ink-3)}
 .grok-sys-btn{font:inherit;font-size:12px;font-weight:600;color:var(--accent);background:none;border:0;padding:4px 2px;cursor:pointer;text-decoration:underline;text-underline-offset:2px;min-height:28px}
 .grok-sys-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
-.grok-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;min-height:80px}
-.grok-log .msg.me .bub{background:var(--accent-soft);color:var(--ink);border-radius:10px;padding:8px 10px;font-size:14px}
-.grok-log .from{font-size:12px;color:var(--ink-3);margin-bottom:2px}
-.grok-empty{margin:0;font-size:13px;color:var(--ink-3)}
+.grok-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;min-height:80px;padding:2px 2px 4px;margin:0 -2px;border-top:1px solid var(--rule-2);padding-top:12px}
+.grok-log .msg{margin-bottom:0;max-width:100%}
+.grok-log .msg.me{max-width:88%}
+.grok-log .msg.me .bub{background:var(--accent-soft);color:var(--ink);border-radius:12px 12px 4px 12px;padding:9px 12px;font-size:14px;line-height:1.5}
+.grok-log .from{font-size:12px;color:var(--ink-3);margin-bottom:3px;text-align:right}
+.grok-empty{margin:auto 0;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:24px 18px;color:var(--ink-2)}
+.grok-empty p{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.grok-empty .grok-mark{margin-bottom:6px;width:34px;height:34px}
+.grok-empty .grok-empty-sub{font-size:13px;font-weight:400;color:var(--ink-2);max-width:30ch;line-height:1.5}
 .grok-compose{display:grid;gap:8px}
-.grok-in{font:inherit;font-size:14px;line-height:1.5;border:1px solid var(--rule);border-radius:10px;padding:9px 11px;resize:vertical;min-height:64px;background:var(--card);color:var(--ink)}
-.grok-send{justify-self:end;min-height:38px}
+.grok-compose-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.grok-from{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);min-width:0}
+.grok-from b{font-weight:600;color:var(--ink)}
+.grok-in{font:inherit;font-size:14px;line-height:1.5;border:1px solid var(--rule);border-radius:12px;padding:10px 12px;resize:vertical;min-height:64px;background:var(--card);color:var(--ink)}
+.grok-in:focus{border-color:var(--accent)}
+.grok-send{min-height:38px;flex:none}
 /* Answer pop-up (7 Dec 2026): compact, bottom right, does not block the page. */
-.grok-pop{position:fixed;right:16px;bottom:16px;z-index:70;width:min(360px,calc(100vw - 32px));background:var(--card);color:var(--ink);
-  border:1px solid var(--rule);border-left:4px solid var(--sky);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;display:grid;gap:6px;cursor:pointer;
+.grok-pop{position:fixed;right:16px;bottom:16px;z-index:70;width:min(370px,calc(100vw - 32px));background:var(--card);color:var(--ink);
+  border:1px solid color-mix(in srgb,var(--sky) 30%,var(--rule));border-radius:14px;box-shadow:var(--shadow);padding:13px 15px 14px;display:grid;gap:8px;cursor:pointer;
   animation:grokpop .22s ease-out}
-.grok-pop.warn{border-left-color:var(--signal)}
-.grok-pop-h{display:flex;align-items:center;gap:8px;font-size:14px}
-.grok-pop-ic{color:var(--accent)}
+.grok-pop.warn{border-color:color-mix(in srgb,var(--signal) 45%,var(--rule))}
+.grok-pop-h{display:flex;align-items:center;gap:9px;font-size:14.5px}
 .grok-pop-n{font-size:11px;font-weight:700;color:#fff;background:var(--signal);border-radius:999px;padding:1px 7px}
-.grok-pop-x{margin-left:auto;font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--ink-3);cursor:pointer;width:32px;height:32px;border-radius:999px}
+.grok-pop-x{margin-left:auto;font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--ink-3);cursor:pointer;width:32px;height:32px;border-radius:999px;flex:none}
 .grok-pop-x:hover{color:var(--ink)}
-.grok-pop-q{font-size:12.5px;color:var(--ink-3)}
-.grok-pop-a{font-size:13.5px;line-height:1.45;color:var(--ink-2)}
+.grok-pop-q{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.45;color:var(--ink-2)}
+.grok-pop-q .grok-src{width:22px;height:22px;margin-top:-2px}
+.grok-pop-a{font-size:13.5px;line-height:1.5;color:var(--ink)}
 .grok-pop-open{justify-self:start;min-height:36px}
 .grok-pop-x:focus-visible,.grok-pop-open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @keyframes grokpop{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.grok-pop{animation:none}}
 @media (max-width:640px){.grok-pop{left:10px;right:10px;bottom:10px;width:auto}}
-@media (max-width:640px){.grok-panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:82vh;border-radius:14px 14px 0 0}
+@media (max-width:640px){.grok-panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:86vh;border-radius:16px 16px 0 0;padding:14px 14px calc(12px + env(safe-area-inset-bottom))}
   .grok-launch .lb{display:none}.grok-launch{padding:8px;min-width:40px;min-height:40px;justify-content:center}}
 
 /* Phone reading and touch pass (7 Dec 2026, UI/UX Behaves: 375 px read and act, WCAG 2.5.8 target size). On small touch screens:

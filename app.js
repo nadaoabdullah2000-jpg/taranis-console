@@ -1621,7 +1621,7 @@ function syncGrokLauncher(id) {
   if (!btn) {
     btn = el('button', { id: 'grok-launch', class: 'rfsh grok-launch', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       title: 'Ask Grok Bot a research question without leaving this page', onclick: () => openGrokPanel() },
-      el('span', { class: 'ic', 'aria-hidden': 'true' }, '✦'), el('span', { class: 'lb' }, 'Ask Grok Bot'));
+      el('span', { class: 'ic', 'aria-hidden': 'true' }, grokMark('s')), el('span', { class: 'lb' }, 'Ask Grok Bot'));
     btn.setAttribute('aria-label', 'Ask Grok Bot');
     const r = $('rfsh');
     head.insertBefore(btn, r ? r.nextSibling : head.firstChild);
@@ -1674,13 +1674,16 @@ function openGrokPanel(opts) {
   const ta = el('textarea', { class: 'grok-in', rows: '3', maxlength: '2000', 'aria-label': 'Your question for Grok Bot',
     placeholder: 'e.g. Has this allocator changed its hedge fund plans this year?' });
   const send = el('button', { type: 'button', class: 'cbox-btn primary grok-send' }, 'Send to Grok Bot');
-  const note = el('p', { class: 'grok-note' }, 'Grok Bot researches outside the Taranis database and answers with sources. It checks for new '
-    + 'questions regularly, so an answer can take a while; you can close this panel and keep working. Asked from: ', el('b', null, t.title || 'Taranis'), '.');
-  const empty = el('p', { class: 'grok-empty' }, 'No question yet. Ask one below.');
+  // 8 Dec 2026: a short intro; where the question is asked from is the same source icon the answers carry.
+  const here = grokSource('[Asked from the Taranis app, ' + (t.title || 'Taranis') + ' tab] ').src;
+  const note = el('p', { class: 'grok-note' }, 'Researches outside the Taranis database and answers with sources. Answers can take a few minutes; '
+    + 'you can close this panel and keep working.');
+  const from = el('p', { class: 'grok-from' }, grokSrcIcon(here.key), el('span', null, 'Asking from ', el('b', null, here.label)));
+  const empty = el('div', { class: 'grok-empty' }, grokMark('l'), el('p', null, 'No question yet.'), el('p', { class: 'grok-empty-sub' }, 'Ask Grok Bot about an allocator, a market or a person; it researches the web and cites its sources.'));
   const panel = el('aside', { id: 'grok-panel', class: 'grok-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'grok-panel-h' },
-    el('div', { class: 'grok-panel-head' }, el('h2', { id: 'grok-panel-h' }, 'Ask Grok Bot'),
+    el('div', { class: 'grok-panel-head' }, el('h2', { id: 'grok-panel-h' }, grokMark('l'), el('span', null, 'Ask Grok Bot')),
       el('button', { type: 'button', class: 'grok-x', 'aria-label': 'Close the Grok Bot panel', onclick: () => closeGrokPanel() }, '×')),
-    note, log, el('div', { class: 'grok-compose' }, ta, send),
+    note, log, el('div', { class: 'grok-compose' }, ta, el('div', { class: 'grok-compose-row' }, from, send)),
     // 7 Dec 2026 (user): Grok Bot's scheduled check (grok-todo), so people know when to expect an answer.
     el('p', { class: 'grok-sched' }, 'Grok checks every 5 minutes, Monday–Friday 08:00–20:00 Cairo time.'),
     grokSysLine());
@@ -3935,7 +3938,7 @@ RENDER.intake = function (body) {
           }
         }
         b.textContent = label + '  ' + n;
-        b.style.opacity = n ? '' : '.45';
+        b.classList.toggle('chip-zero', !n);
       } else {
         b.textContent = label;
       }
@@ -4634,7 +4637,7 @@ RENDER.tools = function (body) {
       if (all) {
         const n = all.filter(r => inView(r, k)).length;
         b.textContent = lbl + '  ' + n;
-        b.style.opacity = n ? '' : '.45';
+        b.classList.toggle('chip-zero', !n);
       } else {
         b.textContent = lbl;
       }
@@ -5929,7 +5932,7 @@ RENDER.opps = function (body) {
       c.style.borderColor = on ? 'var(--' + tone + ')' : '';
       c.style.color       = on ? 'var(--' + tone + ')' : '';
       c.style.fontWeight  = on ? '600' : '';
-      c.style.opacity     = n ? '' : '.45';
+      c.classList.toggle('chip-zero', !n);
       chips.appendChild(c);
     }
 
@@ -6579,7 +6582,7 @@ RENDER.rejected = function (body) {
                 : k === 'all'  ? kept(mand)
                 : kept(mand.filter(m => passes(m, k)));
         b.textContent = lbl + '  ' + n;
-        b.style.opacity = n ? '' : '.45';
+        b.classList.toggle('chip-zero', !n);
       } else {
         b.textContent = lbl;
       }
@@ -9932,23 +9935,113 @@ function grokAnswerNodes(answer) {
   }
   return { nodes, hrefs, hasSources };
 }
+/* Grok Bot visual identity (8 Dec 2026): one set of shared pieces used by every Grok Bot surface (the launcher, its panel,
+   the Ask page, the answer pop-up), so the bot looks the same everywhere.
+   - grokMark(): the one Grok Bot mark, an inline SVG (sharp at any size; colours from the theme), sized by CSS class.
+   - grokSource(): where a question was asked, read from the "[Asked from the Taranis app, … tab]" prefix the question
+     carries to Grok Bot (or the Ask page). The prefix itself still travels with the question unchanged; it is only not shown.
+   - grokSrcBadge(): that source as a small icon with a tooltip and an accessible name.
+   - grokSetStatus(): the live state of a request: working (mark + typing dots + short text), done, failed or a plain note. */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, kids) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs || {}) n.setAttribute(k, attrs[k]);
+  for (const c of kids || []) n.appendChild(c);
+  return n;
+}
+function grokMark(size) {
+  return svgEl('svg', { class: 'grok-mark' + (size ? ' gm-' + size : ''), viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' }, [
+    svgEl('rect', { class: 'gm-bg', x: '1', y: '1', width: '22', height: '22', rx: '7' }),
+    svgEl('path', { class: 'gm-star', d: 'M10.5 5.5c.55 3.55 2.45 5.45 6 6-3.55.55-5.45 2.45-6 6-.55-3.55-2.45-5.45-6-6 3.55-.55 5.45-2.45 6-6z' }),
+    svgEl('path', { class: 'gm-spark', d: 'M17.25 3.9c.25 1.25.9 1.9 2.15 2.15-1.25.25-1.9.9-2.15 2.15-.25-1.25-.9-1.9-2.15-2.15 1.25-.25 1.9-.9 2.15-2.15z' })]);
+}
+// Small line icons for where a question came from (16-unit grid, drawn with the current text colour).
+const GROK_SRC_ICONS = {
+  opps: ['M2.5 3.5h11l-4.3 5v4l-2.4 1.2V8.5z'],
+  approvals: ['M8 2.25a5.75 5.75 0 1 1 0 11.5 5.75 5.75 0 0 1 0-11.5z', 'M5.4 8.2l1.8 1.8 3.4-3.6'],
+  oppsiconn: ['M3 5.5h9.5M10 3l2.5 2.5L10 8', 'M13 10.5H3.5M6 8l-2.5 2.5L6 13'],
+  preqin: ['M8 2.5l5.5 3-5.5 3-5.5-3z', 'M2.5 8.5l5.5 3 5.5-3', 'M2.5 11.2l5.5 3 5.5-3'],
+  hedgefunds: ['M2.5 12.5l3.5-4 2.5 2.5 5-6', 'M10.5 5h3v3'],
+  peers: ['M6 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z', 'M2.5 13c.4-2.2 1.8-3.5 3.5-3.5s3.1 1.3 3.5 3.5', 'M11 4.8a1.6 1.6 0 1 1 0 3.2', 'M11.2 9.6c1.3.2 2.1 1.3 2.4 3'],
+  find: ['M7 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z', 'M10 10l3.5 3.5'],
+  ask: ['M2.75 3.5h10.5v7.25H7.2L4.25 13v-2.25h-1.5z'],
+  meetings: ['M2.75 4h10.5v9.25H2.75z', 'M2.75 7h10.5', 'M5.5 2.5v3M10.5 2.5v3'],
+  other: ['M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z', 'M10.3 5.7L9 9 5.7 10.3 7 7z']
+};
+function grokSrcIcon(key) {
+  return svgEl('svg', { class: 'grok-src-ic', viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' },
+    (GROK_SRC_ICONS[key] || GROK_SRC_ICONS.other).map(d => svgEl('path', { d })));
+}
+const GROK_PREFIX = /^\s*\[Asked from the Taranis app, (.*?) tab\]\s*/;
+// { text: the question as the person wrote it, src: { key, label } | null }. fromAsk: asked on the Ask page.
+function grokSource(q, fromAsk) {
+  const s = String(q || ''), m = GROK_PREFIX.exec(s);
+  if (m) {
+    const t = TABS.find(x => x.title === m[1] || x.label === m[1]);
+    const key = t && GROK_SRC_ICONS[t.id] ? t.id : 'other';
+    return { text: s.slice(m[0].length), src: { key, label: (t && t.label) || m[1] } };
+  }
+  return { text: s, src: fromAsk ? { key: 'ask', label: 'Ask' } : null };
+}
+function grokSrcBadge(src) {
+  if (!src) return null;
+  const tip = 'Asked from ' + src.label;
+  return el('span', { class: 'grok-src', title: tip, role: 'img', 'aria-label': tip, tabindex: '0' }, grokSrcIcon(src.key));
+}
+// The live state of one request. kind: 'work' (animated), 'done', 'fail' or 'note'. Redrawn only when it changes, so the
+// animation runs on smoothly between checks and a screen reader hears each change once.
+function grokSetStatus(node, kind, text, sub) {
+  const key = kind + '|' + text + '|' + (sub || '');
+  if (node._k === key) return;
+  node._k = key;
+  clear(node);
+  node.className = 'grok-status gs-' + kind;
+  if (kind === 'work') {
+    node.append(grokMark('s'), el('span', { class: 'grok-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
+      el('span', { class: 'gs-txt' }, el('b', null, text), sub ? el('span', { class: 'gs-sub' }, sub) : null));
+  } else if (kind === 'done' || kind === 'fail') {
+    node.append(svgEl('svg', { class: 'gs-ic', viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' },
+      kind === 'done' ? [svgEl('path', { d: 'M3.5 8.4l2.9 2.9 6.1-6.6' })]
+        : [svgEl('path', { d: 'M8 2.2l6.2 11H1.8z' }), svgEl('path', { d: 'M8 6.5v3M8 11.3v.2' })]),
+      el('span', { class: 'gs-txt' }, text, sub ? el('span', { class: 'gs-sub' }, sub) : null));
+  } else node.append(el('span', { class: 'gs-txt' }, text, sub ? el('span', { class: 'gs-sub' }, sub) : null));
+}
+const GROK_KEEP_WORKING = 'You can keep working; the answer will appear here.';
 const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
 function askGrokBot(log, q, dbText, existingId, opts) {
   // opts.noDb (7 Dec 2026, the launcher panel): there is no database answer above, so the messages do not mention one.
   const STANDS = opts && opts.noDb ? '' : ' The database answer above stands.';
-  const status = el('div', { class: 'grok-status' }, existingId ? 'Checking for Grok Bot’s answer…' : 'Sending to Grok Bot…');
+  const status = el('div', { class: 'grok-status', role: 'status' });
+  grokSetStatus(status, 'work', existingId ? 'Checking for Grok Bot’s answer…' : 'Sending to Grok Bot…');
   const body = el('div', { class: 'grok-body' });
-  const bub = el('div', { class: 'bub grok-bub', 'data-req': existingId ? String(existingId) : null }, el('div', { class: 'grok-h' }, 'Grok Bot · new research, not from the Taranis database'),
-    el('div', { class: 'grok-q' }, q), status, body);
-  log.appendChild(el('div', { class: 'msg' }, el('div', { class: 'from' }, 'Grok Bot'), bub));
+  // 8 Dec 2026: the source of the question is a small icon (tooltip "Asked from …"), not the long technical prefix.
+  const qs = grokSource(q, (opts && opts.from === 'ask') || !(opts && opts.noDb));
+  const qText = el('span', { class: 'grok-qt' }, qs.text);
+  const qBox = el('div', { class: 'grok-q' }, grokSrcBadge(qs.src), qText);
+  if (qs.text.length > 240) {
+    qBox.classList.add('grok-clamp');
+    const more = el('button', { type: 'button', class: 'grok-more', 'aria-expanded': 'false' }, 'Show the full question');
+    more.addEventListener('click', () => { const open = qBox.classList.toggle('grok-clamp'); more.setAttribute('aria-expanded', open ? 'false' : 'true');
+      more.textContent = open ? 'Show the full question' : 'Show less'; });
+    qBox.appendChild(more);
+  }
+  const bub = el('div', { class: 'bub grok-bub grok-wait', 'data-req': existingId ? String(existingId) : null },
+    el('div', { class: 'grok-h' }, grokMark('m'), el('span', { class: 'grok-name' }, 'Grok Bot'),
+      el('span', { class: 'grok-tag', title: 'New research from outside sources, not from the Taranis database' }, 'External research')),
+    qBox, status, body);
+  log.appendChild(el('div', { class: 'msg grok-msg' }, bub));
   log.scrollTop = log.scrollHeight;
-  if (DEMO || !session) { status.textContent = 'Ask Grok Bot works when signed in.' + STANDS; return; }
+  if (DEMO || !session) { grokSetStatus(status, 'note', 'Ask Grok Bot works when signed in.' + STANDS); bub.classList.remove('grok-wait'); return; }
   const started = Date.now();
-  let id = existingId || null, stopped = false;
+  let id = existingId || null, stopped = false, dup = '';
   const show = (r) => {
+    // 8 Dec 2026: someone reading at the end of the conversation stays at the end when the answer grows the bubble.
+    const host = bub.closest('#ask-log, .grok-log');
+    const atEnd = host && host.scrollHeight - host.scrollTop - host.clientHeight < 80;
+    if (atEnd && r.status !== 'pending' && r.status !== 'taken') requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
     clear(body);
     if (r.status === 'answered') {
-      status.textContent = 'Answered' + (r.answered_at ? ' ' + fmtDate(r.answered_at) : '') + '.';
+      grokSetStatus(status, 'done', 'Answered' + (r.answered_at ? ' ' + fmtDate(r.answered_at) : ''));
       // 7 Dec 2026: readable, safe rendering (grokAnswerNodes): text nodes only, detected http(s) links become anchors.
       const ans = grokAnswerNodes(r.answer);
       for (const n of ans.nodes) body.appendChild(n);
@@ -9961,16 +10054,21 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-sh' }, 'Sources'));
         body.appendChild(ul);
       } else if (!ans.hasSources) body.appendChild(el('div', { class: 'grok-date' }, 'Grok Bot gave no sources: treat this as unverified.'));
-      bub.classList.remove('grok-wait', 'grok-fail'); bub.classList.add('grok-done');
+      bub.classList.remove('grok-wait', 'grok-fail'); bub.classList.add('grok-done', 'grok-arrive');
       grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
     } else if (r.status === 'failed' || r.status === 'expired') {
-      status.textContent = (r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.')
-        + STANDS;
+      grokSetStatus(status, 'fail', r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.',
+        STANDS.trim() || 'You can ask again, perhaps more narrowly.');
       bub.classList.remove('grok-wait', 'grok-done'); bub.classList.add('grok-fail');
       grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
     } else {
       bub.classList.add('grok-wait');
-      status.textContent = r.status === 'taken' ? 'Grok Bot is researching this…' : 'Waiting for Grok Bot to pick this up (it checks in regularly). You can keep working; the answer appears here.';
+      // 8 Dec 2026: short states, no polling details. A longer wait gets one calm line of context.
+      const mins = (Date.now() - started) / 60000;
+      if (r.status === 'taken') grokSetStatus(status, 'work', 'Grok Bot is researching…',
+        mins > 6 ? 'Still researching: thorough answers can take a few minutes. ' + GROK_KEEP_WORKING : dup || GROK_KEEP_WORKING);
+      else grokSetStatus(status, 'work', 'Waiting for Grok Bot…',
+        mins > 12 ? 'Still in the queue. Grok Bot works Monday to Friday, 08:00–20:00 Cairo time. ' + GROK_KEEP_WORKING : dup || 'Queued. ' + GROK_KEEP_WORKING);
     }
   };
   // The background check (checkGrokAnswers) hands a finished row straight to a bubble on screen, so it never waits for
@@ -9978,13 +10076,13 @@ function askGrokBot(log, q, dbText, existingId, opts) {
   bub._grokShow = (r) => { if (!stopped) show(r); };
   const poll = async () => {
     if (stopped || !bub.isConnected) return;
-    if (Date.now() - started > ASK_GROK_GIVE_UP_MS) { status.textContent = 'Still waiting for Grok Bot. Open Ask again later to see its answer.'; return; }
+    if (Date.now() - started > ASK_GROK_GIVE_UP_MS) { grokSetStatus(status, 'note', 'Still waiting for Grok Bot.', 'Open Ask again later to see its answer.'); return; }
     try {
       const rows = await supaRpc('console_grok_answers', { p_ids: [Number(id)] });
       const r = Array.isArray(rows) ? rows[0] : null;
-      if (!r) { status.textContent = 'This Grok Bot question is no longer on file.'; askGrokKeep(id, q, true); return; }
+      if (!r) { grokSetStatus(status, 'note', 'This Grok Bot question is no longer on file.'); bub.classList.remove('grok-wait'); askGrokKeep(id, q, true); return; }
       show(r);
-    } catch (e) { status.textContent = 'Could not reach the database to check on Grok Bot; trying again.'; }
+    } catch (e) { grokSetStatus(status, 'work', 'Reconnecting…', 'Could not reach the database to check on Grok Bot; trying again.'); }
     if (!stopped) setTimeout(poll, ASK_GROK_POLL_MS);
   };
   (async () => {
@@ -9997,12 +10095,13 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         const from = opts && opts.from === 'ask' ? 'ask' : 'panel';
         askGrokKeep(id, q, false, from); grokSetFrom(id, from, q);
         if (opts && opts.thread) opts.thread.id = id;
-        if (r.duplicate) status.textContent = 'You asked Grok Bot this a moment ago: showing that request.';
+        if (r.duplicate) dup = 'You asked Grok Bot this a moment ago: showing that request.';
       } catch (e) {
         // 7 Dec 2026: "not available" only when the channel itself is missing (no such function); a server error says so.
-        status.textContent = /PGRST202|Could not find the function/i.test(String(e && e.message))
-          ? 'Ask Grok Bot is not available right now.' + STANDS
-          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '.' + STANDS;
+        bub.classList.remove('grok-wait'); bub.classList.add('grok-fail');
+        grokSetStatus(status, 'fail', /PGRST202|Could not find the function/i.test(String(e && e.message))
+          ? 'Ask Grok Bot is not available right now.'
+          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '.', STANDS.trim());
         return;
       }
     }
@@ -10043,7 +10142,7 @@ RENDER.ask = function (body) {
   grokBox.addEventListener('change', () => { try { localStorage.setItem('taranis.askGrok', grokBox.checked ? '1' : '0'); } catch (_) {} paintGrokSys(); });
   paintGrokSys();
   const grokToggle = el('label', { class: 'ask-grok-toggle', title: 'Also ask Grok Bot. The database answers first; Grok Bot researches what it does not cover and its answer appears below, with sources. Grok Bot cannot change any record.' },
-    grokBox, el('span', { class: 'ask-switch', 'aria-hidden': 'true' }), el('span', null, 'Ask Grok Bot'));
+    grokBox, el('span', { class: 'ask-switch', 'aria-hidden': 'true' }), grokMark('xs'), el('span', null, 'Ask Grok Bot'));
 
   function setMode(k) {
     mode = k;
@@ -12003,11 +12102,11 @@ function grokNotify(items, unreadCount) {
   const open = () => { pop.remove(); openGrokAnswer(it.id); };
   const pop = el('aside', { id: 'grok-pop', class: 'grok-pop' + (ok ? '' : ' warn'), role: 'status', 'aria-live': 'polite' },
     el('div', { class: 'grok-pop-h' },
-      el('span', { class: 'grok-pop-ic', 'aria-hidden': 'true' }, '✦'),
+      grokMark('m'),
       el('b', null, ok ? 'Grok Bot answered' : it.status === 'expired' ? 'Grok Bot did not answer in time' : 'Grok Bot could not answer'),
       unreadCount > 1 ? el('span', { class: 'grok-pop-n' }, unreadCount + ' unread') : null,
       el('button', { type: 'button', class: 'grok-pop-x', 'aria-label': 'Dismiss', onclick: (e) => { e.stopPropagation(); pop.remove(); } }, '×')),
-    el('div', { class: 'grok-pop-q' }, '“' + grokCut(grokPlain(it.q), 90) + '”'),
+    el('div', { class: 'grok-pop-q' }, grokSrcBadge(grokSource(it.q, it.from === 'ask').src), el('span', null, grokCut(grokPlain(it.q), 90))),
     ok && grokPlain(it.answer) ? el('div', { class: 'grok-pop-a' }, grokCut(grokPlain(it.answer), 140)) : null,
     !ok && it.error ? el('div', { class: 'grok-pop-a' }, grokCut(grokPlain(it.error), 140)) : null,
     el('button', { type: 'button', class: 'cbox-btn primary grok-pop-open', onclick: (e) => { e.stopPropagation(); open(); } }, ok ? 'Open answer' : 'Open'));
