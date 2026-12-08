@@ -9459,15 +9459,130 @@ async function searchSuggest(q) {
   if (DEMO) {
     const d = await demoResponse('search.suggest');
     const lq = q.toLowerCase();
-    return (d.suggestions || []).filter(s => s.name.toLowerCase().includes(lq));
+    return searchGroup((d.suggestions || []).filter(s => s.name.toLowerCase().includes(lq)), null);
   }
   let r;
-  try { r = await supaRpc('console_search_suggest', { p_q: q, p_limit: SEARCH_LIMIT }); }
+  // 8 Dec 2026: more names than are shown, so the variants of one investor can be grouped before the list is cut.
+  try { r = await supaRpc('console_search_suggest', { p_q: q, p_limit: SEARCH_LIMIT * 3 }); }
   catch (e) {
     if (e.message !== 'NO_SUPABASE') throw e;
-    r = await callGateway('search.suggest', { q, limit: SEARCH_LIMIT });
+    r = await callGateway('search.suggest', { q, limit: SEARCH_LIMIT * 3 });
   }
-  return Array.isArray(r) ? r : ((r && r.suggestions) || []);
+  const rows = Array.isArray(r) ? r : ((r && r.suggestions) || []);
+  let ids = null;
+  try { ids = await searchIdentities(rows.map(s => String(s.name || ''))); } catch (_) { /* grouped by exact name only */ }
+  return searchGroup(rows, ids);
+}
+
+/* One Search result per investor (8 Dec 2026). The database suggests names grouped by their exact lowercase spelling, so
+   "Example Retirement System (ERS)" (the investor name) and "Example Retirement System" (the
+   organisation name on one of its rows) came back as two investors. Names are now grouped when they share a name key
+   (searchKey: an abbreviation in brackets, punctuation, apostrophes, "&"/"and", a leading "the" and legal suffixes do not
+   count) AND do not point at two different With Intelligence investors: the WI id is the identity, the name only a key.
+   A name seen only as the organisation name of another investor's rows keeps that investor's WI id only when its key
+   is the same as that investor's own name (so "Harbor Investments" on another firm's rows stays apart from
+   "Harbor Investments (HIM)"). Names with no WI id (contact book) join a group only when it has at most one WI id.
+   Nothing is changed in the database: this is how the list is drawn and what a pick opens. */
+const SEARCH_SUFFIX = /\s+(llc|ltd|limited|inc|incorporated|plc|pte|lp|llp|sa|ag|gmbh|corp|corporation|co)$/;
+function searchKey(name) {
+  let s = String(name || '').replace(/&#34;|&quot;/g, '"').replace(/[‘’´`]/g, "'");
+  // A bracketed abbreviation ("(ERS)", "(CalERS)") or a quoted short name ("(\"Example\")") is not part of the
+  // name; a bracket with ordinary words ("(Minnesota)", "(Lu)", "(infrastructure)") is.
+  s = s.replace(/\s*\(\s*(?:[A-Z0-9&.\-\s]{2,}|[A-Z][a-z]*[A-Z][A-Za-z0-9]*|["'][^)]*["']?)\s*\)/g, ' ');
+  s = s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the\s+/, '');
+  for (let i = 0; i < 2; i++) s = s.replace(SEARCH_SUFFIX, '');
+  return s.trim();
+}
+// The mandate rows behind each suggested name (read-only; the rows Search counts: pending and merged rows are left out).
+// Per name: the rows carrying it as investor name, and the rows carrying it only as organisation name (whose investor
+// name, and WI id, are another's).
+async function searchIdentities(names) {
+  const uniq = [...new Set(names.filter(Boolean))].slice(0, 60);
+  if (!uniq.length) return null;
+  const list = uniq.map(n => '"' + n.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join(',');
+  const rows = (await supaSelect('wi_mandates', 'select=id,investor_name,organization_name,validation_status,wi:evidence->>wi_investor_id'
+    + '&or=' + encodeURIComponent('(investor_name.in.(' + list + '),organization_name.in.(' + list + '))') + '&limit=3000'))
+    .filter(x => !['pending', 'merged'].includes(x.validation_status));
+  const byName = new Map();   // lowercase name -> { own:[{id,wi}], viaOrg:[{id,wi,owner}] }
+  const slot = (k) => { if (!byName.has(k)) byName.set(k, { own: [], viaOrg: [] }); return byName.get(k); };
+  const seen = new Set();
+  for (const m of rows) {
+    if (seen.has(m.id)) continue; seen.add(m.id);
+    const inv = String(m.investor_name || '').trim(), org = String(m.organization_name || '').trim(), wi = m.wi ? String(m.wi) : '';
+    if (inv) slot(inv.toLowerCase()).own.push({ id: m.id, wi });
+    if (org && org.toLowerCase() !== inv.toLowerCase()) slot(org.toLowerCase()).viaOrg.push({ id: m.id, wi, owner: inv });
+  }
+  for (const s of byName.values()) {
+    s.wi = new Set(s.own.map(r => r.wi).filter(Boolean));
+    s.ownerNames = new Set(s.viaOrg.map(r => r.owner));
+    s.ownerWi = new Set(s.viaOrg.map(r => r.wi).filter(Boolean));
+  }
+  return byName;
+}
+function searchGroup(rows, ids) {
+  const info = (s) => (ids && ids.get(String(s.name || '').trim().toLowerCase())) || null;
+  // A name that is never an investor name, only the organisation name on one investor's rows (a short form, or a
+  // headline stored as a name), belongs with that investor: it is folded into that investor's result when it is listed.
+  const orgOnly = (s) => { const i = info(s); return !!(i && !i.own.length && i.viaOrg.length && (i.ownerWi.size === 1 || (!i.ownerWi.size && i.ownerNames.size === 1))); };
+  const keyed = new Map(), later = [];
+  for (const s of rows) {
+    if (orgOnly(s)) { later.push(s); continue; }
+    const k = searchKey(s.name) || String(s.name || '').toLowerCase();
+    if (!keyed.has(k)) keyed.set(k, []);
+    keyed.get(k).push(s);
+  }
+  const groups = [];
+  for (const members of keyed.values()) {
+    const wiOf = (s) => { const i = info(s); return i ? [...i.wi] : []; };
+    const all = new Set(members.flatMap(wiOf));
+    if (all.size <= 1) { groups.push(members); continue; }
+    // Different WI investors behind one name key: one result per WI id; a name with no WI id, or with several, stays
+    // on its own rather than being given to one of them.
+    const by = new Map();
+    for (const s of members) {
+      const w = wiOf(s);
+      if (w.length === 1) { if (!by.has(w[0])) by.set(w[0], []); by.get(w[0]).push(s); }
+      else groups.push([s]);
+    }
+    groups.push(...by.values());
+  }
+  for (const s of later) {
+    const i = info(s), w = [...i.ownerWi][0], owner = [...i.ownerNames][0];
+    const home = groups.find(g => g.some(m => { const j = info(m); return (w && j && j.wi.size === 1 && j.wi.has(w)) || (!w && String(m.name || '').toLowerCase() === String(owner).toLowerCase()); }));
+    if (home) home.push(s); else groups.push([s]);
+  }
+  const out = groups.map(g => searchMerge(g, info));
+  // Keep the database's order (best match first): a result sits where its first name was.
+  const pos = new Map(rows.map((s, i) => [s, i]));
+  out.sort((a, b) => Math.min(...a._src.map(s => pos.get(s))) - Math.min(...b._src.map(s => pos.get(s))));
+  return out;
+}
+function searchMerge(members, info) {
+  const kinds = new Set(), wi = new Set();
+  let contacts = 0, known = true;
+  for (const s of members) { const i = info(s); if (i) (i.own.length ? i.wi : i.ownerWi).forEach(x => wi.add(x)); }
+  // Rows of another WI investor that only carry the name as their organisation name are not this investor's records.
+  const mine = (r) => !wi.size || !r.wi || wi.has(r.wi);
+  const mandates = new Set(), wiById = {};
+  for (const s of members) {
+    String(s.kind || '').split(',').filter(Boolean).forEach(k => kinds.add(k));
+    const i = info(s);
+    if (i) {
+      for (const r of i.own.concat(i.viaOrg)) { wiById[r.id] = r.wi; if (mine(r)) mandates.add(r.id); }
+      // The database counts one per source name: investor names, other organisation names, then contacts.
+      if (String(s.kind || '').includes('contact')) contacts += Math.max(0, (Number(s.count) || 0) - i.own.length - i.viaOrg.length);
+    } else if (String(s.kind || '').split(',').includes('contact') && !String(s.kind || '').includes('mandate')) contacts += Number(s.count) || 1;
+    else known = false;
+  }
+  // The name shown: the one most of the investor's own rows carry; then the longest (it usually keeps the abbreviation).
+  const score = (s) => { const i = info(s); return [(i && i.own.length) || 0, String(s.name || '').length]; };
+  const best = members.slice().sort((a, b) => { const x = score(a), y = score(b); return y[0] - x[0] || y[1] - x[1]; })[0];
+  const names = [...new Set(members.map(s => String(s.name || '')))];
+  const only = members.length === 1 ? info(members[0]) : null;
+  // A name left on its own that is only another investor's organisation name says whose records it is on.
+  const onRecordsOf = only && !only.own.length && only.ownerNames.size ? [...only.ownerNames].join('; ') : null;
+  return { name: best.name, names, kind: [...kinds].join(','), count: members.reduce((a, s) => a + (Number(s.count) || 0), 0),
+    mandates: known ? mandates.size : null, contacts: known ? contacts : null, wi: [...wi], wiById, onRecordsOf, _src: members };
 }
 
 async function searchCompany(name) {
@@ -9490,7 +9605,10 @@ function ensureSearchCss() {
   + ".srch-list[hidden]{display:none}"
   + ".srch-opt{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:8px 10px;border-radius:6px;cursor:pointer}"
   + ".srch-opt[aria-selected=true]{background:var(--accent-soft)}"
-  + ".srch-opt .nm{color:var(--ink)}"
+  + ".srch-opt .nm{color:var(--ink);display:flex;flex-direction:column;min-width:0}"
+  + ".srch-opt .aka{font-size:11.5px;color:var(--ink-3);margin-top:1px}"
+  + ".srch-aka{font-size:12.5px;color:var(--ink-3);margin:0 0 4px}"
+  + "@media (max-width:640px){.srch-opt{flex-direction:column;align-items:flex-start;gap:2px}.srch-opt .kd{white-space:normal}}"
   + ".srch-opt .kd{font-size:11px;color:var(--ink-3);white-space:nowrap}"
   + ".srch-status{font-size:12.5px;color:var(--ink-3);margin:8px 2px 0;min-height:1.2em}"
   + ".srch-h{font-family:var(--font-display);font-size:22px;font-weight:400;margin:22px 0 4px;color:var(--ink)}"
@@ -9554,11 +9672,20 @@ RENDER.search = function (body) {
       const kinds = String(s.kind || '').split(',').filter(Boolean)
         .map(k => SEARCH_KIND[k] || k).join(' · ');
       const n = Number(s.count) || 0;
+      // What sits behind the result: mandates and contacts counted separately when the rows are known (8 Dec 2026).
+      const parts = [];
+      if (s.mandates != null || s.contacts != null) {
+        if (s.mandates) parts.push(s.mandates + (s.mandates === 1 ? ' mandate' : ' mandates'));
+        if (s.contacts) parts.push(s.contacts + (s.contacts === 1 ? ' contact' : ' contacts'));
+      } else if (n > 1) parts.push(n + ' records');
+      const others = (s.names || []).filter(x => x !== s.name);
       const opt = el('li', { class: 'srch-opt', role: 'option', id: LIST_ID + '-' + i, 'aria-selected': 'false' },
-        el('span', { class: 'nm' }, String(s.name || '')),
-        el('span', { class: 'kd' }, kinds + (n > 1 ? '  ·  ' + n + ' records' : '')));
+        el('span', { class: 'nm' }, String(s.name || ''),
+          others.length ? el('span', { class: 'aka' }, 'also listed as ' + others.join('; ')) : null,
+          s.onRecordsOf ? el('span', { class: 'aka' }, 'organisation name on the records of ' + s.onRecordsOf) : null),
+        el('span', { class: 'kd' }, [kinds].concat(parts).filter(Boolean).join('  ·  ')));
       // mousedown, not click: picking must happen before the input's blur closes the list.
-      opt.addEventListener('mousedown', (e) => { e.preventDefault(); pick(s.name); });
+      opt.addEventListener('mousedown', (e) => { e.preventDefault(); pick(s); });
       opt.addEventListener('mousemove', () => { if (active !== i) setActive(i); });
       list.appendChild(opt);
     });
@@ -9582,9 +9709,11 @@ RENDER.search = function (body) {
           byName.set(c.investor_name, (byName.get(c.investor_name) || 0) + 1);
         }
         for (const [nm, n] of byName) {
-          const hit = rows.find(r => String(r.name || '').toLowerCase() === String(nm).toLowerCase());
+          const k = searchKey(nm);
+          const hit = rows.find(r => (r.names || [r.name]).some(x => String(x || '').toLowerCase() === String(nm).toLowerCase()))
+            || rows.find(r => (r.names || [r.name]).some(x => searchKey(x) === k) && (r.wi || []).length <= 1);
           if (hit) hit.kind = String(hit.kind || '') + ',comment';
-          else rows.push({ name: nm, kind: 'comment', count: n });
+          else rows.push({ name: nm, names: [nm], kind: 'comment', count: n });
         }
       } catch (_) { /* names still come back without the comments */ }
       if (my !== seq) return;              // a newer keystroke has taken over
@@ -9617,7 +9746,7 @@ RENDER.search = function (body) {
       if (open) setActive(active > 0 ? active - 1 : items.length - 1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (open) pick(items[active >= 0 ? active : 0].name);
+      if (open) pick(items[active >= 0 ? active : 0]);
     } else if (e.key === 'Escape') {
       if (!list.hidden) { e.preventDefault(); closeList(); }
     }
@@ -9625,14 +9754,16 @@ RENDER.search = function (body) {
   input.addEventListener('blur', closeList);
   input.addEventListener('focus', () => { if (items.length && input.value.trim().length >= SEARCH_MIN) drawList(input.value.trim()); });
 
-  function pick(name) {
+  // A pick is a whole result: its shown name and every spelling grouped under it.
+  function pick(s) {
+    const target = typeof s === 'string' ? { name: s, names: [s] } : { name: s.name, names: s.names || [s.name], wi: s.wi || [], wiById: s.wiById || {} };
     clearTimeout(timer);
     seq++;
-    input.value = name;
+    input.value = target.name;
     closeList();
     status.textContent = '';
-    searchLast = name;
-    showCompany(name);
+    searchLast = target;
+    showCompany(target);
   }
 
   function section(title, rows, draw) {
@@ -9645,12 +9776,33 @@ RENDER.search = function (body) {
   const https = (u) => /^https:\/\//i.test(String(u || '')) ? String(u) : null;
   const similar = (r) => r.match === 'partial' ? [['Similar name', 'quiet']] : [];
 
-  function showCompany(name) {
-    fill(detail, async () => { await loadComments().catch(() => {}); return searchCompany(name); }, (d) => {
+  // One investor, every spelling (8 Dec 2026): each name grouped under the result is looked up and the records are
+  // combined, each record once (by its id; LinkedIn profiles by their URL). An exact-name match wins over a similar one.
+  async function searchCompanyAll(names) {
+    const res = await Promise.all(names.map(n => searchCompany(n)));
+    const merge = (key, idOf) => {
+      const m = new Map();
+      for (const d of res) for (const r of ((d && d[key]) || [])) {
+        const id = idOf(r); if (id == null) { m.set(Symbol(), r); continue; }
+        const had = m.get(id);
+        if (!had || (had.match === 'partial' && r.match !== 'partial')) m.set(id, r);
+      }
+      return [...m.values()];
+    };
+    return { mandates: merge('mandates', r => r.id), contacts: merge('contacts', r => r.id), documents: merge('documents', r => r.id || r.doc_key),
+      network: merge('network', r => r.profile_url || null) };
+  }
+  function showCompany(target) {
+    const t = typeof target === 'string' ? { name: target, names: [target] } : target;
+    const name = t.name, names = t.names && t.names.length ? t.names : [name];
+    fill(detail, async () => { await loadComments().catch(() => {}); return names.length > 1 ? searchCompanyAll(names) : searchCompany(name); }, (d) => {
       const mand = d.mandates || [], cont = d.contacts || [], docs = d.documents || [], net = d.network || [];
-      const nk = String(name || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
-      const cmts = COMMENTS.list.filter(c => c.allocator_key === nk || String(c.investor_name || '').toLowerCase() === String(name || '').toLowerCase());
+      const lower = new Set(names.map(n => String(n || '').toLowerCase()));
+      const nks = new Set(names.map(n => String(n || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim()));
+      const cmts = COMMENTS.list.filter(c => nks.has(c.allocator_key) || lower.has(String(c.investor_name || '').toLowerCase()));
       detail.appendChild(el('h3', { class: 'srch-h' }, name));
+      const others = names.filter(n => n !== name);
+      if (others.length) detail.appendChild(el('p', { class: 'srch-aka' }, 'Also listed as: ' + others.join('; ')));
       if (cmts.length) section('Comments', cmts, (c) => entry({
         action: c.body, who: (c.author_email || 'Unknown') + '  \u00B7  ' + commentWhen(c),
         actions: (DEMO || !c.mandate_id) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(c.mandate_id, 'search') }]
@@ -9668,6 +9820,10 @@ RENDER.search = function (body) {
         // into one card; source_count says how many. Absent on older data.
         const copies = Number(m.source_count) || 1;
         if (copies > 1) tags.push([copies + ' sources', '']);
+        // 8 Dec 2026: a row of a different With Intelligence investor that only carries this name as its organisation
+        // name is shown, but marked as another investor's.
+        const rowWi = t.wiById && t.wiById[m.id];
+        if (rowWi && t.wi && t.wi.length && !t.wi.includes(rowWi)) tags.push(['Another investor’s record', 'warn']);
         return entry({
           tone: bandTone(band), action: m.investor_name || 'Unnamed',
           who: (m.organization_name && m.organization_name !== m.investor_name) ? m.organization_name : '',
@@ -9701,7 +9857,7 @@ RENDER.search = function (body) {
     });
   }
 
-  if (searchLast) { input.value = searchLast; showCompany(searchLast); }
+  if (searchLast) { input.value = typeof searchLast === 'string' ? searchLast : searchLast.name; showCompany(searchLast); }
   setTimeout(() => input.focus(), 0);
 };
 
