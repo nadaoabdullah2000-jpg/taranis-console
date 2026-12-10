@@ -27,8 +27,11 @@ Turn a daily flood of investor news into a short, ranked list of the allocators 
 - *With Intelligence* daily alerts, read by workflow WI 01. Profiles are then enriched by WI 01b as alerts
   arrive and by the daily WI 01c backfill (blanks only).
 - *Hedge Fund Alert / Family Office Confidential* PDFs, each filed with a written summary.
-- *iConnections* and *Preqin* allocator lists, matched to the same investors.
-- *Grok*: research and enriched files sent through a secured gateway (dry run first, then write).
+- *iConnections* and *Preqin* allocator lists, matched to the same investors. A link into iConnections' External
+  Allocators list shows Preqin data and is labelled "External Allocators (Preqin data)", never as an iConnections
+  profile (see "Platform links and icons" below).
+- *Grok*: research and enriched files sent through a secured gateway (dry run first, then write). Questions asked in
+  the console go to Grok Bot (see "Grok Bot" below).
 
 **How an investor is scored**
 
@@ -63,9 +66,9 @@ Each confirmed check adds its weight: L 40%, T 45%, E 10%, S 5% (2 Dec 2026).
 |---|---|
 | Opportunities | The live pipeline: Matched, Review, Low fit and No signals, best match first |
 | Approved | The ones a person has approved (a subset of Opportunities) |
-| iConnections | The enriched file's allocators that have an iConnections profile (86): white cards with a purple edge, With Intelligence and Preqin match ticks, and the enriched-file upload |
-| Preqin | The enriched file's allocators with an iConnections Preqin profile (109), green cards with the Preqin profile text (read from `allocators_view`, not `preqin_import_rows`) |
-| Allocators | Every allocator in the enriched file (351), read only, filterable by tier, Tech, Emerging and long/short |
+| iConnections | The enriched file's allocators with an iConnections link (89 on 10 Dec 2026): white cards with a purple edge, the With Intelligence and Preqin match marks, and the enriched-file upload. The count line and the "iConnections link" filter split the links into native iConnections pages (company profile or person page) and External Allocators (Preqin data) links (85) |
+| Preqin | The enriched file's allocators with an External Allocators (Preqin data) link (109), green cards with the Preqin profile text (read from `allocators_view`, not `preqin_import_rows`) |
+| Allocators | Every allocator in the enriched file (353 on 10 Dec 2026), read only, filterable by tier, Tech, Emerging and long/short |
 | Rejected | What was screened out, and why |
 | Hedge funds | Managers in the news (they raise money, so they are kept out of Opportunities) |
 | HFA & FOC | Hedge Fund Alert and Family Office Confidential, with summaries |
@@ -76,6 +79,41 @@ Each confirmed check adds its weight: L 40%, T 45%, E 10%, S 5% (2 Dec 2026).
 Each investor card shows: name, type, location, AUM, the With Intelligence profile, tickets, fit score,
 strategies, intentions, contact persons (email, LinkedIn, phone) and the source of every value. Every link
 can be clicked.
+
+**With Intelligence mark on iConnections cards (10 Dec 2026).** The mark has three states:
+- **Tick:** the linked Opportunities record's With Intelligence match was checked and is `Correct` or `Fixed`
+  (a checked link that was corrected).
+- **Dashed "?":** the card has a With Intelligence link (from the allocator file) that no check has confirmed yet,
+  labelled "With Intelligence profile linked, not checked yet".
+- **Empty:** no With Intelligence link.
+
+**Platform links and icons (9 Dec 2026).** One component in `app.js` draws every link to an outside platform:
+`platformKind(url)` decides what a URL is, and `sourceIcon()` / `platformLink()` draw the platform's own icon and
+standard label. The icons are the platforms' official site icons, kept in `assets/` (their sources are noted in
+`deploy.yml`):
+
+| Kind | Label | Icon |
+|---|---|---|
+| `withintelligence.com` | With Intelligence profile | `assets/src-wi.png` |
+| `iconnections.io/allocators/company/N` | iConnections profile | `assets/src-iconnections.png` |
+| `iconnections.io/user/N` | iConnections person page | `assets/src-iconnections.png` |
+| `iconnections.io/list/external/...` | External Allocators (Preqin data) | `assets/src-preqin.png` |
+| `grok.com` | Grok Bot | `assets/src-grok.svg` |
+
+URLs and data are never changed, only labelled. An External Allocators link is never counted or labelled as an
+iConnections profile.
+
+**Grok Bot.** The Ask bar and the Grok pop-up send a question to Grok Bot. The question is queued in
+`grok.ask_requests` and answered by the existing n8n workflow; the answer, its sources and the time are stored on
+the same row and shown in the console. Facts taken from an answer go to the review queue `grok.ask_facts`
+(schema-44): a person verifies each one, and only verified With Intelligence link, city and country facts can be
+applied, through `grok_fn.ask_facts_apply` (dry run by default, at most 20 at a time, every value logged).
+Grok Bot's notifications show inside the console; system (operating-system) and cross-device notifications are
+not supported.
+
+**Framing.** The console must not be shown inside another site's frame. GitHub Pages cannot send a
+`frame-ancestors` header and the browser ignores that directive in a `<meta>` tag, so `frame-guard.js` (loaded
+first) hides the page when it is framed and tries to open it at the top level instead.
 
 **Working rules (see `CLAUDE.md`)**
 - Dry run first. Nothing is written until the change has been shown and approved.
@@ -98,7 +136,7 @@ can be clicked.
 | `screenshots/` | UI screenshots shown before any merge |
 
 Merging to `main` deploys the console (GitHub Pages). The deploy publishes **only the app**: an allowlist of
-17 files in `.github/workflows/deploy.yml` plus the generated `config.js` and `build.txt`, and it stops if
+23 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js` and the five platform icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
 anything else would be uploaded. A new app file must be added to that list on purpose.
 
 **This repository is public.** It holds no data files: no spreadsheets, no repair SQL with investor names, no
