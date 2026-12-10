@@ -39,9 +39,11 @@
   worker-src 'self';
   connect-src 'self' https://quantcairo.app.n8n.cloud https://*.supabase.co wss://*.supabase.co;
   form-action 'none';
-  frame-ancestors 'none';
   base-uri 'none';
 ">
+<!-- frame-ancestors is not in this policy: browsers ignore it in a <meta> CSP (it only works as an HTTP response
+     header, which GitHub Pages cannot set). frame-guard.js is the anti-clickjacking fallback; it must load first. -->
+<script src="./frame-guard.js"></script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -418,6 +420,16 @@ main{
   .ask-pill{padding:6px 11px;font-size:12.5px}
   .ask-composer{padding:10px 10px 8px 14px;border-radius:20px}
   .ask-seg-btn{padding:4px 9px}
+  /* 9 Dec 2026: compact on a phone (it took about a third of the screen): one tools row with Send beside the switches,
+     the "Ask Grok Bot" words kept for screen readers and in the tooltip (the Grok icon stays), and the mode hint
+     folded away. The question box and Send are always shown. */
+  .ask-composer{gap:4px;padding:8px 8px 6px 14px}
+  .ask-tools{flex-wrap:nowrap;gap:6px}
+  .ask-seg{flex:none}
+  .ask-seg-btn{padding:3px 8px;font-size:12px}
+  .ask-grok-toggle{gap:5px;min-width:0}
+  .ask-grok-toggle > span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #ask-bar .ask-hint{display:none}
 }
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px;max-width:900px}
 .chip{border:1px solid var(--rule);background:var(--card);border-radius:14px;padding:4px 11px;
@@ -648,12 +660,26 @@ main{
 .ask-grok-sys .grok-sys{margin:2px 4px 0;font-size:12px}
 .grok-askline{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);background:var(--paper,transparent);border:1px solid var(--rule);border-radius:10px;padding:7px 11px}
 
+/* Source icons (9 Dec 2026): one size, gap and alignment for every platform icon (sourceIcon / platformLink in app.js):
+   16px inline, 20px in headings (.src-ic-h). The logos are the platforms' own square icons; on the dark theme the two
+   black ones (With Intelligence, Grok) get a thin light ring so they do not disappear into the page. */
+.src-ic{display:inline-block;flex:none;width:16px;height:16px;border-radius:4px;overflow:hidden;vertical-align:-3px;line-height:0}
+.src-ic img{width:100%;height:100%;display:block}
+.src-ic-h{width:20px;height:20px;border-radius:5px;vertical-align:-4px}
+.src-link .src-ic{margin-right:6px}
+.src-link > span{overflow-wrap:anywhere}
+.src-link .src-sub{opacity:.8}
+h4 .src-link .src-ic,.icn-head .src-ic{width:20px;height:20px;border-radius:5px;vertical-align:-4px}
+.icn-split{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:0 0 12px;font-size:13px;color:var(--ink-2)}
+.icn-split-i{display:inline-flex;align-items:center;gap:6px}
+.ic-link .src-ic{margin-right:5px}
+.btn .src-ic{margin-right:6px}
+@media (prefers-color-scheme:dark){.src-ic{box-shadow:0 0 0 1px rgba(230,242,244,.32)}}
+
 /* Grok Bot, one visual language for every surface (8 Dec 2026): launcher, panel, Ask page, pop-up.
-   The mark (grokMark) is one inline SVG; sizes only change here. */
-.grok-mark{display:block;flex:none;width:20px;height:20px}
+   The mark (grokMark) is Grok's own icon (9 Dec 2026, sourceIcon 'grok'); sizes only change here. */
+.grok-mark{display:block;flex:none;width:20px;height:20px;border-radius:22%}
 .grok-mark.gm-xs{width:15px;height:15px}.grok-mark.gm-s{width:18px;height:18px}.grok-mark.gm-m{width:22px;height:22px}.grok-mark.gm-l{width:26px;height:26px}
-.gm-bg{fill:var(--teal)} .gm-star{fill:#fff} .gm-spark{fill:var(--sky-2)}
-@media (prefers-color-scheme:dark){.gm-bg{fill:#0E7490}}
 
 /* The conversation (8 Dec 2026, user): one container, two cards. "Your question" (neutral) stays pinned at the top
    while a long answer scrolls; the Grok Bot answer card is light blue with a blue edge, the mark first, the date under
@@ -698,8 +724,6 @@ main{
 .grok-dots i{width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.35;animation:grokdot 1.25s ease-in-out infinite}
 .grok-dots i:nth-child(2){animation-delay:.18s}.grok-dots i:nth-child(3){animation-delay:.36s}
 @keyframes grokdot{0%,70%,100%{opacity:.3;transform:translateY(0)}35%{opacity:1;transform:translateY(-2px)}}
-.gs-work .gm-spark{animation:grokspark 2.4s ease-in-out infinite;transform-origin:17.25px 6px}
-@keyframes grokspark{0%,100%{opacity:1}50%{opacity:.35}}
 
 .grok-body{font-size:14.5px;line-height:1.62;color:var(--ink);overflow-wrap:anywhere}
 .grok-body:empty{display:none}
@@ -720,7 +744,7 @@ main{
 .grok-list li+li,.grok-srcs li+li{margin-top:4px}
 .grok-bub.grok-hit{box-shadow:0 0 0 2px var(--accent);transition:box-shadow .3s}
 @media (prefers-reduced-motion:reduce){
-  .grok-dots i{animation:none;opacity:.75}.gs-work .gm-spark{animation:none}
+  .grok-dots i{animation:none;opacity:.75}
   .grok-arrive .grok-body,.grok-arrive .grok-status{animation:none}}
 @media (max-width:640px){
   .grok-conv{padding:8px;gap:8px;border-radius:14px}

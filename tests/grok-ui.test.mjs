@@ -115,20 +115,26 @@ test('Grok Bot: one identity, source icons, distinct live states', { skip: !brow
     assert.match(tr.fail.status, /could not answer: timeout/);
     assert.equal(tr.fail.badge, 'Asked from Preqin');
 
-    // One identity everywhere: the same SVG on the launcher, the panel heading, messages, the Ask toggle and the pop-up.
+    // One identity everywhere: Grok's own icon (assets/src-grok.svg, 9 Dec 2026) on the launcher, the panel heading,
+    // messages, the Ask toggle and the pop-up.
     await p.evaluate(() => grokNotify([{ id: 5, q: '[Asked from the Taranis app, Opportunities tab] Who?', status: 'answered', answer: 'Two did.' }], 1));
     const marks = await p.evaluate(() => {
-      const d = (root) => { const m = root && root.querySelector('.grok-mark'); return m ? [...m.querySelectorAll('path')].map(x => x.getAttribute('d')).join('|') : null; };
+      const d = (root) => { const m = root && root.querySelector('.grok-mark img'); return m ? m.getAttribute('src') : null; };
       return { launcher: d($('grok-launch')), panel: d(document.querySelector('#grok-panel-h')), msg: d(document.querySelector('#grok-panel .grok-h')), pop: d($('grok-pop')),
         popText: $('grok-pop').innerText, popBadge: $('grok-pop').querySelector('.grok-src').getAttribute('aria-label') };
     });
-    assert.ok(marks.launcher, 'the launcher carries the mark');
+    assert.equal(marks.launcher, './assets/src-grok.svg', 'the launcher carries the mark');
     for (const k of ['panel', 'msg', 'pop']) assert.equal(marks[k], marks.launcher, k + ' uses the same mark');
     assert.ok(!marks.popText.includes('[Asked'), 'the pop-up shows no prefix');
     assert.equal(marks.popBadge, 'Asked from Opportunities');
+    // 9 Dec 2026: opening the answer in the panel (from the launcher, a notification or the pop-up) dismisses the pop-up.
+    assert.equal(await p.evaluate(() => { openGrokAnswer('5'); return !!$('grok-pop'); }), false, 'the pop-up closes once its answer is open');
+    // A reason that already ends a sentence gets no second full stop.
+    assert.deepEqual(await p.evaluate(() => [grokStop('Grok Bot could not finish this research.'), grokStop('timeout'), grokStop('Done!')]),
+      ['Grok Bot could not finish this research.', 'timeout.', 'Done!']);
     await p.evaluate(() => { closeGrokPanel(false); go('ask'); });
     await p.waitForSelector('.ask-grok-toggle');
-    assert.equal(await p.evaluate(() => [...document.querySelector('.ask-grok-toggle .grok-mark').querySelectorAll('path')].map(x => x.getAttribute('d')).join('|')), marks.launcher);
+    assert.equal(await p.evaluate(() => document.querySelector('.ask-grok-toggle .grok-mark img').getAttribute('src')), marks.launcher);
 
     // Reduced motion: the indicator stands still.
     await p.emulateMedia({ reducedMotion: 'reduce' });

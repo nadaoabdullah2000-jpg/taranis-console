@@ -87,6 +87,19 @@ can be clicked.
   labelled "With Intelligence profile linked, not checked yet".
 - **Empty:** no With Intelligence link.
 
+**Search covers the allocator file (10 Dec 2026, schema-45).** Search reads alert records (`wi_mandates`), the contact
+book and, since schema-45, the enriched allocator file (`allocators`). A name that is only in the allocator file is
+suggested as "Allocator file", and the result page lists it in its own "Allocator file" section (tier, Tech / Emerging,
+With Intelligence, iConnections and Preqin links, Open), apart from the alert records. Nothing about its score or verdict
+changes in Search.
+
+**Allocator cards when only a news alert was rejected (10 Dec 2026).** An allocator from the file is kept out of
+Opportunities when its investor was rejected at investor level: by a person (`verdict_source = 'manual'`), as not an
+allocator / not an investor, or with hedge-fund evidence "no". A rejected *alert* about it (staff or CIO news, or an
+alert rejected on that alert's asset class) no longer hides the allocator: it is scored from the file like an allocator
+without a record and gets its own card, with the note "from the file (its alert #N was rejected ...)". The rejected
+alert itself is unchanged.
+
 **Platform links and icons (9 Dec 2026).** One component in `app.js` draws every link to an outside platform:
 `platformKind(url)` decides what a URL is, and `sourceIcon()` / `platformLink()` draw the platform's own icon and
 standard label. The icons are the platforms' official site icons, kept in `assets/` (their sources are noted in
@@ -108,8 +121,19 @@ iConnections profile.
 the same row and shown in the console. Facts taken from an answer go to the review queue `grok.ask_facts`
 (schema-44): a person verifies each one, and only verified With Intelligence link, city and country facts can be
 applied, through `grok_fn.ask_facts_apply` (dry run by default, at most 20 at a time, every value logged).
-Grok Bot's notifications show inside the console; system (operating-system) and cross-device notifications are
-not supported.
+When an answer arrives (tested in Chrome on Windows, 10 Dec 2026):
+- **In the console:** the Ask Grok Bot button shows an unread count and the tab title starts with it, e.g. "(1) Taranis
+  CRM". If the answer is not already on screen, a pop-up opens bottom right ("Grok Bot answered", the question and a short
+  preview, "Open answer"). It closes by itself after 20 seconds when the page is in front; when the person is away
+  (tab hidden or window not focused) it stays until it is opened or dismissed.
+- **System notification:** when Taranis is in the background (another tab or window in front) and system notifications
+  are on in the Ask Grok Bot panel ("System notifications are on. Turn off"), the browser shows an operating-system
+  notification through the service worker ("Grok Bot answered ... Click to open it in Taranis"), once per answer. It needs
+  the browser's notification permission for the Taranis site; with permission blocked or an unsupported browser the panel
+  says so and answers still show in the console. Whether the notification appears on screen also depends on the
+  computer's own notification settings (e.g. Windows Focus / Do not disturb).
+- Taranis must be open in a tab (it checks for answers while running). There is no push service, so a closed tab, or
+  another device, gets no notification; the answer waits in the console.
 
 **Framing.** The console must not be shown inside another site's frame. GitHub Pages cannot send a
 `frame-ancestors` header and the browser ignores that directive in a `<meta>` tag, so `frame-guard.js` (loaded

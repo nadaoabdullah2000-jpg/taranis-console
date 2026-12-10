@@ -13,7 +13,7 @@ const grab = (a, b) => {
   return src.slice(i, src.indexOf(b, i));
 };
 const store = {};
-const ctx = { Date, Number, JSON, Intl, Array, String, isFinite,
+const ctx = { Date, Number, JSON, Intl, Array, String, isFinite, URL,
   localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
   OPPS_COUNTRY_NAMES: { GB: 'United Kingdom', US: 'United States', CH: 'Switzerland' },
   techOf: () => false, techAlertOnly: (m) => !!(m && m._soft), cardTechAlertOnly: (m) => !!(m && m._soft), crit3Count: (m) => (m && m._c3) || 0, techFromProfile: () => false, TECH_QUOTE: /^With Intelligence profile \((Grok|theme line|Central Bot)\): "/, evidenceObj: (m) => (m && m.evidence && typeof m.evidence === 'object') ? m.evidence : {}, techSetByPerson: (m) => /^Set by a person/.test(String((m && m.tech_signal) || '')), asText: (v) => Array.isArray(v) ? v.join(' ') : String(v || ''),
@@ -26,12 +26,15 @@ const ctx = { Date, Number, JSON, Intl, Array, String, isFinite,
   // Long/short evidence rank (lsTier, 13 Nov 2026): given on the test rows, 1 when not given.
   lsTier: (m) => (m && m._ls) || 1 };
 vm.createContext(ctx);
-vm.runInContext(grab('const RE_THEMES_LINE = ', 'function techOf(m, t) {')
+vm.runInContext(grab('const SOURCE_ICONS = {', '// The icon: a small chip')
+  + grab('function oppsSortNote(', '\n') + '\n'
+  + grab('const RE_THEMES_LINE = ', 'function techOf(m, t) {')
   + grab('const LIST_SORTS = [', '// The Sort dropdown')
   + grab('function assetMatches(', '// A row\'s verdict is new_qualification')
   // The intention rank is given on the test rows (_ir); the classifier itself is tested in investment-intent.test.mjs.
   + '\nintentRank = (m) => (m && m._ir) || 0; intentLsPrimary = (m) => (m && m._lsp) || 0; intentThemesPrimary = (m) => (m && m._thp) || 0;'
-  + '\nthis.sortMandates = sortMandates; this.LIST_SORTS = LIST_SORTS; this.emergingOf = emergingOf; this.listPasses = listPasses; this.assetOptsFor = assetOptsFor; this.ASSET_OPTS = ASSET_OPTS;', ctx);
+  + '\nthis.sortMandates = sortMandates; this.LIST_SORTS = LIST_SORTS; this.emergingOf = emergingOf; this.listPasses = listPasses; this.assetOptsFor = assetOptsFor; this.ASSET_OPTS = ASSET_OPTS;'
+  + ' this.platformKind = platformKind; this.iconnNative = iconnNative; this.platformLabel = platformLabel; this.hasPreqinInfo = hasPreqinInfo; this.oppsSortNote = oppsSortNote;', ctx);
 const ids = (rows) => rows.map(r => r.id);
 
 const ROWS = [
@@ -232,4 +235,40 @@ test('best match first: a single record sorts to itself, in any input order', ()
   assert.deepEqual(ids(ctx.sortMandates(rows, 'best')), want);
   // The same order whatever order the rows arrive in (load, refresh, filter).
   assert.deepEqual(ids(ctx.sortMandates(rows.slice().reverse(), 'best')), want);
+});
+
+// 9 Dec 2026: one URL classifier for every platform link (platformKind). iConnections' External Allocators list
+// (/list/external/) shows Preqin data: it is never an iConnections profile and never counts as being on iConnections.
+test('platform links are classified by their URL: With Intelligence, iConnections profile or person page, External Allocators (Preqin data)', () => {
+  const k = ctx.platformKind;
+  assert.equal(k('https://platform.withintelligence.com/explore/investors/1'), 'wi');
+  assert.equal(k('https://app.iconnections.io/allocators/company/222/overview'), 'iconn');
+  assert.equal(k('https://app.iconnections.io/user/45/profile'), 'iconn-person');
+  assert.equal(k('https://app.iconnections.io/list/external/allocators/12345'), 'preqin-ext');
+  assert.equal(k('https://app.iconnections.io/list/external/allocator-companies/77'), 'preqin-ext');
+  assert.equal(k('https://grok.com/'), 'grok');
+  for (const u of ['', null, 'not a url', 'javascript:alert(1)', 'https://example.com/list/external/1', 'https://iconnections.io.evil.example/allocators/company/1'])
+    assert.equal(k(u), null, String(u));
+  assert.equal(ctx.platformLabel('https://app.iconnections.io/list/external/allocators/1'), 'External Allocators (Preqin data)');
+  assert.equal(ctx.platformLabel('https://app.iconnections.io/allocators/company/9/overview'), 'iConnections profile');
+  assert.equal(ctx.platformLabel('https://app.iconnections.io/user/9'), 'iConnections person page');
+  assert.equal(ctx.iconnNative('https://app.iconnections.io/list/external/allocators/1'), false);
+  assert.equal(ctx.iconnNative('https://app.iconnections.io/allocators/company/9/overview'), true);
+});
+
+test('platform coverage (ranking tie-breaker): an External Allocators link counts as Preqin, only a native page as iConnections', () => {
+  const h = ctx.hasPreqinInfo;
+  assert.equal(h({ _alloc: { iconn_url: 'https://app.iconnections.io/list/external/allocators/1' } }), 1, 'Preqin only');
+  assert.equal(h({ _alloc: { iconn_url: 'https://app.iconnections.io/allocators/company/9/overview' } }), 1, 'iConnections only');
+  assert.equal(h({ _alloc: { iconn_url: 'https://app.iconnections.io/allocators/company/9/overview', preqin_url: 'https://app.iconnections.io/list/external/allocator-companies/2' } }), 2);
+  assert.equal(h({ _alloc: { iconn_url: 'https://app.iconnections.io/list/external/allocators/1', preqin_url: 'https://app.iconnections.io/list/external/allocator-companies/2' } }), 1, 'two Preqin links are still one platform');
+  assert.equal(h({}), 0);
+});
+
+test('the Opportunities sort note counts the investors listed, not every one in the section', () => {
+  assert.equal(ctx.oppsSortNote(3), 'Sorts the 3 investors in this view, after the filters');
+  assert.equal(ctx.oppsSortNote(1), 'Sorts the 1 investor in this view, after the filters');
+  // The note is given the length of the list it sorts (this view, after the filters), not all.filter(inMode).
+  assert.ok(/const inThisView = scoped\.filter\(m => inView\(m, oppsView\)\);\s+sortBar\.appendChild\(sortControl\('opps', \(\) => redrawOpps\(\), oppsSortNote\(inThisView\.length\)\)\);\s+const rows = sortMandates\(inThisView,/.test(src));
+  assert.ok(!/all\.filter\(inMode\)\.length \+ ' investors in this view/.test(src));
 });

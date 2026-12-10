@@ -192,6 +192,78 @@ function el(tag, attrs, ...kids) {
 }
 const $ = (id) => document.getElementById(id);
 
+/* ---- Source icons and platform links (9 Dec 2026, approved) ------------------------------------------------------------
+   One component for the platforms Taranis links to, used everywhere such a link or reference appears. The logos are the
+   platforms' own icons, kept as small local files in assets/ (sources in the deploy allowlist comment):
+     wi          With Intelligence profile         assets/src-wi.png           (withintelligence.com site icon)
+     iconn       iConnections profile              assets/src-iconnections.png (app.iconnections.io site icon)
+     preqin-ext  External Allocators (Preqin data) assets/src-preqin.png       (preqin.com site icon)
+     grok        Grok Bot                          assets/src-grok.svg         (grok.com site icon)
+   platformKind() is the one URL classifier: an iConnections link under /list/external/ is iConnections' External
+   Allocators list, which shows Preqin data; it is never an iConnections profile. /allocators/company/N is a native
+   iConnections profile and /user/N an iConnections person page. URLs and data are never changed, only labelled. */
+const SOURCE_ICONS = {
+  wi:           { src: './assets/src-wi.png',           label: 'With Intelligence profile' },
+  iconn:        { src: './assets/src-iconnections.png', label: 'iConnections profile' },
+  'iconn-person': { src: './assets/src-iconnections.png', label: 'iConnections person page' },
+  'iconn-page': { src: './assets/src-iconnections.png', label: 'iConnections' },
+  'preqin-ext': { src: './assets/src-preqin.png',       label: 'External Allocators (Preqin data)' },
+  grok:         { src: './assets/src-grok.svg',         label: 'Grok Bot' }
+};
+// 'wi' | 'iconn' | 'iconn-person' | 'iconn-page' | 'preqin-ext' | null (any other or no URL).
+function platformKind(u) {
+  let x;
+  try { x = new URL(String(u || '').trim()); } catch (_) { return null; }
+  if (x.protocol !== 'https:' && x.protocol !== 'http:') return null;
+  const h = x.hostname.toLowerCase(), p = x.pathname;
+  const on = (d) => h === d || h.endsWith('.' + d);
+  if (on('withintelligence.com')) return 'wi';
+  if (on('iconnections.io')) {
+    if (/^\/list\/external\//i.test(p)) return 'preqin-ext';
+    if (/^\/allocators\/company\/\d+/i.test(p)) return 'iconn';
+    if (/^\/user\/\d+/i.test(p)) return 'iconn-person';
+    return 'iconn-page';
+  }
+  if (on('grok.com')) return 'grok';
+  return null;
+}
+// On iConnections itself (a profile or person page), not only in its External Allocators (Preqin data) list.
+const iconnNative = (u) => ['iconn', 'iconn-person', 'iconn-page'].includes(platformKind(u));
+const isPreqinExt = (u) => platformKind(u) === 'preqin-ext';
+const platformLabel = (u) => { const k = platformKind(u); return k ? SOURCE_ICONS[k].label : null; };
+// The icon: a small chip (16px inline; opts.size 'h' = 20px in headings) with a tooltip. opts.label replaces the
+// tooltip; opts.decorative: the visible text next to it already says the same, so screen readers skip the icon.
+function sourceIcon(kind, opts) {
+  const s = SOURCE_ICONS[kind]; if (!s) return null;
+  opts = opts || {};
+  const tip = opts.label || s.label;
+  const k = kind.startsWith('iconn') ? 'iconn' : kind;
+  const box = el('span', { class: 'src-ic src-ic-' + k + (opts.size ? ' src-ic-' + opts.size : '') + (opts.cls ? ' ' + opts.cls : ''), title: tip },
+    el('img', { src: s.src, alt: '', width: '16', height: '16', decoding: 'async', draggable: 'false' }));
+  if (opts.decorative) box.setAttribute('aria-hidden', 'true'); else { box.setAttribute('role', 'img'); box.setAttribute('aria-label', tip); }
+  return box;
+}
+// A labels the platform link would be given by older code (or by Grok's own text) that says less, or something wrong.
+const GENERIC_PLATFORM_LABEL = /^(?:(?:with intelligence|wi|iconnections|i-connections|preqin)(?:\s+(?:profile|preqin|link|page))?|iconnections preqin(?: profile)?|preqin \(iconnections external allocators\))$/i;
+// A link to a platform: the icon, then the label. The label is the platform's standard one unless the caller passes its
+// own text (an investor's name, a URL); an External Allocators link is never labelled as an iConnections profile.
+function platformLink(href, text, opts) {
+  if (!href) return null;
+  const kind = platformKind(href);
+  const raw = text === undefined || text === null || text === '' ? null : String(text);
+  let label = raw;
+  if (kind && (!raw || GENERIC_PLATFORM_LABEL.test(raw.trim()) || (kind === 'preqin-ext' && /iconnections/i.test(raw) && !/external|preqin/i.test(raw))))
+    label = SOURCE_ICONS[kind].label;
+  const a = el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: (kind ? 'src-link' : '') + (opts && opts.cls ? ' ' + opts.cls : '') || null },
+    kind ? sourceIcon(kind, { decorative: label === SOURCE_ICONS[kind].label, label: SOURCE_ICONS[kind].label, size: opts && opts.size }) : null,
+    el('span', null, label || href));
+  if (kind && label !== SOURCE_ICONS[kind].label) a.title = SOURCE_ICONS[kind].label;
+  // An allocator often has two External Allocators links, its firm page and a person's page: say which.
+  const sub = kind === 'preqin-ext' ? (/\/list\/external\/allocator-companies\//i.test(href) ? 'firm' : /\/list\/external\/allocators\//i.test(href) ? 'person' : '') : '';
+  if (sub && label === SOURCE_ICONS[kind].label) { a.appendChild(el('span', { class: 'src-sub' }, ' · ' + sub)); a.title = label + ': ' + sub + ' page'; }
+  return a;
+}
+
 // ---- Dropdowns -------------------------------------------------------------
 // Every <select> in the app is shown as this dropdown: a field with a down
 // arrow (▾, ▴ while open) and a list that opens under it, or above it only
@@ -1267,8 +1339,9 @@ function iconnSection(d, state) {
   d = d || {};
   const links = Array.isArray(d.links) ? d.links : [];
   const f0 = d.firm || null, gs = f0 && f0.iconn_status;   // Grok's iConnections read (12 Nov 2026)
+  // 9 Dec 2026: the platform link (icon and label); an External Allocators link says so instead of "Open on iConnections".
   const ilink = (u, label) => u && /^https:\/\/app\.iconnections\.io\//.test(u)
-    ? el('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, label || 'Open on iConnections') : null;
+    ? platformLink(u, label || (isPreqinExt(u) ? null : 'Open on iConnections')) : null;
   if (gs === 'found' && !links.length) {
     box.appendChild(el('div', { class: 'iconn-kv' },
       el('span', null, 'Firm'), el('b', null, f0.iconn_firm_name || '\u2014'),
@@ -1314,7 +1387,8 @@ function iconnSection(d, state) {
     const kv = el('div', { class: 'iconn-kv' });
     const add = (k, v) => { if (v) kv.append(el('span', null, k), el('span', null, v)); };
     if (f.read_status && f.read_status !== 'read' && !f.iconn_status) add('Read', f.read_status);
-    if (!f.iconn_status) { add('iConnections name', f.iconn_firm_name); add('iConnections profile', web(f.iconn_profile_url)); }
+    if (!f.iconn_status) { add('iConnections name', f.iconn_firm_name);
+      add(isPreqinExt(f.iconn_profile_url) ? 'External Allocators (Preqin data)' : 'iConnections profile', f.iconn_profile_url && platformKind(f.iconn_profile_url) ? platformLink(f.iconn_profile_url, f.iconn_profile_url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) : web(f.iconn_profile_url)); }
     add('Website', web(f.website));
     add('LinkedIn', web(f.firm_linkedin));
     add('Email', mailLink(f.general_email));
@@ -1656,6 +1730,8 @@ function grokAskLine(panel) {
   log.parentNode.insertBefore(line, log);
 }
 function openGrokPanel(opts) {
+  // 9 Dec 2026: the panel shows the answers itself, so the pop-up announcing them closes (it stayed on screen before).
+  { const pop = $('grok-pop'); if (pop) pop.remove(); }
   if ($('grok-panel')) {
     const p = $('grok-panel');
     // Answers that arrived since the panel was opened are added to it, then the count clears.
@@ -3491,8 +3567,10 @@ function geoRank(m) {
 // it never changes a score or a verdict.
 function hasPreqinInfo(m) {
   const as = !m ? [] : m._alloc ? [m._alloc] : (Array.isArray(m._allocs) ? m._allocs : []);
-  const pq = as.some(a => a && (a.preqin_url || /\bPreqin\b/.test(String(a.iconn_notes || '')))) ? 1 : 0;
-  const ic = as.some(a => a && a.iconn_url) ? 1 : 0;
+  // 9 Dec 2026: an iConnections link under /list/external/ is the External Allocators list (Preqin data): it counts as
+  // Preqin, not as iConnections. Only a native iConnections page counts as iConnections (platformKind).
+  const pq = as.some(a => a && (a.preqin_url || isPreqinExt(a.iconn_url) || /\bPreqin\b/.test(String(a.iconn_notes || '')))) ? 1 : 0;
+  const ic = as.some(a => a && iconnNative(a.iconn_url)) ? 1 : 0;
   return pq + ic;
 }
 // Confirmed hedge fund evidence on the card: on its own row or on any alert it folds.
@@ -5574,7 +5652,9 @@ function loadOpportunities() {
    the browser; nothing is written, copied or merged in the database:
    - an allocator that is already an Opportunities card (the same With Intelligence id, the card's own row, or the
      same investor name) is shown ON that card ("Also in the allocator file"), never as a second card;
-   - an allocator whose pipeline row is rejected or waiting in To validate stays out (that row's verdict stands);
+   - an allocator whose pipeline row is rejected or waiting in To validate stays out (that row's verdict stands),
+     except a row rejected automatically as a news alert or item, not as the investor (10 Dec 2026, allocAlertRejected:
+     the allocator then gets its own card, scored from the file);
    - every other allocator becomes its own card, in the allocator card design with its Taranis score line, scored by
      the same table (allocScore) and sorted with the pipeline (best match first).
    Matched and Under review show in Opportunities; low fit and "no data available" sit behind their own link.
@@ -5603,7 +5683,7 @@ function allocToRow(a) {
 }
 function mergeAllocators(rows, allocs) {
   rows = Array.isArray(rows) ? rows : [];
-  const stats = { file: 0, onCard: 0, ownCard: 0, outPipeline: 0, personRejected: 0 };
+  const stats = { file: 0, onCard: 0, ownCard: 0, outPipeline: 0, personRejected: 0, alertRejected: 0 };
   if (!Array.isArray(allocs) || !allocs.length) { OPPS_ALLOC_STATS = stats; return rows; }
   const byId = new Map(), byWi = new Map(), byName = new Map();
   const cardOf = (m) => m;
@@ -5620,10 +5700,14 @@ function mergeAllocators(rows, allocs) {
     stats.file++;
     const card = (a.mandate_id != null && byId.get(String(a.mandate_id))) || (a.wi_id && byWi.get(String(a.wi_id))) || byName.get(allocKeyName(a.name));
     if (card) { card._allocs = (card._allocs || []).concat(a); stats.onCard++; continue; }
-    if (a.mandate_id != null) {   // its pipeline row is rejected or waiting in To validate: that verdict stands
+    // Its pipeline row is rejected (or not open): that verdict stands, unless the row was rejected automatically as an
+    // item (a news alert, not the investor): then the allocator is its own card, scored from the file (10 Dec 2026,
+    // allocAlertRejected).
+    if (a.mandate_id != null && !allocAlertRejected(a)) {
       if (a.verdict_source === 'manual') stats.personRejected++; else stats.outPipeline++;
       continue;
     }
+    if (a.mandate_id != null) stats.alertRejected++;
     out.push(allocToRow(a)); stats.ownCard++;
   }
   OPPS_ALLOC_STATS = stats;
@@ -5702,7 +5786,7 @@ function recordHeaderCard(row, opts) {
     ...as.map(a => a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null),
     ...as.map(a => a.preqin_url ? extLink(a.preqin_url, 'Preqin profile') : null),
     ...as.map(a => !row.view_investor_url && a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null),
-    row.linkedin_url ? extLink(row.linkedin_url, 'LinkedIn') : null].filter(Boolean);
+    row.linkedin_url ? extLink(row.linkedin_url, 'LinkedIn') : null].filter(uniqHref());
   if (links.length) { const l = el('div', { class: 'md-links' }); links.forEach(x => l.appendChild(x)); card.appendChild(l); }
   if (!row._alloc && as.length) card.appendChild(el('div', { class: 'alc-src' },
     'Also in the enriched allocator file' + (as[0].tier_label ? ' (' + as[0].tier_label + ')' : '') + '.'));
@@ -5753,7 +5837,7 @@ function allocOnCardNote(m) {
   const box = el('div', { class: 'opps-allocnote', style: 'font-size:12.5px;color:var(--ink-2);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--rule)' });
   for (const a of as) {
     const people = (Array.isArray(a.contacts) ? a.contacts.length : 0) + (Array.isArray(a.iconn_contacts) ? a.iconn_contacts.length : 0);
-    const links = [a.iconn_url ? extLink(a.iconn_url, 'iConnections') : null, a.preqin_url ? extLink(a.preqin_url, 'Preqin') : null].filter(Boolean);
+    const links = [a.iconn_url ? extLink(a.iconn_url, 'iConnections') : null, a.preqin_url ? extLink(a.preqin_url, 'Preqin') : null].filter(uniqHref());
     const line = el('div', null, el('b', null, 'Also in the allocator file'), ' · ' + (a.tier_label || 'no tier') + ' · ' + people + ' contact' + (people === 1 ? '' : 's'));
     links.forEach((x) => { line.appendChild(document.createTextNode(' · ')); line.appendChild(x); });
     box.appendChild(line);
@@ -5761,6 +5845,8 @@ function allocOnCardNote(m) {
   return box;
 }
 function redrawOpps() { oppsReuse = true; go('opps'); }
+// The sort note under Opportunities: n is the number of investors listed (this view, after the filters).
+function oppsSortNote(n) { return 'Sorts the ' + n + ' investor' + (n === 1 ? '' : 's') + ' in this view, after the filters'; }
 let oppsFocus = null;   // the filter field being typed in, kept focused across a redraw
 
 RENDER.opps = function (body) {
@@ -5936,9 +6022,10 @@ RENDER.opps = function (body) {
       chips.appendChild(c);
     }
 
-    sortBar.appendChild(sortControl('opps', () => redrawOpps(),
-      'Sorts the ' + all.filter(inMode).length + ' investors in this view, after the filters'));
-    const rows = sortMandates(scoped.filter(m => inView(m, oppsView)), sortModeOf('opps'));
+    // 9 Dec 2026: the note counts the investors this view shows after the filters (the list below), not every one in the section.
+    const inThisView = scoped.filter(m => inView(m, oppsView));
+    sortBar.appendChild(sortControl('opps', () => redrawOpps(), oppsSortNote(inThisView.length)));
+    const rows = sortMandates(inThisView, sortModeOf('opps'));
     if (!rows.length) {
       return list.appendChild(all.length
         ? empty('Nothing under these filters',
@@ -9453,7 +9540,8 @@ RENDER.find = function (body) {
 let SEARCH_BACK = null;                    // a page to return to, when Search was opened from one
 let searchLast = '';                       // the company on screen, kept across visits
 const SEARCH_MIN = 2, SEARCH_WAIT_MS = 200, SEARCH_LIMIT = 10;
-const SEARCH_KIND = { mandate: 'WI mandate', contact: 'Contact book', comment: 'Comments' };
+// 10 Dec 2026 (schema-45): 'allocator' is the enriched allocator file, shown apart from the alert records.
+const SEARCH_KIND = { mandate: 'WI mandate', contact: 'Contact book', comment: 'Comments', allocator: 'Allocator file' };
 
 async function searchSuggest(q) {
   if (DEMO) {
@@ -9572,6 +9660,7 @@ function searchMerge(members, info) {
       // The database counts one per source name: investor names, other organisation names, then contacts.
       if (String(s.kind || '').includes('contact')) contacts += Math.max(0, (Number(s.count) || 0) - i.own.length - i.viaOrg.length);
     } else if (String(s.kind || '').split(',').includes('contact') && !String(s.kind || '').includes('mandate')) contacts += Number(s.count) || 1;
+    else if (String(s.kind || '') === 'allocator') { /* only in the allocator file: no mandates or contacts to count */ }
     else known = false;
   }
   // The name shown: the one most of the investor's own rows carry; then the longest (it usually keeps the abbreviation).
@@ -9789,14 +9878,14 @@ RENDER.search = function (body) {
       }
       return [...m.values()];
     };
-    return { mandates: merge('mandates', r => r.id), contacts: merge('contacts', r => r.id), documents: merge('documents', r => r.id || r.doc_key),
-      network: merge('network', r => r.profile_url || null) };
+    return { mandates: merge('mandates', r => r.id), allocators: merge('allocators', r => r.id), contacts: merge('contacts', r => r.id),
+      documents: merge('documents', r => r.id || r.doc_key), network: merge('network', r => r.profile_url || null) };
   }
   function showCompany(target) {
     const t = typeof target === 'string' ? { name: target, names: [target] } : target;
     const name = t.name, names = t.names && t.names.length ? t.names : [name];
     fill(detail, async () => { await loadComments().catch(() => {}); return names.length > 1 ? searchCompanyAll(names) : searchCompany(name); }, (d) => {
-      const mand = d.mandates || [], cont = d.contacts || [], docs = d.documents || [], net = d.network || [];
+      const mand = d.mandates || [], allocs = d.allocators || [], cont = d.contacts || [], docs = d.documents || [], net = d.network || [];
       const lower = new Set(names.map(n => String(n || '').toLowerCase()));
       const nks = new Set(names.map(n => String(n || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim()));
       const cmts = COMMENTS.list.filter(c => nks.has(c.allocator_key) || lower.has(String(c.investor_name || '').toLowerCase()));
@@ -9807,8 +9896,8 @@ RENDER.search = function (body) {
         action: c.body, who: (c.author_email || 'Unknown') + '  \u00B7  ' + commentWhen(c),
         actions: (DEMO || !c.mandate_id) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(c.mandate_id, 'search') }]
       }));
-      if (!mand.length && !cont.length && !docs.length && !net.length && !cmts.length) {
-        detail.appendChild(empty('Nothing on file', 'No mandate, contact, document or LinkedIn profile carries that name.'));
+      if (!mand.length && !allocs.length && !cont.length && !docs.length && !net.length && !cmts.length) {
+        detail.appendChild(empty('Nothing on file', 'No mandate, allocator, contact, document or LinkedIn profile carries that name.'));
         return;
       }
       section('Mandates', mand, (m) => {
@@ -9831,6 +9920,25 @@ RENDER.search = function (body) {
           evidence: [['country', m.investor_country], ['alert', m.alert_date ? fmtDate(m.alert_date) : ''],
                      ['said', m.intention_summary]],
           actions: (DEMO || !m.id) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(m.id, 'search') }]
+        });
+      });
+      // 10 Dec 2026 (schema-45): the enriched allocator file, its own section apart from the alert records. Shows the
+      // file's tier and Tech / Emerging columns as stored; opening it shows the allocator page (scored as in its tab).
+      section('Allocator file', allocs, (a) => {
+        const tags = [[a.tier_label || ('Tier ' + (a.tier || '?')), '']].concat(similar(a));
+        if (/^y/i.test(String(a.tech || ''))) tags.push(['Tech', 'good']);
+        if (/^y/i.test(String(a.emerging || ''))) tags.push(['Emerging managers', 'good']);
+        const links = [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u));
+        return entry({
+          action: a.name || 'Allocator',
+          who: 'Enriched allocator file' + (a.wi_id ? '  ·  With Intelligence id ' + a.wi_id : ''),
+          tags,
+          evidence: [['said', String(a.intention || '').split(/\r?\n\s*\r?\n/)[0]]],
+          actions: (DEMO ? [] : [{ label: 'Open', primary: true, run: async () => {
+            const rows = await ensureAllocators();
+            const full = (rows || []).find(x => String(x.id) === String(a.id));
+            if (full) openAllocator(allocToRow(full)); else toast('This allocator is not in the loaded file.', true);
+          } }]).concat(links.map(u => ({ label: platformLabel(u) || 'Link', run: () => openExternal(https(u)) })))
         });
       });
       section('Contacts', cont, (c) => entry({
@@ -9960,6 +10068,7 @@ function safeHref(u) {
 }
 function safeLink(u, label) {
   const h = safeHref(u);
+  if (h && platformKind(h)) return platformLink(h, String(label || h));   // 9 Dec 2026: the platform's icon and correct label
   return h ? el('a', { href: h, target: '_blank', rel: 'noopener noreferrer' }, String(label || h)) : document.createTextNode(String(label || u || ''));
 }
 function grokInline(text, hrefs) {
@@ -10107,11 +10216,10 @@ function svgEl(tag, attrs, kids) {
   for (const c of kids || []) n.appendChild(c);
   return n;
 }
+// 9 Dec 2026: the mark is Grok's own icon (sourceIcon 'grok', assets/src-grok.svg) instead of a drawn star; it always sits
+// next to the words "Grok Bot", so screen readers skip it. Sizes stay on the grok-mark classes.
 function grokMark(size) {
-  return svgEl('svg', { class: 'grok-mark' + (size ? ' gm-' + size : ''), viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' }, [
-    svgEl('rect', { class: 'gm-bg', x: '1', y: '1', width: '22', height: '22', rx: '7' }),
-    svgEl('path', { class: 'gm-star', d: 'M10.5 5.5c.55 3.55 2.45 5.45 6 6-3.55.55-5.45 2.45-6 6-.55-3.55-2.45-5.45-6-6 3.55-.55 5.45-2.45 6-6z' }),
-    svgEl('path', { class: 'gm-spark', d: 'M17.25 3.9c.25 1.25.9 1.9 2.15 2.15-1.25.25-1.9.9-2.15 2.15-.25-1.25-.9-1.9-2.15-2.15 1.25-.25 1.9-.9 2.15-2.15z' })]);
+  return sourceIcon('grok', { decorative: true, cls: 'grok-mark' + (size ? ' gm-' + size : '') });
 }
 // Small line icons for where a question came from (16-unit grid, drawn with the current text colour).
 const GROK_SRC_ICONS = {
@@ -10369,11 +10477,14 @@ function grokResearch(answer, meta) {
     const ev = el('dl', { class: 'grok-evid' });
     for (const x of e.kv) ev.append(el('dt', null, x.k || 'Note', ...tag(x)), el('dd', null, inl(x.v)));
     const links = el('div', { class: 'grok-links' },
-      e.wiUrl ? el('a', { href: e.wiUrl, target: '_blank', rel: 'noopener noreferrer', class: 'grok-lk' }, 'With Intelligence profile') : el('span', { class: 'grok-lk off' }, 'With Intelligence: not stated'),
-      e.icUrl ? el('a', { href: e.icUrl, target: '_blank', rel: 'noopener noreferrer', class: 'grok-lk' }, 'iConnections profile')
+      // 9 Dec 2026: platform links with their icon; an iConnections link into External Allocators is labelled as Preqin data.
+      e.wiUrl ? platformLink(e.wiUrl, null, { cls: 'grok-lk' }) : el('span', { class: 'grok-lk off' }, 'With Intelligence: not stated'),
+      e.icUrl ? platformLink(e.icUrl, isPreqinExt(e.icUrl) || !platformKind(e.icUrl) ? null : 'iConnections profile', { cls: 'grok-lk' + (isPreqinExt(e.icUrl) ? ' pq' : '') })
         : el('span', { class: 'grok-lk off' }, e.ic === 'no' ? 'No iConnections profile' : 'iConnections: not stated'),
-      el('span', { class: 'grok-lk' + (e.pq === 'yes' ? ' pq' : ' off') }, e.pq === 'yes' ? 'Preqin (iConnections External Allocators)' + (e.pqName ? ': “' + e.pqName + '”' : '')
-        : e.pq === 'no' ? 'No Preqin record' : 'Preqin: not stated'));
+      e.icUrl && isPreqinExt(e.icUrl) && e.pq === 'yes' && !e.pqName ? null
+        : el('span', { class: 'grok-lk' + (e.pq === 'yes' ? ' pq' : ' off') }, e.pq === 'yes' ? sourceIcon('preqin-ext', { decorative: true }) : null,
+          e.pq === 'yes' ? 'External Allocators (Preqin data)' + (e.pqName ? ': “' + e.pqName + '”' : '')
+          : e.pq === 'no' ? 'No External Allocators (Preqin data) record' : 'External Allocators (Preqin data): not stated'));
     if (e.wiUrl) hrefs.add(e.wiUrl); if (e.icUrl) hrefs.add(e.icUrl);
     const card = el('details', { class: 'grok-inv' + (e.st ? ' st-' + e.st : '') },
       el('summary', null, el('span', { class: 'grok-inv-n' }, String(e.n)),
@@ -10424,6 +10535,8 @@ function grokDist(label, values) {
   return el('div', { class: 'grok-dist' }, el('span', { class: 'k' }, label),
     ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => el('span', { class: 'grok-chip' }, k, el('b', null, ' ' + n))));
 }
+// 9 Dec 2026: a reason ends with one full stop, not two ("…research.." when the reason already ends a sentence).
+const grokStop = (t) => { const x = String(t || '').trim(); return /[.!?…]["'”)]?$/.test(x) ? x : x + '.'; };
 const GROK_KEEP_WORKING = 'You can keep working; the answer will appear here.';
 const ASK_GROK_POLL_MS = 15000, ASK_GROK_GIVE_UP_MS = 2 * 3600 * 1000;
 function askGrokBot(log, q, dbText, existingId, opts) {
@@ -10486,7 +10599,7 @@ function askGrokBot(log, q, dbText, existingId, opts) {
       bub.classList.remove('grok-wait', 'grok-fail'); bub.classList.add('grok-done', 'grok-arrive');
       grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
     } else if (r.status === 'failed' || r.status === 'expired') {
-      grokSetStatus(status, 'fail', r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + (r.error || 'no reason given') + '.',
+      grokSetStatus(status, 'fail', r.status === 'expired' ? 'Grok Bot did not pick this up in time.' : 'Grok Bot could not answer: ' + grokStop(r.error || 'no reason given'),
         STANDS.trim() || 'You can ask again, perhaps more narrowly.');
       bub.classList.remove('grok-wait', 'grok-done'); bub.classList.add('grok-fail');
       grokAnnounce([grokDeliver(id, r)].filter(Boolean)); stopped = true;
@@ -10531,7 +10644,7 @@ function askGrokBot(log, q, dbText, existingId, opts) {
         bub.classList.remove('grok-wait'); bub.classList.add('grok-fail');
         grokSetStatus(status, 'fail', /PGRST202|Could not find the function/i.test(String(e && e.message))
           ? 'Ask Grok Bot is not available right now.'
-          : 'Could not send this to Grok Bot: ' + String((e && e.message) || e) + '.', STANDS.trim());
+          : 'Could not send this to Grok Bot: ' + grokStop(String((e && e.message) || e)), STANDS.trim());
         return;
       }
     }
@@ -11149,7 +11262,8 @@ async function openMandate(m) {
         : null,
       full.view_investor_url
         ? el('button', { class: 'btn btn-sm btn-quiet',
-            onclick: () => openExternal(full.view_investor_url) }, 'Investor page')
+            onclick: () => openExternal(full.view_investor_url) },
+            platformKind(full.view_investor_url) ? sourceIcon(platformKind(full.view_investor_url), { decorative: true }) : null, 'Investor page')
         : null,
       full.linkedin_url
         ? el('button', { class: 'btn btn-sm btn-quiet',
@@ -11822,7 +11936,7 @@ function investorLink(m) {
   let url = wiPageUrl(m);
   for (const x of (m && m._intentions) || []) { if (url) break; url = wiPageUrl(x); }
   const name = investorLabel(m);
-  return url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, name) : name;
+  return url ? extLink(url, name) : name;
 }
 
 // One readable line on why a mandate is interesting: the sentence of what they
@@ -12449,6 +12563,8 @@ async function checkGrokAnswers() {
    the pop-up, the launcher, the system notification and a Taranis link opened from it (?grok=<id>). */
 function openGrokAnswer(id) {
   const k = String(id).replace(/[^0-9]/g, ''); if (!k) return;
+  // 9 Dec 2026: the pop-up has done its job once its answer is opened, by any route (pop-up, launcher, notification).
+  const pop = $('grok-pop'); if (pop) pop.remove();
   const o = grokOrigin(k);
   if (o.from !== 'ask') { openGrokPanel({ focusId: k }); return; }
   setAskGrokUnread(askGrokUnread().filter(u => String(u.id) !== k));
@@ -12496,7 +12612,7 @@ async function grokSystemNotify(items) {
     const tab = it.from === 'ask' ? 'Ask' : (/^\[Asked from the Taranis app, (.*?) tab\]/.exec(String(it.q || '')) || [])[1];
     const title = it.status === 'answered' ? 'Grok Bot answered' : 'Grok Bot could not answer';
     const body = (tab ? 'Your question from the ' + tab + ' tab' : 'Your question') + (it.status === 'answered' ? ' has an answer.' : ' did not get an answer.') + ' Click to open it in Taranis.';
-    const opts = { body, tag: 'grok-' + it.id, icon: './icon-192.png', badge: './icon-192.png', data: { grokId: String(it.id) } };
+    const opts = { body, tag: 'grok-' + it.id, icon: './assets/src-grok-64.png', badge: './icon-192.png', data: { grokId: String(it.id) } };
     try {
       const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
       if (reg && reg.active) { await reg.showNotification(title, opts); sent++; continue; }
@@ -13001,7 +13117,12 @@ function linkText(text, opts) {
   if (last < s.length) span.appendChild(document.createTextNode(s.slice(last)));
   return span;
 }
-const extLink = (href, label) => href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label || href) : null;
+// 9 Dec 2026: a link to With Intelligence, iConnections (or its External Allocators list) or Grok goes through platformLink,
+// so it carries the platform's icon and its correct label wherever it appears.
+const extLink = (href, label) => !href ? null : platformKind(href) ? platformLink(href, label)
+  : el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label || href);
+// A filter for a list of links: drops empties and a second link to the same address (two fields often hold one URL).
+const uniqHref = () => { const seen = new Set(); return (a) => !!a && !(a.href && seen.has(a.href)) && (seen.add(a.href), true); };
 // With Intelligence profile text is HTML: keep its paragraphs as text, full length.
 // 4 Dec 2026 (mobile): a long With Intelligence profile as headed sections and short paragraphs instead of one block.
 // Every word is kept: the text is only split where the profile itself starts a labelled part ("Investment strategy:",
@@ -13156,8 +13277,9 @@ function allocatorCard(a) {
   kv(list, 'HF evidence note', fieldOr(a.hf_evidence_note));
   kv(list, 'HF evidence source', fieldOr(a.hf_evidence_source));
   kv(list, 'HF checked at', fieldOr(a.hf_checked_at, (v) => document.createTextNode(ymd(v))));
-  kv(list, 'iConnections', a.iconn_url ? extLink(a.iconn_url, a.iconn_url) : notStated());
-  kv(list, 'iConnections Preqin', a.preqin_url ? extLink(a.preqin_url, a.preqin_url) : el('span', { class: 'alc-muted' }, 'Not confirmed'));
+  // 9 Dec 2026: each link under the name of what it is (platformKind): an iConnections profile or External Allocators (Preqin data).
+  kv(list, isPreqinExt(a.iconn_url) ? 'iConnections link: External Allocators (Preqin data)' : 'iConnections', a.iconn_url ? extLink(a.iconn_url, a.iconn_url) : notStated());
+  kv(list, isPreqinExt(a.preqin_url) || !a.preqin_url ? 'External Allocators (Preqin data)' : 'Preqin', a.preqin_url ? extLink(a.preqin_url, a.preqin_url) : el('span', { class: 'alc-muted' }, 'Not confirmed'));
   kv(list, 'iConnections notes', fieldOr(a.iconn_notes));
   kv(list, 'I-Connections bot data', fieldOr(a.iconn_bot_data, (v) => linkText(v, { cls: 'alc-pre' })));
   if (a.needs_review) kv(list, 'Needs review', document.createTextNode((a.review_reasons || []).join('; ')));
@@ -13240,6 +13362,7 @@ function ensureAllocCss() {
   + '.icn-checks{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;font-size:13px}'
   + '.icn-check{display:inline-flex;align-items:center;gap:6px}.icn-check .mk{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-sizing:border-box}'
   + '.icn-check.on .mk{background:var(--icn);color:#fff}.icn-check.off .mk{background:#fff;border:1.5px solid #B9B9C3}.icn-check.off{color:#555}'
+  + '.icn-check.part .mk{background:#fff;border:1.5px dashed var(--icn);color:var(--icn)}'
   + '.icn-people{display:flex;flex-direction:column;gap:6px;margin:8px 0}.icn-person{font-size:13.5px}.icn-person .role{color:#444;font-size:12.5px}'
   + '.icn-notes{font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;color:#222}'
   + '.icn-tab .alc-chip.on{background:var(--iconn-purple);border-color:var(--iconn-purple);color:var(--paper)}'
@@ -13319,9 +13442,13 @@ function platformFilterGroups(tab) {
     ['country', 'Country', [['any', 'Any country'], ['CH', 'Switzerland'], ['GB', 'United Kingdom'], ['AE', 'UAE'], ['US', 'United States'], ['other', 'Other'], ['unk', 'Not stated']], (r, v) => PF_COUNTRY(r) === v],
     ['contacts', 'Contacts', [['any', 'Any'], ['yes', 'Has contacts'], ['no', 'No contacts']], (r, v) => ((Array.isArray(r.contacts) ? r.contacts.length : 0) + (Array.isArray(r.iconn_contacts) ? r.iconn_contacts.length : 0) > 0) === (v === 'yes')],
     tab === 'preqin'
-      ? ['other', 'iConnections', [['any', 'Any'], ['yes', 'Also on iConnections'], ['no', 'Not on iConnections']], (r, v) => !!r.iconn_url === (v === 'yes')]
-      : ['other', 'Preqin', [['any', 'Any'], ['yes', 'Has a Preqin link'], ['no', 'No Preqin link']], (r, v) => !!r.preqin_url === (v === 'yes')]
-  ].concat(tab === 'preqin' ? [['prof', 'Preqin profile text', [['any', 'Any'], ['yes', 'With profile text'], ['no', 'Without profile text']], (r, v) => hasPreqinProfile(r) === (v === 'yes')]] : []);
+      // 9 Dec 2026: "on iConnections" means a native iConnections page; a link into its External Allocators list (Preqin
+      // data) is counted on its own, never as iConnections.
+      ? ['other', 'iConnections', [['any', 'Any'], ['yes', 'Also on iConnections (own profile)'], ['ext', 'Only an External Allocators (Preqin data) link'], ['no', 'No iConnections link']],
+        (r, v) => v === 'yes' ? iconnNative(r.iconn_url) : v === 'ext' ? !!r.iconn_url && !iconnNative(r.iconn_url) : !r.iconn_url]
+      : ['other', 'Preqin', [['any', 'Any'], ['yes', 'Has an External Allocators (Preqin data) link'], ['no', 'No External Allocators (Preqin data) link']], (r, v) => !!r.preqin_url === (v === 'yes')]
+  ].concat(tab === 'iconn' ? [['link', 'iConnections link', [['any', 'Any'], ['native', 'iConnections profile'], ['ext', 'External Allocators (Preqin data)']],
+    (r, v) => v === 'native' ? iconnNative(r.iconn_url) : isPreqinExt(r.iconn_url)]] : []).concat(tab === 'preqin' ? [['prof', 'Preqin profile text', [['any', 'Any'], ['yes', 'With profile text'], ['no', 'Without profile text']], (r, v) => hasPreqinProfile(r) === (v === 'yes')]] : []);
 }
 function platformPass(r, S, groups, except) {
   for (const [k, , , fn] of groups) if (k !== except && S[k] && S[k] !== 'any' && !fn(r, S[k])) return false;
@@ -13385,6 +13512,10 @@ const yn = (v) => v === 'Yes' || v === true ? 'yes' : v === 'No' || v === false 
 // its Opportunities card shows them (ALLOC_PIPE holds those rows). Only an allocator with no pipeline record is
 // scored from the file's own columns.
 const ALLOC_PIPE = new Map();
+// 10 Dec 2026: investors (With Intelligence id) whose rejected records were read (ALLOC_INV_CHECKED), and those among
+// them with an investor-level reject on any record (ALLOC_INV_HOLD: a person's reject, "not an allocator / not an
+// investor / a manager" (entityRejected), or hedge funds checked as not bought). See allocAlertRejected.
+const ALLOC_INV_CHECKED = new Set(), ALLOC_INV_HOLD = new Map();
 async function loadAllocPipe(rows) {
   if (DEMO || !Array.isArray(rows)) return;
   const ids = [...new Set(rows.map(r => r && r.mandate_id).filter(x => x != null).map(String))].filter(id => !ALLOC_PIPE.has(id));
@@ -13393,9 +13524,50 @@ async function loadAllocPipe(rows) {
     const got = await supaSelect('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&id=in.(' + chunk.join(',') + ')');
     for (const m of (got || [])) ALLOC_PIPE.set(String(m.id), m);
   }
+  // Every rejected record of an investor whose linked record is rejected. If this read fails, those allocators keep
+  // their record's rejection (allocAlertRejected needs the investor checked).
+  try {
+    const wis = [...new Set(rows.filter(r => r && r.wi_id && r.mandate_id != null && String(r.verdict || '').toLowerCase() === 'rejected')
+      .map(r => String(r.wi_id)))].filter(w => !ALLOC_INV_CHECKED.has(w));
+    for (let i = 0; i < wis.length; i += 100) {
+      const chunk = wis.slice(i, i + 100);
+      const got = await supaSelect('wi_mandates', 'select=id,investor_name,investor_type,hard_fail_reasons,fit_reason,verdict_source,hf_evidence,'
+        + 'wi:evidence->>wi_investor_id&' + VERDICT_REJECTED + '&evidence->>wi_investor_id=in.('
+        + chunk.map(w => '"' + encodeURIComponent(w) + '"').join(',') + ')');
+      for (const m of (got || [])) {
+        const w = m && m.wi != null ? String(m.wi) : '';
+        if (w && (m.verdict_source === 'manual' || entityRejected(m) || ['no', 'not_allocator'].includes(String(m.hf_evidence || ''))))
+          ALLOC_INV_HOLD.set(w, m.id);
+      }
+      for (const w of chunk) ALLOC_INV_CHECKED.add(w);
+    }
+  } catch (_) { /* the linked records' rejections stand */ }
+}
+/* 10 Dec 2026 (user: "if you open the profiles they are all matched; they must have cards in Matched"). An allocator
+   whose linked pipeline record (allocators_view.mandate_id) was rejected automatically as an ITEM, not as an investor
+   (a people / CIO / manager news alert, "Not an investor mandate", or one alert's own asset class), is scored from the
+   file like an allocator with no record, and gets its own Opportunities card when that score is Matched or Under
+   review (e.g. Brown University: its only records are rejected staff-news alerts). The rejected alert itself is
+   unchanged. The record's verdict stands (the allocator stays out) when a person decided it, when any rejected record
+   of the investor is an investor-level reject (ALLOC_INV_HOLD: a person's reject, entityRejected, hedge funds checked
+   as not bought), or when the investor's rejected records could not be read. Display only: nothing is written. */
+function allocAlertRejected(a) {
+  if (!a || a.mandate_id == null || !a.wi_id) return false;
+  const pipe = ALLOC_PIPE.get(String(a.mandate_id));
+  if (!pipe) return false;
+  const v = String(pipe.new_qualification || pipe.qualification || '').trim().toLowerCase();
+  if (v !== 'rejected' || pipe.verdict_source === 'manual' || a.verdict_source === 'manual') return false;
+  if ([pipe.hf_evidence, a.hf_evidence].some(x => x === 'no' || x === 'not_allocator')) return false;
+  if (entityRejected(pipe)) return false;
+  const w = String(a.wi_id);
+  return ALLOC_INV_CHECKED.has(w) && !ALLOC_INV_HOLD.has(w);
 }
 function allocScore(a) {
   if (!a) return null;
+  if (allocAlertRejected(a)) {
+    const r = allocScore(Object.assign({}, a, { mandate_id: null, verdict: null, verdict_source: null }));
+    return Object.assign(r, { alertRejected: a.mandate_id });
+  }
   const pipe = a.mandate_id != null ? ALLOC_PIPE.get(String(a.mandate_id)) : null;
   if (pipe) {
     const c = crit3Of(pipe), cr = critOf(pipe);
@@ -13437,6 +13609,7 @@ function allocScoreLine(a) {
   const line = el('div', { class: 'alst-score q-' + r.q, title: 'Taranis score: long/short 40, Technology 45, emerging managers 10, Space 5. Matched from 85%, Review from 40%.' },
     el('b', null, (r.person ? 'Decision: ' : '') + label + (r.s === null || r.s === undefined ? '' : ' · ' + Math.round(r.s * 100) + '%')));
   if (r.pipe || r.fromPipeline) line.appendChild(el('span', { class: 'alc-muted' }, '  from its Opportunities record' + (r.person ? ' (set by a person)' : '')));
+  if (r.alertRejected != null) line.appendChild(el('span', { class: 'alc-muted' }, '  from the file (its alert #' + r.alertRejected + ' was rejected as news or an item, not the investor)'));
   if (r.L === null) { /* pipeline verdict only (row not loaded yet) */ }
   else {
     const bits = [['Long/short', r.L], ['Tech', r.T], ['Emerging', r.E], ['Space', r.S]].map(([k, v]) => (v ? '✓ ' : '– ') + k);
@@ -13517,11 +13690,11 @@ function allocListCard(a) {
   card.appendChild(pl);
   const links = [a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null,
                  a.preqin_url ? extLink(a.preqin_url, 'Preqin profile') : null,
-                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(Boolean);
+                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(uniqHref());
   const lk = el('div', { class: 'alst-links' });
   links.forEach((x, i) => { if (i) lk.appendChild(document.createTextNode('  ·  ')); lk.appendChild(x); });
-  if (!a.iconn_url) lk.appendChild(el('span', { class: 'alc-muted' }, (links.length ? '  ·  ' : '') + 'No iConnections profile'));
-  if (!a.preqin_url) lk.appendChild(el('span', { class: 'alc-muted' }, '  ·  No Preqin profile'));
+  if (!iconnNative(a.iconn_url)) lk.appendChild(el('span', { class: 'alc-muted' }, (links.length ? '  ·  ' : '') + 'No iConnections profile'));
+  if (!a.preqin_url && !isPreqinExt(a.iconn_url)) lk.appendChild(el('span', { class: 'alc-muted' }, '  ·  No External Allocators (Preqin data) link'));
   card.appendChild(lk);
   if (a.mandate_id) card.appendChild(el('div', { class: 'alc-src' }, 'In Opportunities as #' + a.mandate_id + (a.verdict ? ' (' + a.verdict + ')' : '')));
   // Everything else, folded: the full intention, every contact, the iConnections notes and data.
@@ -13583,7 +13756,7 @@ function preqinCard(a) {
     card.appendChild(pl);
   }
   const links = [extLink(a.preqin_url, 'Preqin profile'), a.iconn_url ? extLink(a.iconn_url, 'iConnections profile') : null,
-                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(Boolean);
+                 a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null].filter(uniqHref());
   const l = el('div', { class: 'icn-notes' });
   links.forEach((x, i) => { if (i) l.appendChild(document.createTextNode('  ·  ')); l.appendChild(x); });
   card.appendChild(l);
@@ -13622,10 +13795,15 @@ function iconnAllocCard(a) {
   card.appendChild(allocPills(a));
   card.appendChild(allocScoreLine(a));
   const checks = el('div', { class: 'icn-checks' });
-  const check = (on, label, title) => el('span', { class: 'icn-check ' + (on ? 'on' : 'off'), title }, el('span', { class: 'mk' }, on ? '✓' : ''), label);
-  checks.appendChild(check(a.wi_match_status === 'Correct', 'With Intelligence profile matched',
-    a.wi_match_status ? 'With Intelligence match status: ' + a.wi_match_status : 'Not in Opportunities: match not checked'));
-  checks.appendChild(check(!!a.preqin_url, 'Preqin matched', a.preqin_url ? 'iConnections Preqin profile linked' : 'No Preqin profile linked'));
+  const check = (on, label, title, part) => el('span', { class: 'icn-check ' + (on ? 'on' : part ? 'part' : 'off'), title }, el('span', { class: 'mk' }, on ? '✓' : part ? '?' : ''), label);
+  // 10 Dec 2026: "Fixed" is a checked link that was corrected, so it is matched too. A With Intelligence link that no
+  // check has confirmed yet is shown as linked but not checked, instead of an empty circle next to a working link.
+  const wiOk = a.wi_match_status === 'Correct' || a.wi_match_status === 'Fixed';
+  checks.appendChild(check(wiOk, wiOk || !a.wi_url ? 'With Intelligence profile matched' : 'With Intelligence profile linked, not checked yet',
+    a.wi_match_status ? 'With Intelligence match status: ' + a.wi_match_status
+      : a.wi_url ? 'Linked from the allocator file; not yet checked against the With Intelligence profile' : 'No With Intelligence profile linked',
+    !wiOk && !!a.wi_url));
+  checks.appendChild(check(!!a.preqin_url, 'Preqin matched', a.preqin_url ? 'External Allocators (Preqin data) linked' : 'No External Allocators (Preqin data) link'));
   card.appendChild(checks);
   const people = Array.isArray(a.iconn_contacts) ? a.iconn_contacts : [];
   const pl = el('div', { class: 'icn-people' });
@@ -13635,7 +13813,7 @@ function iconnAllocCard(a) {
   card.appendChild(pl);
   if (a.iconn_notes) card.appendChild(el('div', { class: 'icn-notes' }, linkText(a.iconn_notes)));
   if (a.iconn_bot_data) card.appendChild(el('div', { class: 'icn-notes' }, linkText(a.iconn_bot_data)));
-  const links = [a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null, a.preqin_url ? extLink(a.preqin_url, 'iConnections Preqin') : null].filter(Boolean);
+  const links = [a.wi_url ? extLink(a.wi_url, 'With Intelligence profile') : null, a.preqin_url ? extLink(a.preqin_url, 'iConnections Preqin') : null].filter(uniqHref());
   if (links.length) { const l = el('div', { class: 'icn-notes' }); links.forEach((x, i) => { if (i) l.appendChild(document.createTextNode('  ·  ')); l.appendChild(x); }); card.appendChild(l); }
   return card;
 }
@@ -13657,6 +13835,13 @@ function renderIconnAllocators(body) {
   // 4 Dec 2026: best Taranis score first (allocBest).
   const rows = (ALLOC.rows || []).filter(r => r.iconn_url).sort(allocBest);
   if (!rows.length) { body.appendChild(empty('Nothing here yet', 'iConnections allocators appear here once the enriched file is uploaded.')); return; }
+  // 9 Dec 2026: an iConnections link is either the allocator's own iConnections profile or a page in iConnections'
+  // External Allocators list, which shows Preqin data. The two are counted apart (filter "iConnections link").
+  const nNative = rows.filter(r => iconnNative(r.iconn_url)).length, nExt = rows.filter(r => isPreqinExt(r.iconn_url)).length;
+  body.appendChild(el('p', { class: 'icn-split' },
+    el('span', { class: 'icn-split-i' }, sourceIcon('iconn', { decorative: true }), nNative + ' with an iConnections profile'),
+    el('span', { class: 'icn-split-i' }, sourceIcon('preqin-ext', { decorative: true }), nExt + ' linked only to External Allocators (Preqin data)'),
+    rows.length - nNative - nExt > 0 ? el('span', null, ' · ' + (rows.length - nNative - nExt) + ' other') : null));
   const host = el('div', { class: 'icn-tab' });
   const groups = platformFilterGroups('iconn');
   const draw = (keepFocus) => {
@@ -13933,7 +14118,7 @@ function contactsLinks(m) {
     m.view_intention_url ? extLink(m.view_intention_url, 'Intention') : null,
     m.view_article_url ? extLink(m.view_article_url, 'Article') : null,
     ...as.map(a => a.iconn_url ? extLink(a.iconn_url, 'iConnections') : null),
-    ...as.map(a => a.preqin_url ? extLink(a.preqin_url, 'Preqin') : null)].filter(Boolean);
+    ...as.map(a => a.preqin_url ? extLink(a.preqin_url, 'Preqin') : null)].filter(uniqHref());
   const lk = el('div', { class: 'alst-links' });
   if (!links.length) lk.appendChild(el('span', { class: 'alc-muted' }, 'No source links'));
   links.forEach((x, i) => { if (i) lk.appendChild(document.createTextNode('  ·  ')); lk.appendChild(x); });
@@ -14569,11 +14754,11 @@ function iconnFirmRow(f, showPeople) {
   const candUrl = wi && !wi.wi_id && iconnWiUrl(wi.candidate_wi_id);
   if (wiUrl) {
     prof.appendChild(el('div', {}, el('a', { class: 'ic-link', href: wiUrl, target: '_blank', rel: 'noopener noreferrer',
-      title: 'With Intelligence profile ' + wi.wi_id }, 'With Intelligence ↗')));
+      title: 'With Intelligence profile ' + wi.wi_id }, sourceIcon('wi', { decorative: true }), 'With Intelligence ↗')));
     if (!wi.certain) prof.appendChild(el('div', { class: 'ic-how fuzzy' }, 'link not certain'));
   } else if (candUrl) {
     prof.appendChild(el('div', {}, el('a', { class: 'ic-link', href: candUrl, target: '_blank', rel: 'noopener noreferrer',
-      title: 'Proposed, not linked: check it is the same firm' }, 'Candidate ↗')));
+      title: 'Proposed, not linked: check it is the same firm' }, sourceIcon('wi', { decorative: true }), 'Candidate ↗')));
     prof.appendChild(el('div', { class: 'ic-how fuzzy' }, 'not linked'));
   }
   if (!prof.firstChild) prof.appendChild(el('span', { class: 'ic-dash' }, '—'));

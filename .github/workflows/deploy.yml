@@ -29,13 +29,21 @@ jobs:
       # file, add it here on purpose. A missing file fails the build.
       - name: Copy the app files only
         run: |
-          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js
+          # assets/src-*: the platforms' own icons (9 Dec 2026), each taken from the platform's official site:
+          #   src-wi.png           withintelligence.com/wp-content/uploads/2025/06/WI-Favicon-300x300.png (64 px)
+          #   src-iconnections.png app.iconnections.io/favicon.ico (32 px, as served)
+          #   src-preqin.png       www.preqin.com/favicon.ico (64 px)
+          #   src-grok.svg         grok.com/images/favicon.svg (as served)
+          #   src-grok-64.png      grok.com/images/android-chrome-192x192.png (64 px; system notification icon)
+          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js
                      manifest.json manifest.webmanifest
                      apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
-                     brand-pattern.svg brand-pattern-light.svg taranis-logo.svg"
+                     brand-pattern.svg brand-pattern-light.svg taranis-logo.svg
+                     assets/src-wi.png assets/src-iconnections.png assets/src-preqin.png assets/src-grok.svg assets/src-grok-64.png"
           mkdir _site
           for f in $APP_FILES; do
             [ -f "$f" ] || { echo "::error::App file $f is missing. Stopping."; exit 1; }
+            mkdir -p "_site/$(dirname "$f")"
             cp "$f" "_site/$f"
           done
 
@@ -80,10 +88,12 @@ jobs:
       # generated files. Anything else (a data file, a draft) stops the deploy.
       - name: Check what will be published
         run: |
-          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js
+          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js
                    manifest.json manifest.webmanifest
                    apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
-                   brand-pattern.svg brand-pattern-light.svg taranis-logo.svg config.js build.txt"
+                   brand-pattern.svg brand-pattern-light.svg taranis-logo.svg
+                   assets/src-wi.png assets/src-iconnections.png assets/src-preqin.png assets/src-grok.svg assets/src-grok-64.png
+                   config.js build.txt"
           echo "Publishing:"; (cd _site && find . -type f | sort)
           for f in $(cd _site && find . -type f | sed 's|^\./||'); do
             case " $(echo $ALLOWED) " in *" $f "*) ;; *) echo "::error::$f is not an app file. Stopping."; exit 1;; esac

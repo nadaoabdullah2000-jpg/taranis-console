@@ -84,7 +84,8 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
     assert.equal(ic.color, 'rgb(17, 17, 17)');
     assert.equal(ic.bg, 'rgb(255, 255, 255)');
     assert.deepEqual(ic.ticksFirst, ['icn-check on', 'icn-check on']);
-    assert.deepEqual(ic.ticksSecond, ['icn-check off', 'icn-check off']);
+    // 10 Dec 2026: a With Intelligence link that no check has confirmed is "linked, not checked yet" ('part'), not empty.
+    assert.deepEqual(ic.ticksSecond, ['icn-check part', 'icn-check off']);
     // "Strong" was only a name for the long/short criterion (4 Dec 2026): it now reads Long/Short.
     assert.deepEqual(ic.tags, ['Long/Short', 'Tech', 'Emerging Managers']);
 
