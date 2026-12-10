@@ -107,6 +107,12 @@ allocator in `field_sources.wi_latest_intention`, read from the live profile, or
 With Intelligence id), it is shown first, verbatim, with its date. Display only: the allocator's score still comes from
 the file columns.
 
+**Network tab: people first (10 Dec 2026).** The Network tab lists one card per person whose LinkedIn profile we hold
+and who is tied to an opportunity (an Opportunities record or allocator-file card; rejected ones left out): the person's
+name first, then title, the opportunity (with "Open opportunity"), mutual connections from `linkedin_mutual`, the source
+(alert record, allocator file or contact book) and the LinkedIn link. Search, verdict, connection and sort controls sit
+above the cards; "Look up in the connection list" keeps the old lookup.
+
 **Platform links and icons (9 Dec 2026).** One component in `app.js` draws every link to an outside platform:
 `platformKind(url)` decides what a URL is, and `sourceIcon()` / `platformLink()` draw the platform's own icon and
 standard label. The icons are the platforms' official site icons, kept in `assets/` (their sources are noted in

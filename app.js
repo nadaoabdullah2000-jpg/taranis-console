@@ -1494,7 +1494,7 @@ const TABS = [
   { id: 'reports',  icon: '\u25F0', label: 'Weekly report',      title: 'Weekly report',
     sub: 'The Friday dashboard, read from the stored snapshot rather than a Telegram attachment.' },
   { id: 'network',  icon: '\u25CB', label: 'Network',      title: 'LinkedIn network',
-    sub: 'Every LinkedIn profile that arrived on an opportunity, and whether anyone here can reach them.' },
+    sub: 'The people on your opportunities whose LinkedIn profile we hold: open the person’s opportunity from their card.' },
   { id: 'search',   icon: '\u2315', label: 'Search', foot: true,
     title: 'Search',
     sub: 'Start typing a company \u2014 part of a word is enough \u2014 and see every mandate, contact, document and LinkedIn link we hold on it.' },
@@ -9085,141 +9085,245 @@ RENDER.reports = function (body) {
   });
 };
 
+/* The Network tab (10 Dec 2026, user request): "it is supposed to show the people names that we have LinkedIn URLs for,
+   and this URL is connected to these opportunities, so we show the people names firstly in the card and from the card we
+   can open the opportunity."
+   One card per PERSON (one LinkedIn profile handle) tied to an Opportunities card: the person's name first, then their
+   title, the opportunity they belong to (its verdict), how we are connected (linkedin_mutual) and the profile link;
+   "Open opportunity" opens that record (openMandate for an alert record, openAllocator for an allocator from the file).
+   Built in the browser from what the console already reads with the user's session (networkPeople): the Opportunities
+   rows (loadOpportunities, allocator-file cards included; rejected cards left out), the contact book (contacts with a
+   LinkedIn URL, matched to an opportunity by its organisation name) and the synced connection list (linkedin_mutual).
+   Nothing is written. The connection-list lookup (a name or a pasted profile URL, also reached from "Open in Network")
+   is kept: "Look up in the connection list" shows its results above the people. */
+const NET = { q: '', verdict: 'open', route: '', sort: 'best', limit: 300 };
+const NET_VERDICTS = [['open', 'Matched and Under review'], ['matched', 'Matched'], ['review', 'Under review'],
+  ['low', 'Low fit'], ['nodata', 'No data available on the platform'], ['all', 'Every opportunity']];
+const NET_VERDICT_LABEL = { matched: 'Matched', review: 'Under review', low: 'Low fit', nodata: 'No data available on the platform' };
+
+// A name read from a profile address when nothing else names the person: "jane-q-doe-1a2b3c" -> "Jane Q Doe".
+function nameFromLiHandle(h) {
+  const parts = String(h || '').split(/[-_]+/).filter(Boolean);
+  while (parts.length > 1 && /\d/.test(parts[parts.length - 1])) parts.pop();
+  const s = parts.filter(p => !/^\d+$/.test(p)).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+  return s || String(h || '');
+}
+
+// Every person with a LinkedIn profile tied to an opportunity, one per profile handle, best opportunity first.
+// opps: the Opportunities rows (mergeAllocators output); book: contacts rows; mutual: linkedin_mutual rows.
+function networkPeople(opps, book, mutual) {
+  const mut = new Map();
+  for (const r of mutual || []) {
+    const h = liHandle(r && r.profile_url) || (r && r.slug ? String(r.slug).toLowerCase() : null);
+    if (h && !mut.has(h)) mut.set(h, r);
+  }
+  const bookByFirm = new Map();
+  for (const c of book || []) {
+    if (!c || c.is_employee === true || !liHandle(c.linkedin_url)) continue;
+    const k = allocKeyName(c.company);
+    if (!k) continue;
+    if (!bookByFirm.has(k)) bookByFirm.set(k, []);
+    bookByFirm.get(k).push(c);
+  }
+  const ranked = sortMandates((opps || []).filter(m => m && oppsModeOf(m) !== 'rejected'), 'best');
+  const people = new Map();
+  ranked.forEach((m, rank) => {
+    const add = (name, title, url, source, c) => {
+      const h = liHandle(url);
+      if (!h) return;
+      let p = people.get(h);
+      if (!p) {
+        p = { handle: h, url: String(url).trim(), name: null, nameFromLink: false, title: null, email: null,
+              sources: [], opps: [], rank: rank };
+        people.set(h, p);
+      }
+      const nm = String(name || '').trim();
+      if (!p.name && nm) p.name = cleanText(nm);
+      if (!p.title && title) p.title = cleanText(title);
+      if (!p.email && c && c.email) p.email = c.email;
+      if (p.sources.indexOf(source) < 0) p.sources.push(source);
+      if (p.opps.indexOf(m) < 0) p.opps.push(m);
+    };
+    const recs = [m].concat(Array.isArray(m._intentions) ? m._intentions : []).filter(Boolean);
+    for (const x of recs) {
+      add(x.contact_name, null, x.linkedin_url, 'With Intelligence alert');
+      for (const u of jsonArr(x.linkedin_urls)) add(null, null, typeof u === 'string' ? u : u && (u.url || u.linkedin), 'With Intelligence alert');
+    }
+    const as = m._alloc ? [m._alloc] : (Array.isArray(m._allocs) ? m._allocs : []);
+    for (const a of as) {
+      for (const c of [].concat(Array.isArray(a.contacts) ? a.contacts : [], Array.isArray(a.iconn_contacts) ? a.iconn_contacts : [])) {
+        if (c) add(c.name, c.title, c.linkedin, 'Allocator file', c);
+      }
+    }
+    const firms = new Set(recs.flatMap(x => [x.investor_name, x.organization_name]).concat(as.map(a => a.name))
+      .map(allocKeyName).filter(Boolean));
+    for (const k of firms) for (const c of bookByFirm.get(k) || []) {
+      add(c.name || [c.first_name, c.last_name].filter(Boolean).join(' '), c.title || c.role, c.linkedin_url, 'Contact book', c);
+    }
+  });
+  const seen = connSeen();
+  const out = [];
+  for (const p of people.values()) {
+    const hit = mut.get(p.handle);
+    if (!p.name && hit && hit.full_name) p.name = cleanText(hit.full_name);
+    if (!p.name) { p.name = nameFromLiHandle(p.handle); p.nameFromLink = true; }
+    p.via = hit ? (Array.isArray(hit.mutual_to) ? hit.mutual_to.filter(Boolean) : (hit.mutual_to ? [hit.mutual_to] : [])) : [];
+    p.mutualCount = hit ? (Number(hit.mutual_count) || p.via.length) : 0;
+    p.opp = p.opps[0];
+    p.mode = oppsModeOf(p.opp);
+    p.isNew = seen ? !seen.has(p.handle) : false;
+    out.push(p);
+  }
+  out.sort((a, b) => a.rank - b.rank || TEXT_ORDER(a.name, b.name));
+  return out;
+}
+
+// Opens the opportunity a person belongs to: an allocator from the file on its allocator page (the row is its own
+// Opportunities card, allocToRow), an alert record on its record page (openMandate re-reads the whole row, as
+// openMandateById does). Back returns to Network.
+function openNetworkOpportunity(m) {
+  if (!m) return;
+  if (m._alloc) return openAllocator(m);
+  return openMandate(m);
+}
+
+let NET_CACHE = null;   // { at, people, book }: filters and sorting redraw without reading again (two minutes)
+async function loadNetworkPeople(force) {
+  if (!force && NET_CACHE && Date.now() - NET_CACHE.at < 120000) return NET_CACHE;
+  const opps = (!force && OPPS_ROWS && Date.now() - OPPS_AT < 120000) ? OPPS_ROWS : await loadOpportunities();
+  const [book, mutual] = await Promise.all([
+    readAllRows('contacts', 'select=id,name,first_name,last_name,company,role,title,email,linkedin_url,is_employee'
+      + '&linkedin_url=not.is.null&order=id.asc', 'contacts.list', {}, 50000).catch(() => []),
+    readAllRows('linkedin_mutual', 'select=slug,full_name,profile_url,mutual_to,mutual_count&order=profile_url.asc',
+      'linkedin.mutual', {}, 50000).catch(() => [])
+  ]);
+  NET_CACHE = { at: Date.now(), people: networkPeople(opps, book, mutual), book: book || [] };
+  return NET_CACHE;
+}
+
 RENDER.network = function (body) {
   clear(body);
-  const q = el('input', { class: 'search', type: 'search',
-    placeholder: 'A name, or paste a LinkedIn profile URL\u2026' });
-  let connView = 'all';
-  const warmBtn = el('button', { class: 'btn btn-sm btn-quiet',
-    onclick: () => showWarm('all') }, 'Opportunity profiles');
-  const mutBtn = el('button', { class: 'btn btn-sm btn-quiet',
-    onclick: () => showWarm('mutual') }, 'Mutual');
-  const soloBtn = el('button', { class: 'btn btn-sm btn-quiet',
-    onclick: () => showWarm('solo') }, 'No mutuals');
+  const q = el('input', { class: 'search', type: 'search', 'aria-label': 'Filter people',
+    placeholder: 'A name, title, organisation or LinkedIn profile URL\u2026' });
+  q.value = NET.q;
+  const sel = (opts, val, label) => {
+    const s = el('select', { class: 'search', 'aria-label': label });
+    for (const [v, l] of opts) s.appendChild(el('option', { value: v }, l));
+    s.value = val;
+    return s;
+  };
+  const fVerdict = sel(NET_VERDICTS, NET.verdict, 'Opportunity verdict');
+  const fRoute = sel([['', 'Any connection'], ['mutual', 'Mutual connection'], ['none', 'No mutual connection']], NET.route, 'Connection');
+  const fSort = sel([['best', 'Best opportunity first'], ['name', 'Name A\u2013Z'], ['org', 'Organisation A\u2013Z']], NET.sort, 'Sort');
+  const lookBtn = el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => run() }, 'Look up in the connection list');
+  body.appendChild(el('div', { class: 'toolbar net-toolbar' }, q, fVerdict, fRoute, fSort, lookBtn));
+  const look = el('div', { class: 'net-lookup' });
+  const out = el('div', { class: 'net-people' });
+  body.append(look, out);
 
-  if (counts.network > 0) {
-    warmBtn.classList.remove('btn-quiet');
-    warmBtn.textContent = counts.network + ' new connection'
-      + (counts.network === 1 ? '' : 's');
-  }
+  let people = null;
+  const redraw = () => { NET.limit = 300; draw(); };
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(() => { NET.q = q.value; redraw(); }, 150); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { NET.q = q.value; redraw(); } });
+  fVerdict.addEventListener('change', () => { NET.verdict = fVerdict.value; redraw(); });
+  fRoute.addEventListener('change', () => { NET.route = fRoute.value; redraw(); });
+  fSort.addEventListener('change', () => { NET.sort = fSort.value; redraw(); });
 
-  function markActive() {
-    for (const [b, k] of [[warmBtn, 'all'], [mutBtn, 'mutual'], [soloBtn, 'solo']]) {
-      b.classList.toggle('btn-quiet', connView !== k);
-    }
-  }
+  const modeIn = (mode, v) => v === 'all' ? true : v === 'open' ? (mode === 'matched' || mode === 'review') : mode === v;
+  const textOf = (p) => [p.name, p.title, p.handle, p.url, ...p.opps.map(investorLabel)].join(' ').toLowerCase();
 
-  body.appendChild(el('div', { class: 'toolbar' }, q,
-    el('button', { class: 'btn btn-sm', onclick: () => run() }, 'Look up'),
-    warmBtn, mutBtn, soloBtn));
-  const out = el('div'); body.appendChild(out);
-  q.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
-
-  async function showWarm(view) {
-    connView = view || 'all';
-    markActive();
+  function draw() {
     clear(out);
-    out.appendChild(el('p', { style: 'color:var(--ink-3);font-size:12px' },
-      'Reading the profiles\u2026'));
-
-    let rows;
-    try { rows = await connectionFeed(); }
-    catch (e) { clear(out); return out.appendChild(empty('Could not read it', e.message)); }
-
-    clear(out);
-    if (!rows.length) {
-      return out.appendChild(empty('No profiles on file',
-        'This lists everyone with a LinkedIn profile \u2014 the people at your '
-        + 'investors, and anyone named on an alert \u2014 with the opportunity they '
-        + 'belong to and whether anyone here can reach them. Importing an investor '
-        + 'export fills it.'));
+    if (!people) return;
+    if (!people.length) {
+      return out.appendChild(empty('No people with a LinkedIn profile on an opportunity',
+        'People appear here when an opportunity has a contact with a LinkedIn profile: from the enriched allocator file, '
+        + 'the contact book (matched by organisation name) or a With Intelligence alert.'));
     }
+    const term = String(NET.q || '').trim().toLowerCase();
+    const h = liHandle(term);
+    const inView = people.filter(p => modeIn(p.mode, NET.verdict)
+      && (!NET.route || (NET.route === 'mutual' ? p.via.length > 0 : !p.via.length))
+      && (!term || (h ? p.handle === h : textOf(p).indexOf(term) > -1)));
+    if (NET.sort === 'name') inView.sort((a, b) => TEXT_ORDER(a.name, b.name) || a.rank - b.rank);
+    else if (NET.sort === 'org') inView.sort((a, b) => TEXT_ORDER(investorLabel(a.opp), investorLabel(b.opp)) || TEXT_ORDER(a.name, b.name));
 
-    const fresh  = rows.filter(r => r.isNew);
-    const shared = rows.filter(r => r.via.length > 0);
-    const linked = rows.filter(r => r.mandate || (r.mandates && r.mandates.length));
-
-    const inView = connView === 'mutual' ? shared
-                 : connView === 'solo'   ? rows.filter(r => !r.via.length)
-                 :                         rows;
-
-    out.appendChild(el('div', { class: 'callout ' + (shared.length ? 'good' : 'signal'),
-      style: 'margin-bottom:16px' },
-      el('span', { class: 'callout-k' },
-        fresh.length ? fresh.length + ' new' : (shared.length ? 'Reachable' : 'No warm routes')),
-      el('span', { class: 'callout-v' },
-        rows.length + ' profiles on the pipeline, ' + shared.length
-        + ' reachable through somebody here, ' + linked.length
-        + ' tied to an opportunity.'
-        + (connView === 'mutual' ? '  Showing the reachable ones.'
-         : connView === 'solo'   ? '  Showing the ones with no route in.' : ''))));
-
+    const nOpps = new Set(people.flatMap(p => p.opps)).size;
+    const reach = people.filter(p => p.via.length).length;
+    // The verdict filter shows how many people each choice holds.
+    for (const o of fVerdict.options) {
+      const n = people.filter(p => modeIn(p.mode, o.value)).length;
+      o.textContent = NET_VERDICTS.find(v => v[0] === o.value)[1] + '  (' + n + ')';
+    }
+    out.appendChild(el('div', { class: 'callout ' + (reach ? 'good' : 'signal'), style: 'margin-bottom:16px' },
+      el('span', { class: 'callout-k' }, inView.length + ' of ' + people.length),
+      el('span', { class: 'callout-v net-count' },
+        people.length + ' people with a LinkedIn profile across ' + nOpps + ' opportunit' + (nOpps === 1 ? 'y' : 'ies')
+        + ', ' + reach + ' with a mutual connection here. Showing ' + inView.length + '.')));
     if (!inView.length) {
-      out.appendChild(empty(
-        connView === 'mutual' ? 'No warm routes yet' : 'Every profile has a route in',
-        connView === 'mutual'
-          ? 'Nobody here is connected to any of these people. The synced connection '
-            + 'list is one person\u2019s \u2014 adding the others is what would change '
-            + 'this.'
-          : 'Somebody here is connected to every profile on the pipeline.'));
-      markConnSeen(new Set(rows.map(r => r.handle)));
+      out.appendChild(empty('Nobody matches', term
+        ? 'No person on an opportunity matches \u201C' + NET.q + '\u201D. Try part of a surname, or look it up in the connection list.'
+        : 'Widen the verdict or connection filter.'));
       return;
     }
-
-    // 6 Dec 2026: compact boxes in a grid (compactBox). Every linked opportunity is listed (and opens); the route
-    // verdict is a small pill: Reachable (somebody here is connected; Mutual when more than one) or No route.
-    const showing = inView.slice(0, 400);
     const grid = el('div', { class: 'cbox-grid' });
     out.appendChild(grid);
-    const qLabel = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
-    for (const r of showing) {
-      const m = r.mandate;
-      const c = r.contact;
-      const ms = r.mandates && r.mandates.length ? r.mandates : (m ? [m] : []);
-      const warm = r.via.length > 0;
-      const band = m ? (m.new_qualification || m.qualification) : null;
-      const opps = ms.length ? el('span', { class: 'cbox-opps' }, ...ms.flatMap((x, i) => [i ? ', ' : null,
-        el('button', { type: 'button', class: 'linkish', onclick: (e) => { e.stopPropagation(); markSeen(x).catch(() => {}); openMandate(x); } }, investorLabel(x))]).filter(Boolean)) : null;
-      grid.appendChild(compactBox({
-        tone: warm ? 'good' : '',
-        attrs: { 'data-handle': r.handle },
-        title: r.full_name,
-        sub: [r.role, r.firm].filter(Boolean).join(' \u00B7 ') || null,
-        pills: [warm ? [r.via.length > 1 ? 'Mutual' : 'Reachable', 'good'] : ['No route', ''],
-          band ? [qLabel[band] || band, band === 'matched' ? 'good' : band === 'rejected' ? 'bad' : 'signal'] : null,
-          m && isApproved(m) ? ['Approved', 'good'] : null, r.isNew ? ['New', 'accent'] : null],
-        lines: [
-          ['Organisation', r.firm || null],
-          ['Opportunities', ms.length ? opps : 'None on file'],
-          ['Route', warm ? (r.via.length > 1 ? 'Known to ' + r.via.join(' and ') : 'Via ' + r.via.join(', ')) : 'Nobody here is connected'],
-          ['Profile', r.handle],
-          ['Email', c && c.email ? c.email : null]
-        ],
-        actions: [
-          m ? { label: 'Open the opportunity', primary: true, run: () => { markSeen(m).catch(() => {}); openMandate(m); } } : null,
-          { label: 'Open the profile', primary: !m, run: () => openExternal(r.profile_url) },
-          c && c.email ? { label: 'Draft an email', run: () => { PENDING.draft = c.name; go('email'); } } : null
-        ]
-      }));
+    for (const p of inView.slice(0, NET.limit)) grid.appendChild(personCard(p));
+    if (inView.length > NET.limit) {
+      out.appendChild(el('div', { class: 'acts', style: 'margin-top:14px' },
+        el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { NET.limit += 300; draw(); } },
+          'Show more (' + (inView.length - NET.limit) + ' more)')));
     }
-
-    if (inView.length > showing.length) {
-      out.appendChild(el('p', { style: 'margin-top:14px;font-size:12.5px;color:var(--ink-3)' },
-        'Showing the first ' + showing.length + ' of ' + inView.length
-        + '. Search above for anyone further down.'));
-    }
-
-    markConnSeen(new Set(rows.map(r => r.handle)));
   }
 
-  if (counts.network > 0 && !networkPrefill) setTimeout(() => showWarm('all'), 0);
+  function personCard(p) {
+    const m = p.opp;
+    const tone = p.mode === 'matched' ? 'good' : p.mode === 'review' ? 'signal' : '';
+    const oppBtn = (x) => el('button', { type: 'button', class: 'linkish net-opp', onclick: (e) => { e.stopPropagation(); openNetworkOpportunity(x); } },
+      investorLabel(x) + (p.opps.length > 1 ? ' (' + (NET_VERDICT_LABEL[oppsModeOf(x)] || '') + ')' : ''));
+    const opps = el('span', { class: 'cbox-opps' }, ...p.opps.flatMap((x, i) => [i ? ', ' : null, oppBtn(x)]).filter(Boolean));
+    const li = el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer', class: 'linkish net-li' }, 'LinkedIn profile');
+    return compactBox({
+      tone: tone,
+      attrs: { 'data-handle': p.handle, 'data-opp': String(m.id) },
+      title: p.name,
+      sub: p.title || (p.nameFromLink ? 'Name read from the profile link' : null),
+      pills: [[NET_VERDICT_LABEL[p.mode] || p.mode, p.mode === 'matched' ? 'good' : p.mode === 'review' ? 'signal' : ''],
+        !m._alloc && isApproved(m) ? ['Approved', 'good'] : null,
+        p.via.length ? [p.via.length > 1 || p.mutualCount > 1 ? 'Mutual \u00D7' + Math.max(p.mutualCount, p.via.length) : 'Mutual', 'good'] : null,
+        p.isNew ? ['New', 'accent'] : null],
+      lines: [
+        [p.opps.length > 1 ? 'Opportunities' : 'Opportunity', opps],
+        ['Connection', p.via.length ? 'Mutual connection with ' + p.via.join(', ') : 'No mutual connection on file'],
+        ['From', p.sources.join(', ') + (m._alloc ? ' (allocator not yet a pipeline record)' : '')],
+        ['LinkedIn', li],
+        ['Email', p.email || null]
+      ],
+      actions: [
+        { label: 'Open opportunity', primary: true, run: () => openNetworkOpportunity(m) },
+        { label: 'LinkedIn profile', href: p.url }
+      ]
+    });
+  }
+
+  out.appendChild(el('p', { style: 'color:var(--ink-3);font-size:12px' }, 'Reading the people on the opportunities\u2026'));
+  loadNetworkPeople().then((cache) => {
+    if (current !== 'network') return;
+    people = cache.people;
+    draw();
+    // Everyone listed (and every contact-book profile) is now seen: the nav badge counts only what arrives later.
+    const prev = connSeen() || new Set();
+    markConnSeen(new Set([...prev, ...people.map(p => p.handle), ...cache.book.map(c => liHandle(c.linkedin_url)).filter(Boolean)]));
+  }).catch((e) => { clear(out); out.appendChild(empty('Could not read the people', e.message)); });
+
+  // ---- The connection-list lookup (kept from before): a name or a pasted profile URL. ----
 
   function asHandle(v) {
     const m = String(v || '').match(/linkedin\.com\/in\/([^/?#\s]+)/i);
     return m ? safeDecode(m[1]).toLowerCase() : null;
   }
 
-  if (networkPrefill) { q.value = networkPrefill; networkPrefill = ''; }
+  if (networkPrefill) { q.value = networkPrefill; NET.q = networkPrefill; networkPrefill = ''; setTimeout(() => run(), 0); }
 
   let mutualIndex = null;
 
@@ -9239,12 +9343,17 @@ RENDER.network = function (body) {
 
   function run() {
     const raw = q.value.trim();
+    clear(look);
     if (!raw) return;
-    clear(out);
     const handle = asHandle(raw);
     const term = handle || raw;
+    const box = el('div', { class: 'net-lookup-box', style: 'margin-bottom:18px' });
+    look.appendChild(el('div', { class: 'acts', style: 'justify-content:space-between;align-items:center;margin-bottom:8px' },
+      el('b', { style: 'font-size:13px' }, 'In the LinkedIn connection list: “' + raw + '”'),
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => clear(look) }, 'Close')));
+    look.appendChild(box);
 
-    fill(out, async () => {
+    fill(box, async () => {
       const idx = await buildIndex();
 
       const conns = await readRows('linkedin_mutual',
@@ -9288,7 +9397,7 @@ RENDER.network = function (body) {
       return conns.concat(extra);
     }, (rows) => {
       if (!rows.length) {
-        return out.appendChild(empty('Not a first-degree connection',
+        return box.appendChild(empty('Not a first-degree connection',
           asHandle(q.value)
             ? 'That profile is not in the cached connection list. They may still be in the contact book — check Contacts.'
             : 'No connection by that name. Try a surname on its own, or paste their profile URL.'));
@@ -9296,7 +9405,7 @@ RENDER.network = function (body) {
       for (const p of rows) {
         const who = Array.isArray(p.mutual_to) ? p.mutual_to.join(', ') : (p.mutual_to || '');
         const fromMandate = !!p.from_mandate;
-        out.appendChild(entry({
+        box.appendChild(entry({
           tone: fromMandate ? (who ? 'good' : 'signal') : (p.in_contact_book ? 'good' : 'accent'),
           rail: fromMandate ? 'wi' : ((p.mutual_count || 1) + '\u00D7'),
           action: p.full_name,
@@ -14050,6 +14159,7 @@ function demoAllocators() {
     { ...base, id: 2, name: 'Sample Family Office', tier: 2, tier_label: 'Tech', tech: 'Yes', emerging: 'Not stated', fit_status: 'Tech', source_row: 3,
       wi_url: 'https://platform.withintelligence.com/explore/investors/2', iconn_url: 'https://app.iconnections.io/list/external/allocators/2',
       intention: 'Sample Family Office: Tech / AI angle present.', iconn_notes: 'Long/Short Equity', needs_review: true,
+      contacts: [{ name: 'Sample Analyst', title: 'Portfolio Manager', linkedin: 'https://www.linkedin.com/in/sample-analyst' }],
       // 10 Dec 2026: a stored latest With Intelligence intention (sample wording), shown before the file's AI summary.
       field_sources: { wi_latest_intention: { date: 'Nov 2026', read_at: '2026-12-10', source_url: 'https://platform.withintelligence.com/explore/investors/2',
         text: 'Planning to make up to 2 new commitments over the next 12-18 months, focusing on equity hedge funds. Industries of interest include technology. Typical ticket size ranges between $5m-$15m.' } },
@@ -15163,114 +15273,8 @@ function markConnSeen(handles) {
   counts.network = 0; paintCounts();
 }
 
-// 6 Dec 2026 (reconciliation): every eligible profile, from the whole tables. The reads used to be single requests the
-// API cuts at 1,000 rows: the opportunity read (2,480 rows, no URL filter, no order) lost the 3 profiles stored on
-// opportunities and left ~131 contacts with "no opportunity on file". Now every read is paged with a stable order
-// (readAllRows); a profile keeps every opportunity its firm matches (38 profiles have 2 to 5); a profile found both as
-// a contact and on an opportunity is one card that lists both, never two cards and never dropped.
-async function connectionFeed() {
-  const [mandates, conns, people] = await Promise.all([
-    readAllRows('wi_mandates',
-      'select=id,investor_name,organization_name,linkedin_url,qualification,new_qualification,new_fit_score,'
-      + 'investor_country,investor_city,fit_score,approved_at,source_kind,alert_date,seen_at'
-      + '&' + NOT_PENDING + '&order=id.asc', 'wi.mandates.list', {}, 20000),
-    readAllRows('linkedin_mutual',
-      'select=full_name,profile_url,mutual_to,mutual_count&order=profile_url.asc', 'linkedin.mutual', {}, 50000),
-    readAllRows('contacts',
-      'select=id,name,company,role,email,linkedin_url,created_at'
-      + '&linkedin_url=not.is.null&order=id.asc', 'contacts.list', {}, 50000)
-  ]);
-
-  const byHandle = {};
-  for (const c of conns || []) {
-    const h = liHandle(c.profile_url);
-    if (h) byHandle[h] = c;
-  }
-
-  // Every opportunity per firm name (was: the first one only).
-  const byFirm = {};
-  for (const m of mandates || []) {
-    for (const n of new Set([m.investor_name, m.organization_name].map(x => String(x || '').toLowerCase().trim()))) {
-      if (!n) continue;
-      (byFirm[n] = byFirm[n] || []);
-      if (!byFirm[n].some(x => x.id === m.id)) byFirm[n].push(m);
-    }
-  }
-
-  const seen = connSeen();
-  const out = [];
-  const used = {};
-
-  // One card per profile handle. A second source for the same handle adds its opportunities to the first card.
-  const add = (row) => {
-    if (!row.handle) return;
-    const prev = used[row.handle];
-    if (prev) {
-      for (const m of row.mandates || []) if (!prev.mandates.some(x => x.id === m.id)) prev.mandates.push(m);
-      if (!prev.mandate) prev.mandate = prev.mandates[0] || null;
-      if (!prev.contact && row.contact) prev.contact = row.contact;
-      return;
-    }
-    row.mandates = row.mandates || [];
-    used[row.handle] = row;
-    out.push(row);
-  };
-
-  for (const p of people || []) {
-    const h = liHandle(p.linkedin_url);
-    if (!h) continue;
-    const hit = byHandle[h];
-    const via = hit
-      ? (Array.isArray(hit.mutual_to) ? hit.mutual_to.filter(Boolean)
-        : (hit.mutual_to ? [hit.mutual_to] : []))
-      : [];
-    add({
-      handle: h,
-      profile_url: p.linkedin_url,
-      full_name: p.name || (hit && hit.full_name) || h,
-      role: p.role || null,
-      firm: p.company || null,
-      contact: p,
-      mandates: (byFirm[String(p.company || '').toLowerCase().trim()] || []).slice(),
-      mandate: (byFirm[String(p.company || '').toLowerCase().trim()] || [])[0] || null,
-      via: via,
-      shared: via.length ? (Number(hit.mutual_count) || via.length) : 0,
-      when: p.created_at || null,
-      isNew: seen ? !seen.has(h) : false
-    });
-  }
-
-  for (const m of mandates || []) {
-    const h = liHandle(m.linkedin_url);
-    if (!h) continue;
-    const hit = byHandle[h];
-    const via = hit
-      ? (Array.isArray(hit.mutual_to) ? hit.mutual_to.filter(Boolean)
-        : (hit.mutual_to ? [hit.mutual_to] : []))
-      : [];
-    add({
-      handle: h,
-      profile_url: m.linkedin_url,
-      full_name: (hit && hit.full_name) || investorLabel(m),
-      role: null,
-      firm: investorLabel(m),
-      contact: null,
-      mandates: [m],
-      mandate: m,
-      via: via,
-      shared: via.length ? (Number(hit.mutual_count) || via.length) : 0,
-      when: m.alert_date || null,
-      isNew: seen ? !seen.has(h) : false
-    });
-  }
-
-  out.sort((a, b) =>
-    (b.via.length ? 1 : 0) - (a.via.length ? 1 : 0) ||
-    (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0) ||
-    String(b.when || '').localeCompare(String(a.when || '')));
-  return out;
-}
-
+// 10 Dec 2026: the Network list itself is built by networkPeople (people on the opportunities); this badge still counts
+// contact-book and alert profiles not seen yet. Opening Network marks every listed person and contact-book profile seen.
 async function newConnectionCount() {
   try {
     const seen = connSeen();
@@ -15374,6 +15378,18 @@ function demoResponse(action) {
     'li.mutual': { rows: [
       { full_name: 'Miles Kerstein', profile_url: 'https://www.linkedin.com/in/example',
         mutual_to: ['Nada Osama'], mutual_count: 1, in_contact_book: true, last_synced: Date.now() - 8.6e7 }
+    ] },
+    // 10 Dec 2026: sample data for the Network people list (networkPeople): the synced connection list and the contact
+    // book's LinkedIn profiles. Made-up names only.
+    'linkedin.mutual': { rows: [
+      { slug: 'sample-advisor-1a2b', full_name: 'Sample Advisor', profile_url: 'https://www.linkedin.com/in/sample-advisor-1a2b',
+        mutual_to: ['Sample Colleague', 'Second Colleague'], mutual_count: 2 }
+    ] },
+    'contacts.list': { rows: [
+      { id: 9001, name: 'Sample Advisor', company: 'Wealthspire Advisors', title: 'Head of Manager Research',
+        email: 'advisor@example.com', linkedin_url: 'https://www.linkedin.com/in/sample-advisor-1a2b' },
+      { id: 9002, name: 'Unlinked Contact', company: 'Firm Without An Opportunity', title: 'Analyst',
+        linkedin_url: 'https://www.linkedin.com/in/unlinked-contact' }
     ] },
     'search.suggest': { suggestions: [
       { name: 'Mirabaud', kind: 'mandate,contact', count: 3 },
