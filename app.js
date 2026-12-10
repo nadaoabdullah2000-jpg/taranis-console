@@ -2211,14 +2211,17 @@ function intentLevel(m, re) {
   // character cut left "digital i" at the end of Jasper Ridge's themes line.
   const take = (level, src, quote) => { if (I_LEVEL[level] > I_LEVEL[best.level]) { best.level = level; best.src = src; best.quote = cutWords(quote, 600); } };
   const own = [m.intention_summary, m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' ');
+  // 10 Dec 2026: an allocator from the file names where its text comes from (the With Intelligence intention, or the
+  // file's AI-written summary), so a quote is never presented as With Intelligence's when it is not.
+  const ownSrc = m._intentSrc || 'the intention';
   for (const s of intentSentences(own.replace(/\s*•\s*/g, '. '))) {
     if (!re.test(s)) continue;
     const rc = restrictClause(s, re);
-    if (rc) { if (best.level === 'none') { best.level = 'restricted'; best.src = 'the intention'; best.quote = cutWords(rc, 600); } continue; }
-    if (RE_I_INCIDENTAL.test(s)) take('incidental', 'the intention', s);
-    else if (RE_I_SECONDARY.test(s)) take('secondary', 'the intention', s);
-    else if (RE_I_PRIMARY_LINE.test(s) || RE_I_SEEK.test(s)) take('primary', 'the intention', s);
-    else take('secondary', 'the intention', s);
+    if (rc) { if (best.level === 'none') { best.level = 'restricted'; best.src = ownSrc; best.quote = cutWords(rc, 600); } continue; }
+    if (RE_I_INCIDENTAL.test(s)) take('incidental', ownSrc, s);
+    else if (RE_I_SECONDARY.test(s)) take('secondary', ownSrc, s);
+    else if (RE_I_PRIMARY_LINE.test(s) || RE_I_SEEK.test(s)) take('primary', ownSrc, s);
+    else take('secondary', ownSrc, s);
   }
   const tags = jsonArr(m.strategies).map(x => String(x).replace(/_/g, ' '));
   const tagHit = tags.filter(x => re.test(x));
@@ -5666,10 +5669,71 @@ function ensureAllocators() {
   return ALLOC_PROMISE;
 }
 const allocKeyName = (s) => String(s || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
+/* 10 Dec 2026 (user request): the allocator file's "intention" is an AI-written summary of the
+   investor, not With Intelligence's wording, and it must never be shown as if it were the With Intelligence intention.
+   allocWiIntent(a) is the latest With Intelligence intention known for the allocator, or null:
+   - one stored on the allocator: field_sources.wi_latest_intention = { text, date, source_url, read_at, aum_text }
+     (read from the live profile; written only by an approved repair, the file's text is kept);
+   - else the intention of its pipeline record with the same With Intelligence id (ALLOC_PIPE, or the view's join).
+   The newer of the two wins when both have a date. Display only: the score still comes from the file (allocScore). */
+function wiIntentTime(d) {
+  const s = String(d || '').trim(); if (!s) return 0;
+  const t = Date.parse(/^[A-Za-z]{3,9}\s+\d{4}$/.test(s) ? '1 ' + s : s);
+  return isFinite(t) ? t : 0;
+}
+function wiIntentDateText(d) {
+  const s = String(d || '').trim();
+  if (!s) return '';
+  if (/^[A-Za-z]{3,9}\s+\d{4}$/.test(s)) return s;
+  const t = Date.parse(s);
+  return isFinite(t) ? new Date(t).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : s;
+}
+function allocWiIntent(a) {
+  if (!a) return null;
+  const fs = a.field_sources && typeof a.field_sources === 'object' ? a.field_sources : {};
+  const st = fs.wi_latest_intention && typeof fs.wi_latest_intention === 'object' ? fs.wi_latest_intention : null;
+  const stored = st && String(st.text || '').trim()
+    ? { text: String(st.text).trim(), date: st.date || '', url: st.source_url || a.wi_url || null, readAt: st.read_at || null,
+        aum: st.aum_text || null, from: 'stored' } : null;
+  let rec = null;
+  const pipe = a.mandate_id != null && typeof ALLOC_PIPE !== 'undefined' ? ALLOC_PIPE.get(String(a.mandate_id)) : null;
+  const pipeWi = pipe ? evidenceObj(pipe).wi_investor_id : null;
+  if (pipe && String(pipe.intention_summary || '').trim() && (!a.wi_id || !pipeWi || String(pipeWi) === String(a.wi_id)))
+    rec = { text: String(pipe.intention_summary).trim(), date: pipe.alert_date || pipe.source_email_date || '',
+      url: pipe.view_intention_url || pipe.view_investor_url || a.wi_url || null, from: 'record', id: pipe.id };
+  else if (a.mandate_id != null && a.wi_id && String(a.intention_summary || '').trim())
+    rec = { text: String(a.intention_summary).trim(), date: '', url: a.wi_url || null, from: 'record', id: a.mandate_id };
+  if (stored && rec) return wiIntentTime(rec.date) > wiIntentTime(stored.date) ? rec : stored;
+  return stored || rec;
+}
+// How an allocator's intention is labelled wherever it is shown or quoted.
+const ALLOC_FILE_SUMMARY = 'the enriched file’s AI-written summary';
+function wiIntentLabel(w) {
+  const d = w ? wiIntentDateText(w.date) : '';
+  return 'With Intelligence intention' + (d ? ', ' + d : '');
+}
+// The With Intelligence intention block (label with date, the text as With Intelligence wrote it, its source).
+// opts.noLabel: the section heading already names it; opts.noLink: the card lists the profile link already.
+function wiIntentBlock(w, opts) {
+  opts = opts || {};
+  const src = w.from === 'stored'
+    ? 'Read from the live With Intelligence profile' + (w.readAt ? ' on ' + fmtDate(w.readAt) : '')
+    : 'From the With Intelligence alert record' + (w.id != null ? ' #' + w.id : '');
+  return el('div', { class: 'alc-wiint' },
+    el('p', { class: 'alc-int2' }, opts.noLabel ? null : el('span', { class: 'k' }, wiIntentLabel(w) + ': '), linkText(w.text, { cls: 'alc-pre' })),
+    el('div', { class: 'alc-src' }, src + (w.aum ? ' · AUM ' + w.aum : ''), w.url && !opts.noLink ? el('span', null, ' · ', extLink(w.url, 'With Intelligence profile')) : null));
+}
+// The file's summary, labelled as such.
+function fileSummaryBlock(text) {
+  return el('div', { class: 'alc-filesum' },
+    el('div', { class: 'alc-src' }, 'Enriched allocator file: an AI-written summary, not With Intelligence’s wording.'),
+    linkText(text, { cls: 'alc-pre' }));
+}
 function allocToRow(a) {
   const sc = allocScore(a);
-  const txt = String(a.intention || '');
-  const head = txt.split(/\r?\n\s*\r?\n/)[0] || '';
+  const wi = allocWiIntent(a);
+  const txt = String(wi ? wi.text : (a.intention || ''));
+  const head = wi ? '' : (txt.split(/\r?\n\s*\r?\n/)[0] || '');
   return { id: 'alloc-' + a.id, _alloc: a, _allocScore: sc,
     investor_name: a.name, organization_name: a.name, investor_country: a.investor_country || null, investor_city: a.investor_city || null,
     investor_type: a.investor_type || null, aum_usd: a.aum_usd || null, aum_band: a.aum_band || null,
@@ -5678,8 +5742,15 @@ function allocToRow(a) {
     new_qualification: sc.q, new_fit_score: sc.s, qualification: legacyQual(sc.q),
     open_to_emerging_managers: sc.E === null ? null : !!sc.E, is_tech_investor: sc.T ? true : null,
     tech_signal: a.tech_signal || null, intention_summary: txt.slice(head.length).trim() || head,
+    _wiIntent: wi, _intentSrc: wi ? 'the With Intelligence intention' + (wiIntentDateText(wi.date) ? ' (' + wiIntentDateText(wi.date) + ')' : '') : ALLOC_FILE_SUMMARY,
     view_investor_url: a.wi_url || null, evidence: { wi_investor_id: a.wi_id || null }, hf_evidence: a.hf_evidence || null,
     created_at: a.created_at || null, alert_date: a.last_run || a.created_at || null, seen_at: a.created_at || null };
+}
+// The row an allocator is opened with from Search (10 Dec 2026): its Opportunities card's own row when Opportunities is
+// loaded (the very object its card opens), else the same allocToRow that Opportunities builds.
+function allocSearchRow(a) {
+  const card = (OPPS_ROWS || []).find(r => r && r._alloc && String(r._alloc.id) === String(a.id));
+  return card || allocToRow(a);
 }
 function mergeAllocators(rows, allocs) {
   rows = Array.isArray(rows) ? rows : [];
@@ -5802,6 +5873,11 @@ function openAllocator(row) {
   MANDATE_OPEN_ID = row.id;
   NEXT_ON_SHOWN = () => scrollMainTo(0);
   document.querySelectorAll('.navbtn').forEach(b => b.setAttribute('aria-current', 'false'));
+  // 10 Dec 2026: the same page whichever list it was opened from (Opportunities, Search): the header shows the Grok Bot
+  // launcher as on Opportunities (Search hides it), and the card's styles are loaded here, not by the list.
+  syncGrokLauncher('opps');
+  { const gl = $('grok-launch'); if (gl) gl.hidden = false; }
+  ensureMatchCss(); ensureAllocCss();
   return stagePane(async (body) => {
     ensureAllocCss();
     $('pg-title').textContent = a.name;
@@ -5813,7 +5889,12 @@ function openAllocator(row) {
     host.appendChild(recordHeaderCard(row, { name: a.name }));
     const sec = (title, ...kids) => el('section', { class: 'alc-card md-sec' }, el('h5', { class: 'alc-sub-h' }, title), ...kids.filter(Boolean));
     host.appendChild(sec('Score', allocScoreLine(a)));
-    if (a.intention) host.appendChild(sec('Intention (from the file)', linkText(a.intention, { cls: 'alc-pre' })));
+    // 10 Dec 2026: the latest With Intelligence intention first, with its date; the file's AI-written summary apart.
+    const wi = row._wiIntent !== undefined ? row._wiIntent : allocWiIntent(a);
+    if (wi) host.appendChild(sec(wiIntentLabel(wi), wiIntentBlock(wi, { noLabel: true })));
+    else host.appendChild(sec('With Intelligence intention', el('p', { class: 'alc-muted' },
+      'No With Intelligence intention stored for this allocator yet. Open its With Intelligence profile for the latest one.')));
+    if (a.intention) host.appendChild(sec('Summary from the enriched file (AI-written)', fileSummaryBlock(a.intention)));
     const people = (Array.isArray(a.contacts) ? a.contacts : []);
     const all = people.concat((Array.isArray(a.iconn_contacts) ? a.iconn_contacts : []).filter(c => !people.some(p => p.name === c.name)));
     const pl = el('div', { class: 'alst-people' });
@@ -9884,7 +9965,14 @@ RENDER.search = function (body) {
   function showCompany(target) {
     const t = typeof target === 'string' ? { name: target, names: [target] } : target;
     const name = t.name, names = t.names && t.names.length ? t.names : [name];
-    fill(detail, async () => { await loadComments().catch(() => {}); return names.length > 1 ? searchCompanyAll(names) : searchCompany(name); }, (d) => {
+    fill(detail, async () => {
+      await loadComments().catch(() => {});
+      const d = await (names.length > 1 ? searchCompanyAll(names) : searchCompany(name));
+      // 10 Dec 2026: an allocator from the file is drawn from its full row (score, With Intelligence intention), the
+      // same row Opportunities uses; without it the entry still shows what Search returned.
+      if (d && Array.isArray(d.allocators) && d.allocators.length) await ensureAllocators().catch(() => null);
+      return d;
+    }, (d) => {
       const mand = d.mandates || [], allocs = d.allocators || [], cont = d.contacts || [], docs = d.documents || [], net = d.network || [];
       const lower = new Set(names.map(n => String(n || '').toLowerCase()));
       const nks = new Set(names.map(n => String(n || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim()));
@@ -9925,20 +10013,34 @@ RENDER.search = function (body) {
       // 10 Dec 2026 (schema-45): the enriched allocator file, its own section apart from the alert records. Shows the
       // file's tier and Tech / Emerging columns as stored; opening it shows the allocator page (scored as in its tab).
       section('Allocator file', allocs, (a) => {
-        const tags = [[a.tier_label || ('Tier ' + (a.tier || '?')), '']].concat(similar(a));
+        // 10 Dec 2026 (user: "fix the shape of the card"): the same entry as a mandate (verdict tag first, its tone on the
+        // edge), from the allocator's full row when it is loaded; each link once; the With Intelligence intention (dated)
+        // apart from the file's AI-written summary, never labelled as what the investor "said".
+        const full = (ALLOC.rows || []).find(x => x && String(x.id) === String(a.id)) || null;
+        const row = full ? allocSearchRow(full) : null;
+        const band = row ? bandOf(row) : null;
+        const tags = (band ? [[band.replace('_', ' '), bandTone(band)]] : [])
+          .concat([[a.tier_label || ('Tier ' + (a.tier || '?')), '']]).concat(similar(a));
         if (/^y/i.test(String(a.tech || ''))) tags.push(['Tech', 'good']);
         if (/^y/i.test(String(a.emerging || ''))) tags.push(['Emerging managers', 'good']);
-        const links = [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u));
+        const seenL = new Set();
+        const links = [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u)).filter(u => {
+          const k = (platformLabel(u) || 'Link') + '|' + u; if (seenL.has(u) || seenL.has(k)) return false; seenL.add(u); seenL.add(k); return true; });
+        const wi = allocWiIntent(full || a);
+        const fileHead = String(a.intention || '').split(/\r?\n\s*\r?\n/)[0];
+        const wiDate = wi ? wiIntentDateText(wi.date) : '';
         return entry({
+          tone: band ? bandTone(band) : null,
           action: a.name || 'Allocator',
           who: 'Enriched allocator file' + (a.wi_id ? '  ·  With Intelligence id ' + a.wi_id : ''),
           tags,
-          evidence: [['said', String(a.intention || '').split(/\r?\n\s*\r?\n/)[0]]],
-          actions: (DEMO ? [] : [{ label: 'Open', primary: true, run: async () => {
+          evidence: [wi ? ['With Intelligence' + (wiDate ? ' (' + wiDate + ')' : ''), cutWords(wi.text, 400)] : null,
+                     ['File summary (AI-written)', fileHead]].filter(Boolean),
+          actions: [{ label: 'Open', primary: true, run: async () => {
             const rows = await ensureAllocators();
-            const full = (rows || []).find(x => String(x.id) === String(a.id));
-            if (full) openAllocator(allocToRow(full)); else toast('This allocator is not in the loaded file.', true);
-          } }]).concat(links.map(u => ({ label: platformLabel(u) || 'Link', run: () => openExternal(https(u)) })))
+            const f = (rows || []).find(x => String(x.id) === String(a.id));
+            if (f) openAllocator(allocSearchRow(f)); else toast('This allocator is not in the loaded file.', true);
+          } }].concat(links.map(u => ({ label: platformLabel(u) || 'Link', run: () => openExternal(https(u)) })))
         });
       });
       section('Contacts', cont, (c) => entry({
@@ -13253,9 +13355,11 @@ function allocatorCard(a) {
   summary.push(grid);
   card.appendChild(allocSub('Summary', 'alc-a', summary));
   // B: intentions
-  card.appendChild(allocSub('Intentions', 'alc-b alc-up', a.intention || a.intention_summary
-    ? [a.intention ? linkText(a.intention, { cls: 'alc-pre' }) : null,
-       a.intention_summary && a.intention_summary !== a.intention ? el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'From the alert: '), linkText(a.intention_summary)) : null]
+  // 10 Dec 2026: the With Intelligence intention (stored, or the alert record's) first, the file's AI summary labelled.
+  const wiI = allocWiIntent(a);
+  card.appendChild(allocSub('Intentions', 'alc-b alc-up', a.intention || wiI
+    ? [wiI ? wiIntentBlock(wiI) : null,
+       a.intention ? fileSummaryBlock(a.intention) : null]
     : el('p', { class: 'alc-muted' }, 'Only the summary above was stated.')));
   // C: contact persons
   const people = Array.isArray(a.contacts) ? a.contacts : [];
@@ -13392,6 +13496,7 @@ function ensureAllocCss() {
   + '.crit3-n{font-size:12px;color:var(--ink-3);font-weight:600;margin-left:2px}'
   + '.md-head{margin:0 0 18px}.md-head .alc-name{font-size:26px;line-height:1.2}.md-head .alst-score{font-size:14px}'
   + '.md-links{display:flex;gap:8px 14px;flex-wrap:wrap;font-size:13px;margin-top:8px}'
+  + '.alc-wiint{margin:0 0 10px}.alc-wiint .alc-int2{margin:0 0 4px}.alc-filesum{margin:6px 0 0}.alc-filesum .alc-src{margin:0 0 4px}'
   + '.md-sec{margin:0 0 16px}.md-sec .alc-grid{margin-top:4px}.md-sec .alc-kv .v{font-size:14.5px;line-height:1.5}'
   + '@media (max-width:640px){.md-sec .alc-grid{grid-template-columns:1fr}.md-head .alc-name{font-size:21px}}'
   + '.alst-facts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 6px;font-size:13px;color:var(--ink-2)}'
@@ -13700,7 +13805,10 @@ function allocListCard(a) {
   // Everything else, folded: the full intention, every contact, the iConnections notes and data.
   const more = el('details', { class: 'alst-more' });
   more.appendChild(el('summary', null, 'Full intention and all ' + all.length + ' contact' + (all.length === 1 ? '' : 's')));
-  if (a.intention) more.appendChild(linkText(a.intention, { cls: 'alc-pre' }));
+  // 10 Dec 2026: the With Intelligence intention first when known; the file's text labelled as its AI-written summary.
+  const wiI = allocWiIntent(a);
+  if (wiI) more.appendChild(wiIntentBlock(wiI));
+  if (a.intention) more.appendChild(fileSummaryBlock(a.intention));
   for (const c of all.slice(3)) more.appendChild(contactLine(c));
   if (a.iconn_notes) more.appendChild(el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections notes: '), linkText(a.iconn_notes)));
   if (a.iconn_bot_data) more.appendChild(el('p', { class: 'alc-int2' }, el('span', { class: 'k' }, 'iConnections data: '), linkText(a.iconn_bot_data, { cls: 'alc-pre' })));
@@ -13942,6 +14050,9 @@ function demoAllocators() {
     { ...base, id: 2, name: 'Sample Family Office', tier: 2, tier_label: 'Tech', tech: 'Yes', emerging: 'Not stated', fit_status: 'Tech', source_row: 3,
       wi_url: 'https://platform.withintelligence.com/explore/investors/2', iconn_url: 'https://app.iconnections.io/list/external/allocators/2',
       intention: 'Sample Family Office: Tech / AI angle present.', iconn_notes: 'Long/Short Equity', needs_review: true,
+      // 10 Dec 2026: a stored latest With Intelligence intention (sample wording), shown before the file's AI summary.
+      field_sources: { wi_latest_intention: { date: 'Nov 2026', read_at: '2026-12-10', source_url: 'https://platform.withintelligence.com/explore/investors/2',
+        text: 'Planning to make up to 2 new commitments over the next 12-18 months, focusing on equity hedge funds. Industries of interest include technology. Typical ticket size ranges between $5m-$15m.' } },
       review_reasons: ['Not in Opportunities: With Intelligence match not checked', 'Preqin not confirmed'] },
     { ...base, id: 3, name: 'Sample Pension Plan', tier: 3, tier_label: 'Emerging Managers', tech: 'No', emerging: 'Yes', fit_status: 'Emerging Managers', source_row: 4,
       wi_url: 'https://platform.withintelligence.com/explore/investors/3', intention: null, needs_review: true, review_reasons: ['Preqin not confirmed'] },
@@ -14128,7 +14239,10 @@ function contactsLinks(m) {
     : 'Also in the enriched allocator file' + (as[0].tier_label ? ' (' + as[0].tier_label + ')' : '') + '.'));
   if (m._alloc) {
     box.appendChild(el('div', { class: 'alc-src' }, 'From the enriched allocator file: not yet a pipeline record.'));
-    if (m._alloc.intention) { const d = el('details', { class: 'alst-more' }, el('summary', null, 'Full intention from the file')); d.appendChild(linkText(m._alloc.intention, { cls: 'alc-pre' })); box.appendChild(d); }
+    // 10 Dec 2026: the latest With Intelligence intention (with its date) shown first; the file's AI summary folded.
+    const wiI = m._wiIntent !== undefined ? m._wiIntent : allocWiIntent(m._alloc);
+    if (wiI) box.appendChild(wiIntentBlock(wiI, { noLink: true }));
+    if (m._alloc.intention) { const d = el('details', { class: 'alst-more' }, el('summary', null, 'Summary from the enriched file (AI-written)')); d.appendChild(fileSummaryBlock(m._alloc.intention)); box.appendChild(d); }
   }
   return box;
 }
@@ -15275,6 +15389,14 @@ function demoResponse(action) {
         { id: 0, investor_name: 'Mirabaud Asset Management (MAM)', organization_name: 'Mirabaud Asset Management (MAM)',
           investor_country: 'CH', alert_date: '2026-08-19', new_qualification: 'matched', match: 'partial',
           intention_summary: 'Looking at long/short equity and global macro managers.' }
+      ],
+      // 10 Dec 2026: one allocator from the enriched file (the sample Allocators' id 2), so Search's "Allocator file"
+      // section and its Open action can be tried in the sample console.
+      allocators: [
+        { id: 2, name: 'Sample Family Office', wi_id: null, wi_url: 'https://platform.withintelligence.com/explore/investors/2',
+          tier: 2, tier_label: 'Tech', fit_status: 'Tech', tech: 'Yes', emerging: 'Not stated', match: 'partial',
+          intention: 'Sample Family Office: Tech / AI angle present.',
+          iconn_url: 'https://app.iconnections.io/list/external/allocators/2', preqin_url: null }
       ],
       contacts: [
         { name: 'Sophie Ravel', title: 'Head of Manager Selection', company: 'Mirabaud', city: 'Geneva',

@@ -100,6 +100,13 @@ alert rejected on that alert's asset class) no longer hides the allocator: it is
 without a record and gets its own card, with the note "from the file (its alert #N was rejected ...)". The rejected
 alert itself is unchanged.
 
+**With Intelligence intention versus the file's summary (10 Dec 2026).** The enriched allocator file's intention text
+is an AI-written summary. The console shows it labelled as such ("Summary from the enriched file (AI-written)") and
+never as the investor's intention. When a With Intelligence intention is known for the allocator (stored on the
+allocator in `field_sources.wi_latest_intention`, read from the live profile, or from its alert record with the same
+With Intelligence id), it is shown first, verbatim, with its date. Display only: the allocator's score still comes from
+the file columns.
+
 **Platform links and icons (9 Dec 2026).** One component in `app.js` draws every link to an outside platform:
 `platformKind(url)` decides what a URL is, and `sourceIcon()` / `platformLink()` draw the platform's own icon and
 standard label. The icons are the platforms' official site icons, kept in `assets/` (their sources are noted in
