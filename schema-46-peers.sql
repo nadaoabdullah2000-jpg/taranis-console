@@ -167,6 +167,7 @@ declare
   cols text[] := array(select column_name::text from information_schema.columns where table_schema = 'public' and table_name = 'peers'
                        and column_name not in ('id', 'created_at', 'updated_at', 'deleted_at', 'source_file', 'last_source'));
   n_extra jsonb := '{}';
+  new_ids text[] := '{}';   -- peers inserted by this run: never matched against, so the dry run and the write agree
 begin
   if src is null or src not in ('seed', 'excel', 'n8n') then raise exception 'source must be seed, excel or n8n'; end if;
   if coalesce(p ->> 'run_name', '') = '' then raise exception 'run_name is required'; end if;
@@ -190,12 +191,12 @@ begin
     if r ? 'id' and exists (select 1 from peers where id = r ->> 'id' and deleted_at is null) then matched := r ->> 'id'; by_rule := 'id'; end if;
     -- 1. wi_id
     if matched is null and nullif(r ->> 'wi_id', '') is not null then
-      select id into matched from peers where wi_id = r ->> 'wi_id' and deleted_at is null; if matched is not null then by_rule := 'wi_id'; end if;
+      select id into matched from peers where wi_id = r ->> 'wi_id' and deleted_at is null and not (id = any(new_ids)); if matched is not null then by_rule := 'wi_id'; end if;
     end if;
     -- 2. identifiers: one peer -> update; several -> review
     if matched is null and nullif(r ->> 'identifier', '') is not null then
       select coalesce(array_agg(distinct i.peer_id), '{}') into ids from peers_fn.identifiers(r ->> 'identifier') x
-        join peer_identifiers i on i.id_type = x.id_type and i.id_value = x.id_value join peers pp on pp.id = i.peer_id and pp.deleted_at is null;
+        join peer_identifiers i on i.id_type = x.id_type and i.id_value = x.id_value join peers pp on pp.id = i.peer_id and pp.deleted_at is null and not (pp.id = any(new_ids));
       if cardinality(ids) = 1 then matched := ids[1]; by_rule := 'identifier';
       elsif cardinality(ids) > 1 then cands := ids; by_rule := 'identifier'; end if;
     end if;
@@ -204,7 +205,7 @@ begin
       nk := peers_fn.norm_name(coalesce(nullif(r ->> 'manager', ''), r ->> 'name'));
       if nk <> '' then
         select coalesce(array_agg(id), '{}') into cands from peers where deleted_at is null and peers_fn.norm_name(coalesce(manager, name)) = nk
-          and (not (r ? 'id') or id <> r ->> 'id');
+          and (not (r ? 'id') or id <> r ->> 'id') and not (id = any(new_ids));
         if cardinality(cands) > 0 then by_rule := 'name'; end if;
       end if;
     end if;
@@ -219,6 +220,7 @@ begin
     if matched is null then
       -- insert
       ins := ins || jsonb_build_object('id', coalesce(r ->> 'id', src || '-' || md5(r::text)), 'name', r ->> 'name');
+      new_ids := new_ids || coalesce(r ->> 'id', src || '-' || md5(r::text));
       if not p_dry_run then
         insert into peers select * from jsonb_populate_record(null::peers, r || jsonb_build_object(
           'id', coalesce(r ->> 'id', src || '-' || md5(r::text)), 'source_file', p ->> 'file_name', 'last_source', src,
