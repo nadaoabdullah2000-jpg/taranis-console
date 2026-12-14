@@ -15,7 +15,7 @@
 
 alter table public.peers add column if not exists merged_into text references public.peers(id);
 
--- What a merge of `other` into `survivor` would do. Pure: reads nothing, writes nothing.
+-- What a merge of `other` into `survivor` would do. Reads only the column list of peers; writes nothing.
 create or replace function peers_fn.fill_plan(survivor jsonb, other jsonb)
 returns jsonb language plpgsql stable set search_path to 'public', 'peers_fn', 'pg_temp' as $$
 declare
