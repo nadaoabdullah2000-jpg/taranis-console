@@ -1,0 +1,87 @@
+// Taranis's Peers API (14 Dec 2026). Contract: docs/peers-n8n-contract.md.
+//   POST /functions/v1/peers/ingest  - n8n (Grok bot), the seed script, the Excel importer: dry run by default.
+//   GET  /functions/v1/peers/export  - the current peers, filtered by query parameters, for n8n and the Grok bot.
+// Auth: header x-peers-ingest-token must equal the PEERS_INGEST_TOKEN function secret (compared in constant time).
+// All matching, merging and logging happens in the database (peers_fn.ingest); this function only checks and forwards.
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+
+const TOKEN = Deno.env.get('PEERS_INGEST_TOKEN') ?? '';
+const MAX_PEERS = 5000;
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function sameSecret(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a), eb = new TextEncoder().encode(b);
+  let diff = ea.length ^ eb.length;
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  return diff === 0 && a.length > 0;
+}
+
+const NUMERIC = ['nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd', 'since_inception', 'return_1y', 'vol_ann',
+  'aum_wi', 'strategy_aum_wi', 'aum_tms'];
+const RETURNS = ['nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd', 'since_inception', 'return_1y'];
+const DATES = ['as_of', 'aum_wi_as_of', 'aum_as_of', 'last_reviewed', 'inception'];
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+// Shape checks before anything reaches the database. Returns a list of problems; empty = valid.
+export function validate(body: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  if (!body || typeof body !== 'object') return ['body must be a JSON object'];
+  if (!['grok_bot', 'n8n', 'seed', 'excel'].includes(String(body.source))) out.push('source must be grok_bot, seed or excel');
+  if (typeof body.run_id !== 'string' || !body.run_id.trim()) out.push('run_id (string) is required');
+  if (body.as_of !== undefined && body.as_of !== null && !ISO.test(String(body.as_of))) out.push('as_of must be YYYY-MM-DD');
+  if (!Array.isArray(body.peers)) out.push('peers must be a list');
+  else {
+    if (body.peers.length > MAX_PEERS) out.push('at most ' + MAX_PEERS + ' peers per request');
+    body.peers.forEach((p: Record<string, unknown>, i: number) => {
+      if (!p || typeof p !== 'object') { out.push(`peers[${i}] must be an object`); return; }
+      if (typeof p.name !== 'string' || !p.name.trim()) out.push(`peers[${i}].name is required`);
+      for (const k of NUMERIC) if (p[k] !== undefined && p[k] !== null && typeof p[k] !== 'number') out.push(`peers[${i}].${k} must be a number or null`);
+      for (const k of RETURNS) if (typeof p[k] === 'number' && Math.abs(p[k] as number) > 10) out.push(`peers[${i}].${k} looks like a percent; send decimals (0.0412 = 4.12%)`);
+      for (const k of DATES) if (p[k] !== undefined && p[k] !== null && !ISO.test(String(p[k]))) out.push(`peers[${i}].${k} must be YYYY-MM-DD`);
+    });
+  }
+  for (const k of ['profiles', 'sources', 'share_classes', 'excluded', 'proposals']) if (body[k] !== undefined && !Array.isArray(body[k])) out.push(k + ' must be a list');
+  return out;
+}
+
+// The request body becomes peers_fn.ingest's payload. dry_run and plan_id travel beside it, never inside it,
+// so the dry run and the write hash exactly the same payload.
+export function toPayload(body: Record<string, unknown>) {
+  const p: Record<string, unknown> = {
+    source: body.source === 'grok_bot' ? 'n8n' : body.source,
+    run_name: body.run_id, file_name: body.file_name ?? null, as_of: body.as_of ?? null,
+    peers: body.peers, profiles: body.profiles ?? [], sources: body.sources ?? []
+  };
+  if (body.benchmark) p.benchmark = body.benchmark;
+  // sections only the seed and the Excel importer send
+  if (body.source === 'seed' || body.source === 'excel')
+    for (const k of ['share_classes', 'excluded', 'groups', 'settings', 'proposals']) if (body[k] !== undefined) p[k] = body[k];
+  return p;
+}
+
+Deno.serve(async (req: Request) => {
+  const route = new URL(req.url).pathname.split('/').filter(Boolean).pop();
+  if (!TOKEN) return json(503, { error: 'not_configured', message: 'PEERS_INGEST_TOKEN is not set.' });
+  if (!sameSecret(req.headers.get('x-peers-ingest-token') ?? '', TOKEN)) return json(401, { error: 'unauthorized' });
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
+  if (req.method === 'POST' && route === 'ingest') {
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return json(400, { error: 'invalid_json' }); }
+    const problems = validate(body);
+    if (problems.length) return json(422, { error: 'schema', problems });
+    const dry = body.dry_run !== false;
+    const { data, error } = await db.rpc('peers_ingest', { p: toPayload(body), p_dry_run: dry, p_plan: body.plan_id ?? null });
+    if (error) return json(/plan_id/.test(error.message) ? 409 : 400, { error: 'ingest_failed', message: error.message });
+    return json(200, data);
+  }
+  if (req.method === 'GET' && route === 'export') {
+    const q = new URL(req.url).searchParams, f: Record<string, string> = {};
+    for (const k of ['status', 'bucket', 'wi_grp', 'src', 'q']) { const v = q.get(k); if (v) f[k] = v; }
+    const { data, error } = await db.rpc('peers_export', { f });
+    if (error) return json(400, { error: 'export_failed', message: error.message });
+    return json(200, { count: Array.isArray(data) ? data.length : 0, peers: data });
+  }
+  return json(404, { error: 'not_found', routes: ['POST /peers/ingest', 'GET /peers/export'] });
+});
