@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /* Seed (or re-seed) Taranis's Peers from a master JSON file, through the peers API (14 Dec 2026). Runs from any terminal.
    Usage:
-     PEERS_INGEST_TOKEN=... node scripts/peers-seed.mjs <master.json>                       dry run: writes nothing, prints the plan_id
-     PEERS_INGEST_TOKEN=... node scripts/peers-seed.mjs <master.json> --write --plan <id>   write exactly what the dry run showed
+     PEERS_API_URL=... PEERS_INGEST_TOKEN=... node scripts/peers-seed.mjs <master.json>                      dry run: writes nothing, prints the plan_id
+     PEERS_API_URL=... PEERS_INGEST_TOKEN=... node scripts/peers-seed.mjs <master.json> --write --plan <id>  write exactly what the dry run showed
      node scripts/peers-seed.mjs <master.json> --check                                     offline: build and check the request only
    The token is read from the environment and never printed. The master file is data: keep it out of this repository.
    Idempotent: the run name comes from the file's content, so the same file written twice changes nothing. */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-const API = process.env.PEERS_API_URL || 'https://asqrhnwicgbgwzttopla.supabase.co/functions/v1/peers';
+// The endpoint comes from the environment (<SUPABASE_URL>/functions/v1/peers): no URL lives in this public repository.
+const API = (process.env.PEERS_API_URL || '').replace(/\/+$/, '');
 const args = process.argv.slice(2);
 const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--plan');
 const write = args.includes('--write'), check = args.includes('--check');
@@ -66,6 +67,7 @@ if (bad.length) { console.error('STOP: ' + bad.length + ' problems\n  ' + bad.sl
 if (check) { console.log('Checked offline: nothing sent.'); process.exit(0); }
 if (write && !plan) { console.error('A write needs --plan <plan_id> from the dry run.'); process.exit(2); }
 
+if (!API) { console.error('Set PEERS_API_URL to <SUPABASE_URL>/functions/v1/peers.'); process.exit(2); }
 const token = process.env.PEERS_INGEST_TOKEN;
 if (!token) { console.error('Set PEERS_INGEST_TOKEN in the environment (it is never printed).'); process.exit(2); }
 const res = await fetch(API + '/ingest', {
