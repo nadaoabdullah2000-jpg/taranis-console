@@ -13,7 +13,7 @@
    (the HTML, the script, the icons).
    ========================================================================= */
 
-const VERSION = 'taranis-v25';
+const VERSION = 'taranis-v26';
 const SHELL = [
   './',
   './index.html',
@@ -28,6 +28,10 @@ const SHELL = [
   './assets/src-iconnections.png',
   './assets/src-preqin.png',
   './assets/src-grok.svg',
+  './assets/src-linkedin.png',
+  './assets/src-sec.png',
+  './assets/src-web.svg',
+  './assets/src-doc.svg',
   './brand-pattern.svg',
   './brand-pattern-light.svg',
   './taranis-logo.svg',

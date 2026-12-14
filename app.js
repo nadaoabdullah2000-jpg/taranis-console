@@ -208,7 +208,12 @@ const SOURCE_ICONS = {
   'iconn-person': { src: './assets/src-iconnections.png', label: 'iConnections person page' },
   'iconn-page': { src: './assets/src-iconnections.png', label: 'iConnections' },
   'preqin-ext': { src: './assets/src-preqin.png',       label: 'External Allocators (Preqin data)' },
-  grok:         { src: './assets/src-grok.svg',         label: 'Grok Bot' }
+  grok:         { src: './assets/src-grok.svg',         label: 'Grok Bot' },
+  // 14 Dec 2026: other sites (siteKind / siteLink, used by the Peers page). Not platforms: platformKind ignores them.
+  linkedin:     { src: './assets/src-linkedin.png',     label: 'LinkedIn page' },
+  sec:          { src: './assets/src-sec.png',          label: 'SEC adviser record' },
+  web:          { src: './assets/src-web.svg',          label: 'Website' },
+  doc:          { src: './assets/src-doc.svg',          label: 'Source document' }
 };
 // 'wi' | 'iconn' | 'iconn-person' | 'iconn-page' | 'preqin-ext' | null (any other or no URL).
 function platformKind(u) {
@@ -262,6 +267,28 @@ function platformLink(href, text, opts) {
   const sub = kind === 'preqin-ext' ? (/\/list\/external\/allocator-companies\//i.test(href) ? 'firm' : /\/list\/external\/allocators\//i.test(href) ? 'person' : '') : '';
   if (sub && label === SOURCE_ICONS[kind].label) { a.appendChild(el('span', { class: 'src-sub' }, ' · ' + sub)); a.title = label + ': ' + sub + ' page'; }
   return a;
+}
+
+// Any outside link with an icon (14 Dec 2026): a platform (With Intelligence, iConnections, External Allocators, Grok) as
+// platformLink draws it; otherwise LinkedIn, an SEC adviser record, a document (PDF and the like) or a website. The kind
+// only picks the icon and the default label; platformKind, and every count of platform links, is unchanged.
+function siteKind(u) {
+  const k = platformKind(u); if (k) return k;
+  let x; try { x = new URL(String(u || '').trim()); } catch (_) { return null; }
+  if (x.protocol !== 'https:' && x.protocol !== 'http:') return null;
+  const h = x.hostname.toLowerCase(), on = (d) => h === d || h.endsWith('.' + d);
+  if (on('linkedin.com')) return 'linkedin';
+  if (on('sec.gov')) return 'sec';
+  if (/\.(pdf|docx?|xlsx?|pptx?)$/i.test(x.pathname)) return 'doc';
+  return 'web';
+}
+function siteLink(href, text, opts) {
+  const kind = siteKind(href);
+  if (!kind) return null;
+  if (platformKind(href)) return platformLink(href, text, opts);
+  const label = text === undefined || text === null || text === '' ? SOURCE_ICONS[kind].label : String(text);
+  return el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'src-link' + (opts && opts.cls ? ' ' + opts.cls : ''), title: SOURCE_ICONS[kind].label + ': ' + href },
+    sourceIcon(kind, { decorative: label === SOURCE_ICONS[kind].label, label: SOURCE_ICONS[kind].label, size: opts && opts.size }), el('span', null, label));
 }
 
 // ---- Dropdowns -------------------------------------------------------------

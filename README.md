@@ -70,6 +70,7 @@ Each confirmed check adds its weight: L 40%, T 45%, E 10%, S 5% (2 Dec 2026).
 | Preqin | The enriched file's allocators with an External Allocators (Preqin data) link (109), green cards with the Preqin profile text (read from `allocators_view`, not `preqin_import_rows`) |
 | Allocators | Every allocator in the enriched file (353 on 10 Dec 2026), read only, filterable by tier, Tech, Emerging and long/short |
 | Rejected | What was screened out, and why |
+| Taranis's Peers | Hedge funds that compete with Taranis (schema-46 to 49): table, profiles, **Compare with Taranis** (any peers, up to 6, kept in the page address: a side-by-side table with the difference to Taranis in points, grouped bars, and where each stands among the filtered peers), charts (Taranis's monthly returns with the compounded line, Taranis's rank on each measure, ranking and distribution for any measure and group, the peer set), review queue, link check. Record standard: `docs/peers-standard.md` |
 | Hedge funds | Managers in the news (they raise money, so they are kept out of Opportunities) |
 | HFA & FOC | Hedge Fund Alert and Family Office Confidential, with summaries |
 | To validate | Investors read from reports, waiting for a person to confirm them |
@@ -125,6 +126,11 @@ standard label. The icons are the platforms' official site icons, kept in `asset
 | `iconnections.io/user/N` | iConnections person page | `assets/src-iconnections.png` |
 | `iconnections.io/list/external/...` | External Allocators (Preqin data) | `assets/src-preqin.png` |
 | `grok.com` | Grok Bot | `assets/src-grok.svg` |
+
+**Other sites (14 Dec 2026).** `siteKind(url)` / `siteLink()` give every other outside link an icon too, without changing
+`platformKind` or any count of platform links: `linkedin.com` (LinkedIn page, `assets/src-linkedin.png`), `sec.gov` (SEC
+adviser record, `assets/src-sec.png`), a document link ending .pdf / .docx / .xlsx / .pptx (Source document,
+`assets/src-doc.svg`) and any other website (Website, `assets/src-web.svg`). The Peers page draws all its links this way.
 
 URLs and data are never changed, only labelled. An External Allocators link is never counted or labelled as an
 iConnections profile.
@@ -191,7 +197,7 @@ first) hides the page when it is framed and tries to open it at the top level in
 | `screenshots/` | UI screenshots shown before any merge |
 
 Merging to `main` deploys the console (GitHub Pages). The deploy publishes **only the app**: an allowlist of
-23 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js` and the five platform icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
+30 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js`, the Peers scripts and the nine link icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
 anything else would be uploaded. A new app file must be added to that list on purpose.
 
 **This repository is public.** It holds no data files: no spreadsheets, no repair SQL with investor names, no

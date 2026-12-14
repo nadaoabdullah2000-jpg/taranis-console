@@ -139,6 +139,7 @@
     if (/worst\s+month/i.test(notes)) out.push('Worst month');
     if (/conflict/i.test(notes)) out.push('Conflict');
     if (String(p[F.status] || '').toLowerCase() === 'check') out.push('Check');
+    if (bucketCheck(p).status === 'check') out.push('Bucket to check');
     return out;
   }
 
@@ -155,6 +156,13 @@
     const wi = p[F.wiUrl] ? safeHttp(p[F.wiUrl]) : null;
     if (wi) out.push({ kind: 'wi', label: 'With Intelligence', href: wi });
     else if (p[F.wiId]) out.push({ kind: 'wi_id', label: 'WI ID ' + p[F.wiId], copy: String(p[F.wiId]) });   // never a guessed URL
+    // standard links (14 Dec 2026): the console draws each with its platform icon (platformLink in app.js)
+    const ic = p.iconn_url ? safeHttp(p.iconn_url) : null;
+    if (ic && !/\/list\/external\b/i.test(ic)) out.push({ kind: 'iconnections', label: 'iConnections profile', href: ic });
+    const web = p.website_url ? safeHttp(p.website_url) : null;
+    if (web) out.push({ kind: 'website', label: 'Website', href: web });
+    const li = p.linkedin_url ? safeHttp(p.linkedin_url) : null;
+    if (li) out.push({ kind: 'linkedin', label: 'LinkedIn page', href: li });
     return out;
   }
 
@@ -170,7 +178,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge'];
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp'];   // cmp: peers compared with Taranis
   const RANGE = ['aum', 'nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {
@@ -239,6 +247,176 @@
     return big === 0 ? 'decimal' : big === ns.length ? 'percent' : 'mixed';
   }
 
+  // ---- the peer record standard (14 Dec 2026) ---------------------------------------------------------------------------
+  // One structure for every peer, from the seed, the Excel import and Grok Bot (docs/peers-standard.md). The same lists are
+  // in schema-49-peers-standard.sql (peers_fn.canon), which is the final check on every write; a test keeps them equal.
+  const ENUMS = {
+    style: ['Growth L/S', 'Tech L/S', 'TMT L/S', 'Quant Tech', 'Other'],
+    bucket: ['High', 'Medium', 'Low'],
+    veh: ['HF / LP', 'UCITS', 'Mutual Fund', 'SMA / Separate', 'ETF', 'Other'],
+    liquidity: ['Daily', 'Monthly', 'Quarterly', 'n/a'],
+    data_quality: ['Verified public', 'Estimate / partial', 'Unverified']
+  };
+  const PERF = ['nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd', 'since_inception', 'return_1y'];
+  const MONEY = ['aum_wi', 'strategy_aum_wi', 'aum_tms'];
+  const NUMERIC = PERF.concat(['vol_ann'], MONEY);
+  const DATES = ['as_of', 'aum_wi_as_of', 'aum_as_of', 'last_reviewed', 'inception'];
+  // link fields: the host each one must be on (null = any http(s) site)
+  const LINKS = { wi_url: /(^|\.)withintelligence\.com$/, iconn_url: /(^|\.)iconnections\.io$/, linkedin_url: /(^|\.)linkedin\.com$/, website_url: null, url: null };
+  const LINK_SITE = { wi_url: 'withintelligence.com', iconn_url: 'iconnections.io', linkedin_url: 'linkedin.com' };
+  const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const foldEnum = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').replace(/\s*\/\s*/g, ' / ').trim();
+  // "quant tech", "Mutual fund", "SMA/separate" -> the standard spelling; anything else -> null (never guessed).
+  function canon(field, value) {
+    if (value === null || value === undefined || String(value).trim() === '') return null;
+    const list = ENUMS[field]; if (!list) return value;
+    return list.find(x => foldEnum(x) === foldEnum(value)) || null;
+  }
+  const blank = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+  const hostOf = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' || x.protocol === 'http:' ? x.hostname.toLowerCase() : null; } catch (_) { return null; } };
+
+  // Spelling only: trims text, "" -> null, enum case -> the standard. Never fills, estimates or rescales a value.
+  function standardize(p) {
+    const row = {}, changes = [];
+    for (const [k, v] of Object.entries(p || {})) {
+      let nv = typeof v === 'string' ? v.trim() : v;
+      if (nv === '') nv = null;
+      if (ENUMS[k] && nv !== null) { const c = canon(k, nv); if (c) nv = c; }
+      if (nv !== v) changes.push({ field: k, old: v, new: nv });
+      row[k] = nv;
+    }
+    return { row, changes };
+  }
+
+  // problems: the record breaks the standard (the database refuses those values). gaps: allowed, but a figure is not traceable.
+  function checkPeer(p) {
+    const problems = [], gaps = [];
+    if (blank(p.name)) problems.push({ field: 'name', reason: 'Name is required.' });
+    for (const k of Object.keys(ENUMS)) if (!blank(p[k]) && !canon(k, p[k])) problems.push({ field: k, value: p[k], reason: 'Not one of: ' + ENUMS[k].join(', ') + '.' });
+    for (const k of NUMERIC) if (!blank(p[k]) && typeof p[k] !== 'number') problems.push({ field: k, value: p[k], reason: 'Must be a number or null.' });
+    for (const k of PERF) if (typeof p[k] === 'number' && Math.abs(p[k]) > 10) problems.push({ field: k, value: p[k], reason: 'Looks like a percent: send decimals (0.0412 = +4.12%).' });
+    for (const k of MONEY) if (typeof p[k] === 'number' && p[k] <= 0) problems.push({ field: k, value: p[k], reason: 'AUM must be above 0 (millions of USD); leave it null when unknown.' });
+    for (const k of DATES) if (!blank(p[k]) && !ISO_DATE.test(String(p[k]))) problems.push({ field: k, value: p[k], reason: 'Dates are YYYY-MM-DD.' });
+    for (const [k, host] of Object.entries(LINKS)) {
+      if (blank(p[k])) continue;
+      const h = hostOf(p[k]);
+      if (!h) problems.push({ field: k, value: p[k], reason: 'Not an http(s) link.' });
+      else if (host && !host.test(h)) problems.push({ field: k, value: p[k], reason: 'Must be a link on ' + LINK_SITE[k] + '.' });
+    }
+    if (!blank(p.iconn_url) && /\/list\/external\b/i.test(String(p.iconn_url)))
+      problems.push({ field: 'iconn_url', value: p.iconn_url, reason: 'An External Allocators (Preqin data) link, not an iConnections profile.' });
+    if (!blank(p.field_sources) && (typeof p.field_sources !== 'object' || Array.isArray(p.field_sources)))
+      problems.push({ field: 'field_sources', reason: 'Must be an object: { "<field>": { "url", "source_name", "as_of", "data_quality" } }.' });
+    // traceability: every figure needs a date and a source (its own in field_sources, or the record's url / source_name)
+    const fs = p.field_sources && typeof p.field_sources === 'object' ? p.field_sources : {};
+    const recSource = !blank(p.url) || !blank(p.source_name);
+    for (const k of PERF.concat(MONEY)) {
+      if (blank(p[k])) continue;
+      const own = fs[k] || {};
+      const date = own.as_of || (k === 'aum_wi' || k === 'strategy_aum_wi' ? p.aum_wi_as_of : k === 'aum_tms' ? p.aum_as_of : p.as_of);
+      if (blank(date)) gaps.push({ field: k, reason: 'No reporting date.' });
+      const wiOwn = (k === 'aum_wi' || k === 'strategy_aum_wi') && !blank(p.wi_url);   // With Intelligence's own figure: its profile is the source
+      if (blank(own.url) && blank(own.source_name) && !recSource && !wiOwn) gaps.push({ field: k, reason: 'No source.' });
+    }
+    // ytd_as_of is free text in older files ("Nov 2026"): which day it means is for a person to say, so it is flagged, not converted
+    if (!blank(p.ytd_as_of) && !ISO_DATE.test(String(p.ytd_as_of))) gaps.push({ field: 'ytd_as_of', value: p.ytd_as_of, reason: 'Not YYYY-MM-DD (a person picks the date).' });
+    if (!blank(p.ytd) && blank(p.ytd_basis)) gaps.push({ field: 'ytd_basis', reason: 'YTD without its basis (source and period).' });
+    if (!blank(p.aum_tms) && blank(p.aum_tms_level)) gaps.push({ field: 'aum_tms_level', reason: 'TMS AUM without its level (Fund, Firm, ...).' });
+    if (!blank(p.wi_id) && blank(p.wi_url)) gaps.push({ field: 'wi_url', reason: 'WI ID without the link as shown on With Intelligence (never built from the ID).' });
+    if (PERF.concat(MONEY).some(k => !blank(p[k])) && blank(p.data_quality)) gaps.push({ field: 'data_quality', reason: 'Figures without a data-quality class.' });
+    for (const k of ['manager', 'style', 'bucket', 'veh', 'liquidity', 'website_url']) if (blank(p[k])) gaps.push({ field: k, reason: 'Missing.' });
+    return { problems, gaps };
+  }
+
+  // ---- bucket check (15 Dec 2026) -----------------------------------------------------------------------------------------
+  // The TMS buckets, as the peers file defines them:
+  //   High   = dedicated tech or TMT long/short funds whose book is mostly technology;
+  //   Medium = long/short broader than pure tech with a real tech sleeve, and systematic or market-neutral funds kept as process peers;
+  //   Low    = generalist or value long/short where tech is incidental.
+  // bucketCheck compares a fund's bucket with its own style, peer model and strategy text against those definitions. It only
+  // flags (with the reason and the bucket the definitions point to); it never changes a bucket: a person decides.
+  const BUCKET_DEF = {
+    High: 'Dedicated tech or TMT long/short funds whose book is mostly technology',
+    Medium: 'Long/short broader than pure tech but with a real tech sleeve; also systematic or market-neutral funds kept as process peers',
+    Low: 'Generalist or value long/short funds where tech is incidental'
+  };
+  const RE_PROCESS = /market[\s-]*neutral|systematic|\bquant/i;
+  const RE_BROAD = /multi[\s-]*sector|generalist|diversified|all sectors|sector[\s-]*agnostic/i;
+  const RE_TECH = /\b(tech|technology|tmt|software|semiconductors?|internet|ai|digital|innovation)\b/i;
+  function bucketCheck(p) {
+    const style = String(p.style || '').toLowerCase(), model = String(p.peer_model || '').toLowerCase();
+    const text = [p.name, p.style, p.peer_model, p.strategy_blurb, p.strategy_primary, p.strategy_secondary].filter(Boolean).join(' ');
+    const dedicated = /^(tech|tmt) l\/s$/.test(style) || model === 'core tech l/s';
+    const process = RE_PROCESS.test(text) || /quant/.test(style) || /quant|systematic/.test(model);
+    if (!p.bucket) return { status: 'unclassified', suggest: null, reason: 'No TMS bucket yet.' };
+    if (p.bucket === 'High' && process)
+      return { status: 'check', suggest: 'Medium', reason: 'In High, but systematic or market-neutral: the definitions keep those in Medium as process peers.' };
+    if (p.bucket === 'High' && !dedicated && !RE_TECH.test(text))
+      return { status: 'check', suggest: null, reason: 'In High, but neither its style nor its strategy text shows a mostly-tech book.' };
+    if (p.bucket === 'Medium' && dedicated && !process && !RE_BROAD.test(text))
+      return { status: 'check', suggest: 'High', reason: 'In Medium, but its style (' + (p.style || p.peer_model) + ') reads as a dedicated tech/TMT long/short fund: the High definition.' };
+    if (p.bucket === 'Low' && dedicated)
+      return { status: 'check', suggest: process ? 'Medium' : 'High', reason: 'In Low, but its style (' + (p.style || p.peer_model) + ') is tech: tech is not incidental.' };
+    return { status: 'ok', suggest: null, reason: null };
+  }
+
+  // ---- Taranis's own series (14 Dec 2026) ---------------------------------------------------------------------------------
+  // The benchmark row holds Taranis's figures: monthly returns in data.monthly ({ "2026-01": 0.003, ... }, decimals) and the
+  // stated sep / oct / nov / sep_nov / ytd. Months come from data.monthly first, then sep / oct / nov of the benchmark period.
+  // A month without a figure is left out (a gap), never 0.
+  const MONTH = /^\d{4}-\d{2}$/;
+  function taranisMonthly(data, period) {
+    const out = new Map();
+    const per = String(period || (data && data.period) || '');
+    if (/^\d{4}-\d{2}$/.test(per)) {
+      const y = per.slice(0, 4);
+      for (const [k, m] of [['sep', '09'], ['oct', '10'], ['nov', '11']]) if (isNum(data && data[k]) && y + '-' + m <= per) out.set(y + '-' + m, Number(data[k]));
+    }
+    for (const [k, v] of Object.entries((data && data.monthly) || {})) if (MONTH.test(k) && isNum(v)) out.set(k, Number(v));
+    return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([period, value]) => ({ period, value }));
+  }
+  // Compounded return of consecutive months: (1+r1)(1+r2)... - 1. null when a month in the run is missing.
+  function compound(values) {
+    if (!values.length || values.some(v => !isNum(v))) return null;
+    return values.reduce((a, v) => a * (1 + Number(v)), 1) - 1;
+  }
+  // Running compounded return, month by month; it restarts after a gap so a missing month is never read as 0.
+  function cumulative(series) {
+    let w = 1, prev = null;
+    return series.map(p => {
+      if (prev && monthsApart(prev, p.period) !== 1) w = 1;
+      w *= 1 + Number(p.value); prev = p.period;
+      return { period: p.period, value: w - 1 };
+    });
+  }
+  function monthsApart(a, b) { return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)); }
+  // Largest fall from a peak of the compounded value (start = 1), over consecutive months only.
+  function maxDrawdown(series) {
+    if (!series.length) return null;
+    let w = 1, peak = 1, peakAt = null, dd = 0, from = null, to = null, prev = null;
+    for (const p of series) {
+      if (prev && monthsApart(prev, p.period) !== 1) return null;
+      w *= 1 + Number(p.value); prev = p.period;
+      if (w > peak) { peak = w; peakAt = p.period; }
+      const d = w / peak - 1;
+      if (d < dd) { dd = d; from = peakAt; to = p.period; }
+    }
+    return { value: dd, from, to };
+  }
+  // Where a value stands among peers: rank 1 = best. lowerIsBetter for nothing here (drawdowns are negative: higher is better).
+  function rankAmong(value, values) {
+    const ns = values.filter(isNum).map(Number);
+    if (!isNum(value) || !ns.length) return null;
+    const v = Number(value), above = ns.filter(n => n > v).length, below = ns.filter(n => n < v).length;
+    return { rank: above + 1, of: ns.length + 1, beats: below, share: below / ns.length };
+  }
+  function quartiles(values) {
+    const ns = values.filter(isNum).map(Number).sort((a, b) => a - b);
+    if (!ns.length) return null;
+    const at = (q) => { const i = (ns.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return ns[lo] + (ns[hi] - ns[lo]) * (i - lo); };
+    return { min: ns[0], q1: at(0.25), median: at(0.5), q3: at(0.75), max: ns[ns.length - 1], n: ns.length };
+  }
+
   // ---- charts helpers: nulls are dropped and counted, never plotted as 0 ------------------------------------------------
   function plottable(rows, ...keys) {
     const kept = [], dropped = [];
@@ -253,5 +431,6 @@
   }
 
   return { F, isNum, num, fmtPct, fmtAumM, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
-    badges, links, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median };
+    badges, links, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
+    ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles };
 });

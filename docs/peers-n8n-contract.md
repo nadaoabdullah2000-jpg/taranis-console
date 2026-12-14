@@ -36,14 +36,23 @@ node code, a repository or a log.
 - `run_id` (required): unique per run. Sending the same `run_id` again after a write returns the stored result and changes
   nothing.
 - `source` (required): `grok_bot` for n8n; `seed` and `excel` are used by the seed script and the console importer.
-- `peers[]`: one object per fund, using the column names of `public.peers` (the `meta.keys` of the master JSON): `id`, `name`
-  (required), `manager`, `wi_id`, `wi_url`, `wi_grp`, `bucket`, `style`, `veh`, `geo`, `status`, `liquidity`, `aum_wi`, `aum_tms`,
-  `aum_tms_level`, `nov`, `sep_nov`, `ytd`, `ytd_basis`, `r2025`, `ann3y`, `max_dd`, `identifier`, `url`, `notes`, `as_of`, and
-  the others in `schema-46-peers.sql`. An unknown field is reported back and ignored.
+- `peers[]`: one object per fund in the **peer record standard** (`docs/peers-standard.md`, 14 Dec 2026): `id`, `name`
+  (required), `manager`, `wi_id`, `wi_url`, `as_of`, `style`, `bucket`, `veh`, `geo`, `location`, `domicile`, `liquidity`,
+  `aum_wi`, `aum_wi_as_of`, `aum_tms`, `aum_as_of`, `aum_tms_level`, `nov`, `sep_nov`, `ytd`, `r2025`, `ann3y`, `max_dd`,
+  `ytd_basis`, `iconn_url`, `iconn_comment`, `website_url`, `linkedin_url`, `url`, `source_name`, `data_quality`,
+  `field_sources`, and the other columns in `schema-46-peers.sql`. An unknown field is reported back and ignored. Grok Bot's
+  prompt section is `docs/grok-prompt-peers.md`; the n8n Code node removes its `notes_for_reviewer` before sending and puts
+  it in the review message.
+- Standard values (schema-49): a known value in another spelling is written in the standard spelling; any other value for
+  `style`, `bucket`, `veh`, `liquidity` or `data_quality`, an AUM of 0 or below, or a link on the wrong site is left out and
+  listed in `rejected` (the rest of the record loads).
+- Don't send `src`, `status` or `notes`: the database keeps those.
 - **Units:** returns and drawdowns are decimals (`0.0412` = +4.12%); a value above 10 in a return field is refused as a likely
   percent. AUM in millions. Dates `YYYY-MM-DD`.
 - **Missing values:** send `null` or leave the field out. A null never overwrites a stored value. Never send 0 for "unknown".
 - `wi_url`: only a link read from With Intelligence itself. Never build it from the WI ID.
+- `iconn_url`: an iConnections profile only; an External Allocators (`/list/external/`) link is Preqin data and is refused.
+- `field_sources`: per-figure source and date; a new entry for a field replaces that field's entry only (the others stay).
 
 ## What happens to each peer
 

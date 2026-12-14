@@ -9,6 +9,8 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { createRequire } from 'node:module';
+const Core = createRequire(import.meta.url)('../peers-core.js');
 
 // The endpoint comes from the environment (<SUPABASE_URL>/functions/v1/peers): no URL lives in this public repository.
 const API = (process.env.PEERS_API_URL || '').replace(/\/+$/, '');
@@ -65,6 +67,12 @@ const counts = { peers: body.peers.length, share_classes: body.share_classes.len
   excluded: body.excluded.length, proposals: body.proposals.length };
 console.log('Request', body.run_id, JSON.stringify(counts), '| size', Math.round(Buffer.byteLength(JSON.stringify(body)) / 1024) + ' KB');
 if (bad.length) { console.error('STOP: ' + bad.length + ' problems\n  ' + bad.slice(0, 20).join('\n  ')); process.exit(1); }
+// the peer record standard (docs/peers-standard.md): problems are refused field by field by the database; gaps are reported only
+const std = { problems: 0, gaps: 0, spelling: 0 };
+for (const p of body.peers) { const s = Core.standardize(p); std.spelling += s.changes.filter(c => Core.ENUMS[c.field]).length;
+  const c = Core.checkPeer(s.row); std.problems += c.problems.length; std.gaps += c.gaps.length; }
+console.log('Standard: ' + std.problems + ' values the database will refuse, ' + std.gaps + ' gaps, ' + std.spelling + ' spellings made standard'
+  + (std.problems + std.gaps ? ' (details: node scripts/peers-standard-report.mjs <file> <out-dir>)' : ''));
 if (check) { console.log('Checked offline: nothing sent.'); process.exit(0); }
 if (write && !plan) { console.error('A write needs --plan <plan_id> from the dry run.'); process.exit(2); }
 
