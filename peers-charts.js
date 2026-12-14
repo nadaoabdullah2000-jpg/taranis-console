@@ -48,7 +48,7 @@
       const y = PAD.t + i * (bh + 4), x1 = x(it.v);
       body += '<g class="pc-mark' + (it.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(it.id) + '" tabindex="0">'
         + '<text x="' + (PAD.l + 116) + '" y="' + (y + bh - 3) + '" font-size="10" text-anchor="end" fill="var(--ink-2, #334155)"' + (it.taranis ? ' font-weight="700"' : '') + '>' + esc(String(it.label).slice(0, 26)) + '</text>'
-        + '<rect x="' + Math.min(x0, x1) + '" y="' + y + '" width="' + Math.max(1, Math.abs(x1 - x0)) + '" height="' + bh + '" fill="' + (it.taranis ? 'var(--accent, #E11D48)' : it.v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)') + '"/>'
+        + '<rect x="' + Math.min(x0, x1) + '" y="' + y + '" width="' + Math.max(1, Math.abs(x1 - x0)) + '" height="' + bh + '" fill="' + (it.taranis ? 'var(--pc-taranis, #D97706)' : it.v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)') + '"/>'
         + '<title>' + esc(it.label + ': ' + pct(it.v)) + '</title></g>';
     });
     if (isNum(o.median)) { const xm = x(Number(o.median)); body += '<line class="pc-median" x1="' + xm + '" x2="' + xm + '" y1="' + (PAD.t - 4) + '" y2="' + (h - PAD.b + 4) + '" stroke="var(--ink-3, #6B7280)" stroke-dasharray="4 3"/><text x="' + xm + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">Median ' + pct(Number(o.median)) + '</text>'; }
@@ -66,11 +66,11 @@
     const fx = o.logX ? (v) => Math.log10(v) : (v) => v;
     const [xl, xh] = niceRange(pts.map(p => fx(p.x)), !o.logX), [yl, yh] = niceRange(pts.map(p => p.y), true);
     const X = scale(xl, xh, PAD.l, W - PAD.r), Y = scale(yl, yh, h - PAD.b, PAD.t);
-    let body = '<line x1="' + PAD.l + '" x2="' + (W - PAD.r) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="var(--line, #CBD5E1)"/>';
+    let body = '<line x1="' + PAD.l + '" x2="' + (W - PAD.r) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="var(--rule, #CBD5E1)"/>';
     for (const t of ticks(yl, yh, 4)) body += '<text x="' + (PAD.l - 6) + '" y="' + (Y(t) + 3) + '" font-size="10" text-anchor="end" fill="var(--ink-3, #6B7280)">' + (o.yFmt === 'm' ? t.toFixed(0) + 'm' : pct(t)) + '</text>';
     for (const t of ticks(xl, xh, 4)) { const v = o.logX ? Math.pow(10, t) : t; body += '<text x="' + X(t) + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + (o.xFmt === 'm' ? (v >= 1000 ? (v / 1000).toFixed(1) + 'bn' : v.toFixed(v < 10 ? 1 : 0) + 'm') : pct(v)) + '</text>'; }
     for (const p of pts) {
-      const fill = p.taranis ? 'var(--accent, #E11D48)' : (BUCKET_COLOURS[p.c] || 'var(--chart-0, #475569)');
+      const fill = p.taranis ? 'var(--pc-taranis, #D97706)' : (BUCKET_COLOURS[p.c] || 'var(--chart-0, #475569)');
       body += '<g class="pc-mark' + (p.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + X(fx(p.x)) + '" cy="' + Y(p.y) + '" r="' + (p.taranis ? 7 : 4.5) + '" fill="' + fill + '" fill-opacity="' + (p.taranis ? 1 : 0.8) + '"' + (p.taranis ? ' stroke="var(--ink, #10233A)" stroke-width="1.5"' : '') + '/>'
         + '<title>' + esc(p.label + (p.c ? ' (' + p.c + ')' : '')) + '</title></g>';
     }
@@ -90,7 +90,7 @@
     let body = '';
     counts.forEach((c, i) => { body += '<rect x="' + X(lo + i * step) + '" y="' + Y(c) + '" width="' + Math.max(1, X(lo + step) - X(lo) - 2) + '" height="' + (h - PAD.b - Y(c)) + '" fill="var(--chart-0, #475569)" fill-opacity="0.75"><title>' + c + ' funds, ' + pct(lo + i * step) + ' to ' + pct(lo + (i + 1) * step) + '</title></rect>'; });
     for (const t of ticks(lo, hi, 4)) body += '<text x="' + X(t) + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + pct(t) + '</text>';
-    if (isNum(o.taranis)) { const xt = X(Number(o.taranis)); body += '<g class="pc-mark pc-taranis" data-peer="taranis"><line x1="' + xt + '" x2="' + xt + '" y1="' + PAD.t + '" y2="' + (h - PAD.b) + '" stroke="var(--accent, #E11D48)" stroke-width="2"/><text x="' + xt + '" y="' + (PAD.t - 4) + '" font-size="10" text-anchor="middle" fill="var(--accent, #E11D48)">Taranis ' + pct(Number(o.taranis)) + '</text></g>'; }
+    if (isNum(o.taranis)) { const xt = X(Number(o.taranis)); body += '<g class="pc-mark pc-taranis" data-peer="taranis"><line x1="' + xt + '" x2="' + xt + '" y1="' + PAD.t + '" y2="' + (h - PAD.b) + '" stroke="var(--pc-taranis, #D97706)" stroke-width="2"/><text x="' + xt + '" y="' + (PAD.t - 4) + '" font-size="10" text-anchor="middle" fill="var(--pc-taranis, #D97706)">Taranis ' + pct(Number(o.taranis)) + '</text></g>'; }
     return { svg: frame(h, o.title, o.asOf, body, o.xLabel || 'Return (%)', 'Funds'), plotted: vals.length, dropped };
   }
 
@@ -121,7 +121,7 @@
     o.fields.forEach((f, i) => {
       const have = o.rows.filter(r => (f.test ? f.test(r) : isNum(r[f.key]))).length, share = n ? have / n : 0, y = PAD.t + i * 26;
       body += '<text x="' + (PAD.l + 114) + '" y="' + (y + 13) + '" font-size="11" text-anchor="end" fill="var(--ink-2, #334155)">' + esc(f.label) + '</text>'
-        + '<rect x="' + X(0) + '" y="' + y + '" width="' + (X(1) - X(0)) + '" height="16" fill="var(--line, #E2E8F0)"/>'
+        + '<rect x="' + X(0) + '" y="' + y + '" width="' + (X(1) - X(0)) + '" height="16" fill="var(--rule, #E2E8F0)"/>'
         + '<rect x="' + X(0) + '" y="' + y + '" width="' + (X(share) - X(0)) + '" height="16" fill="var(--chart-1, #0E7490)"><title>' + have + ' of ' + n + '</title></rect>'
         + '<text x="' + (X(1) + 6) + '" y="' + (y + 13) + '" font-size="11" fill="var(--ink-2, #334155)">' + Math.round(share * 100) + '%</text>';
     });
@@ -141,7 +141,7 @@
       const at = new Map(s.points.map(p => [p.period, p.value]));
       let d = '', pen = false;
       periods.forEach((p, i) => { const v = at.get(p); if (isNum(v)) { d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(Number(v)).toFixed(1) + ' '; pen = true; } else pen = false; });
-      const colour = s.taranis ? 'var(--accent, #E11D48)' : ['#0E7490', '#C2620E', '#6B7280', '#1E8A4C'][si % 4];
+      const colour = s.taranis ? 'var(--pc-taranis, #D97706)' : ['#0E7490', '#C2620E', '#6B7280', '#1E8A4C'][si % 4];
       body += '<path d="' + d.trim() + '" fill="none" stroke="' + colour + '" stroke-width="' + (s.taranis ? 3 : 1.8) + '"><title>' + esc(s.name) + '</title></path>'
         + '<text x="' + (W - PAD.r - 84) + '" y="' + (PAD.t + 12 + si * 14) + '" font-size="10" fill="' + colour + '">' + esc(s.name) + '</text>';
     });

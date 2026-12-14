@@ -35,7 +35,7 @@ jobs:
           #   src-preqin.png       www.preqin.com/favicon.ico (64 px)
           #   src-grok.svg         grok.com/images/favicon.svg (as served)
           #   src-grok-64.png      grok.com/images/android-chrome-192x192.png (64 px; system notification icon)
-          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js
+          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js peers-core.js peers-charts.js peers.js
                      manifest.json manifest.webmanifest
                      apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                      brand-pattern.svg brand-pattern-light.svg taranis-logo.svg
@@ -73,6 +73,7 @@ jobs:
           printf '%s' "${BUILD}" > build.txt
           sed -i "s|<script src=\"./meeting-time.js\"></script>|<script src=\"./meeting-time.js?v=${BUILD}\"></script>|" index.html
           sed -i "s|<script src=\"./app.js\"></script>|<script src=\"./config.js?v=${BUILD}\"></script><script src=\"./app.js?v=${BUILD}\"></script>|" index.html
+          for f in peers-core peers-charts peers; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
           echo "Built ${BUILD}"; grep -o 'config.js?v=[a-f0-9]*' index.html
 
       # Fail the build rather than publish a private key or bot token by accident.
@@ -88,7 +89,7 @@ jobs:
       # generated files. Anything else (a data file, a draft) stops the deploy.
       - name: Check what will be published
         run: |
-          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js
+          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js peers-core.js peers-charts.js peers.js
                    manifest.json manifest.webmanifest
                    apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                    brand-pattern.svg brand-pattern-light.svg taranis-logo.svg

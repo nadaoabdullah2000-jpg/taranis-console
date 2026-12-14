@@ -1,0 +1,575 @@
+/* Taranis's Peers page (14 Dec 2026). Replaces the empty-state page in app.js (RENDER.peers). Loaded after app.js; uses its
+   el / clear / fill / readAllRows / readRows / supaPatch / fmtDate / toast and the shared modules peers-core.js (PeersCore) and
+   peers-charts.js (PeersCharts). Data: the peers tables of schema-46, read through RLS (console users only). No sample or
+   placeholder data: with no rows the page says so. Kept apart from the hedge-fund alerts (it never reads wi_mandates). */
+(function () {
+  'use strict';
+  const P = window.PeersCore, C = window.PeersCharts;
+  if (!P || !C || typeof RENDER === 'undefined') return;
+  const F = P.F;
+
+  // ---------------------------------------------------------------------------------------------------- state
+  const PV = { tab: 'table', sort: { key: 'nov', dir: -1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
+  try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
+  let DATA = null, POLL = null, LAST_RUN = null;
+  const TABS = [['table', 'Peers'], ['profiles', 'Profiles'], ['charts', 'Charts'], ['review', 'Review queue'], ['excluded', 'Excluded / rejected'],
+    ['shortlist', 'iConnections shortlist'], ['runs', 'Import history'], ['sources', 'Sources'], ['tms', 'TMS strategy']];
+
+  // Filters live in the URL (#peers?…), so a filtered view can be shared or bookmarked.
+  function readUrl() {
+    const h = location.hash || '';
+    const f = P.queryToFilters(h.startsWith('#peers?') ? h.slice(7) : '');
+    if (!h.startsWith('#peers?')) f.status = ['active'];          // default view: active peers
+    if (f.tab) PV.tab = f.tab;
+    return f;
+  }
+  let FIL = readUrl();
+  function writeUrl() {
+    FIL.tab = PV.tab;
+    const qs = P.filtersToQuery(FIL);
+    try { history.replaceState(null, '', location.pathname + location.search + '#peers' + (qs ? '?' + qs : '')); } catch (_) { /* file:// or sandbox */ }
+  }
+
+  // ---------------------------------------------------------------------------------------------------- data
+  const PERIOD_RE = /^\d{4}-\d{2}/;
+  async function loadAll() {
+    const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
+      if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
+    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups] = await Promise.all([
+      q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
+      q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
+      q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
+      q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc')]);
+    const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
+    const byId = new Map(live.map(p => [p.id, p]));
+    const set = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
+    const latest = live.map(p => p.as_of).filter(Boolean).sort().pop() || null;
+    return { missing: peers === null, peers: live, byId, bench: (bench || [])[0] || null, profiles: profiles || [], review: review || [],
+      excluded: excluded || [], sources: sources || [], runs: (runs || []).filter(r => r.status === 'done'), set, tms: (tms || [])[0] || null,
+      groups: groups || [], latest };
+  }
+
+  // ---------------------------------------------------------------------------------------------------- helpers
+  const pct = (v) => P.fmtPct(v, 2);
+  const aumOf = (p) => (P.isNum(p.aum_tms) ? Number(p.aum_tms) : P.isNum(p.aum_wi) ? Number(p.aum_wi) : null);
+  const levelOf = (p) => (/^firm/i.test(String(p.aum_tms_level || '')) ? 'Firm' : P.isNum(p.aum_tms) || P.isNum(p.aum_wi) ? 'Fund' : null);
+  const srcLabel = (s) => (s === 'both' ? 'WI + TMS' : s || 'n/a');
+  function ext(href, label) {
+    return el('a', { class: 'pz-link', href, target: '_blank', rel: 'noopener noreferrer' }, label, el('span', { class: 'pz-ext', 'aria-hidden': 'true' }, ' ↗'));
+  }
+  function linkNodes(p) {
+    return P.links(p).map(l => l.copy
+      ? el('button', { class: 'pz-copy', type: 'button', title: 'Copy the With Intelligence ID', onclick: (e) => {
+          e.stopPropagation(); try { navigator.clipboard.writeText(l.copy); toast('WI ID ' + l.copy + ' copied'); } catch (_) { toast('Copy failed'); } } }, l.label + ' ⧉')
+      : ext(l.href, l.label));
+  }
+  function badgeNodes(p) {
+    return P.badges(p, DATA && DATA.latest).map(b => el('span', { class: 'pz-badge pz-b-' + b.toLowerCase().replace(/[^a-z]+/g, '') }, b));
+  }
+
+  // ---------------------------------------------------------------------------------------------------- filtering
+  function passes(p) {
+    const inSet = (arr, v) => !arr || !arr.length || arr.includes(v === null || v === undefined || v === '' ? 'n/a' : String(v));
+    if (!inSet(FIL.src, srcLabel(p.src))) return false;
+    if (!inSet(FIL.bucket, p.bucket)) return false;
+    if (!inSet(FIL.grp, p.wi_grp)) return false;
+    if (!inSet(FIL.style, p.style)) return false;
+    if (!inSet(FIL.veh, p.veh)) return false;
+    if (!inSet(FIL.geo, p.geo)) return false;
+    if (!inSet(FIL.status, p.status)) return false;
+    if (!inSet(FIL.liq, p.liquidity)) return false;
+    if (!inSet(FIL.level, levelOf(p))) return false;
+    if (FIL.badge && FIL.badge.length && !FIL.badge.some(b => P.badges(p, DATA.latest).includes(b))) return false;
+    const rng = (r, v, scale) => { if (!r) return true; const has = r.min !== null || r.max !== null; if (!has) return true;
+      if (!P.isNum(v)) return false; const n = Number(v) * scale; return (r.min === null || n >= r.min) && (r.max === null || n <= r.max); };
+    if (!rng(FIL.aum, aumOf(p), 1) || !rng(FIL.nov, p.nov, 100) || !rng(FIL.ytd, p.ytd, 100)) return false;
+    if (FIL.hasYtd && !P.isNum(p.ytd)) return false;
+    if (FIL.has3y && !P.isNum(p.ann3y)) return false;
+    if (FIL.hasWi && !p.wi_id) return false;
+    if (FIL.q) { const t = [p.name, p.manager, p.identifier, p.notes].filter(Boolean).join(' ').toLowerCase(); if (!t.includes(FIL.q.toLowerCase())) return false; }
+    return true;
+  }
+  function facet(key, valueOf) {
+    const c = new Map();
+    for (const p of DATA.peers) { const v = valueOf(p); const k = v === null || v === undefined || v === '' ? 'n/a' : String(v); c.set(k, (c.get(k) || 0) + 1); }
+    return [...c.entries()].sort((a, b) => b[1] - a[1]);
+  }
+
+  // ---------------------------------------------------------------------------------------------------- header strip
+  function headerStrip() {
+    const b = DATA.bench && DATA.bench.data;
+    const box = el('section', { class: 'pz-strip', 'aria-label': 'Taranis Market Sentiment' });
+    box.appendChild(el('div', { class: 'pz-strip-h' }, el('b', null, 'Taranis Market Sentiment'),
+      b ? el('span', { class: 'pz-muted' }, ' · benchmark ' + (DATA.bench.period || '')) : null));
+    if (!b) { box.appendChild(el('p', { class: 'pz-muted' }, 'No benchmark stored yet.')); return box; }
+    const tiles = el('div', { class: 'pz-tiles' });
+    const tile = (k, v) => tiles.appendChild(el('div', { class: 'pz-tile' + (P.isNum(v) && Number(v) < 0 ? ' neg' : P.isNum(v) ? ' pos' : '') },
+      el('span', { class: 'pz-tile-k' }, k), el('span', { class: 'pz-tile-v' }, pct(v))));
+    tile('Sep', b.sep); tile('Oct', b.oct); tile('Nov', b.nov); tile('Sep–Nov', b.sep_nov); tile('YTD', b.ytd);
+    tiles.appendChild(el('div', { class: 'pz-tile' }, el('span', { class: 'pz-tile-k' }, 'AuM'),
+      el('span', { class: 'pz-tile-v' }, P.fmtAumM(b.aum_m) + (b.aum_as_of ? ' (' + b.aum_as_of + ')' : ''))));
+    box.appendChild(tiles);
+    const ranks = (b.ranks || []).filter(r => r && r.wi_grp && r.nov_rank && !/^n\/?a$/i.test(String(r.nov_rank)));   // a group with no funds has no rank
+    if (ranks.length) box.appendChild(el('p', { class: 'pz-ranks' }, 'November rank in each WI group: ',
+      ranks.map((r, i) => [i ? ' · ' : '', el('b', null, 'Group ' + r.wi_grp), ' ' + r.nov_rank]).flat()));
+    if (b.wi_label) box.appendChild(el('p', { class: 'pz-muted' }, 'With Intelligence still labels Taranis "' + b.wi_label + (b.wi_label_detail ? ' / ' + b.wi_label_detail : '') + '".'));
+    return box;
+  }
+  function lastUpdated() {
+    const r = DATA.runs[0];
+    return el('p', { class: 'pz-updated', role: 'status' }, r
+      ? 'Last updated ' + fmtDate(r.finished_at || r.started_at) + ' ' + new Date(r.finished_at || r.started_at).toTimeString().slice(0, 5) + ' by ' + ({ seed: 'the seed file', excel: 'an Excel import', n8n: 'the n8n workflow' }[r.source] || r.source)
+      : 'Not updated yet.');
+  }
+
+  // ---------------------------------------------------------------------------------------------------- table
+  const COLS = [
+    ['name', 'Fund'], ['manager', 'Manager'], ['src', 'Source'], ['bucket', 'TMS bucket'], ['wi_grp', 'WI group'], ['style', 'Style'],
+    ['veh', 'Vehicle'], ['geo', 'Geography'], ['aum', 'AUM (m)', true], ['nov', 'Nov', true], ['sep_nov', 'Sep–Nov', true], ['ytd', 'YTD', true],
+    ['r2025', '2025', true], ['ann3y', '3Y ann.', true], ['max_dd', 'Max DD', true], ['liquidity', 'Liquidity'], ['identifier', 'Identifier'], ['links', 'Links']];
+  const NUM_COLS = new Set(['aum', 'nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd']);
+  const sortVal = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : p[k]);
+  function sorted(rows) {
+    const { key, dir } = PV.sort;
+    return rows.slice().sort((a, b) => {
+      const x = sortVal(a, key), y = sortVal(b, key);
+      if (NUM_COLS.has(key)) { const nx = P.isNum(x), ny = P.isNum(y); if (!nx && !ny) return 0; if (!nx) return 1; if (!ny) return -1; return (Number(x) - Number(y)) * dir; }
+      return String(x ?? '').localeCompare(String(y ?? '')) * dir;
+    });
+  }
+  function cell(p, k) {
+    switch (k) {
+      case 'name': return el('td', { class: 'pz-name' }, el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(p.id) }, p.name), badgeNodes(p));
+      case 'src': return el('td', null, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, srcLabel(p.src)));
+      case 'aum': {
+        const parts = [];
+        if (P.isNum(p.aum_wi)) parts.push('WI ' + P.fmtAumM(p.aum_wi));
+        if (P.isNum(p.aum_tms)) parts.push('TMS ' + P.fmtAumM(p.aum_tms) + (p.aum_tms_level ? ' (' + p.aum_tms_level + ')' : ''));
+        return el('td', { class: 'num' }, parts.length ? parts.join(' · ') : 'n/a');
+      }
+      case 'ytd': return el('td', { class: 'num ' + tone(p.ytd), title: p.ytd_basis ? 'Basis: ' + p.ytd_basis : 'No basis stated' }, pct(p.ytd));
+      case 'nov': case 'sep_nov': case 'r2025': case 'ann3y': case 'max_dd': return el('td', { class: 'num ' + tone(p[k]) }, pct(p[k]));
+      case 'links': return el('td', { class: 'pz-links' }, linkNodes(p));
+      default: return el('td', null, P.text(p[k]));
+    }
+  }
+  const tone = (v) => (P.isNum(v) ? (Number(v) < 0 ? 'neg' : 'pos') : 'na');
+  function exportCsv(rows) {
+    const cols = COLS.filter(c => c[0] !== 'links' && !PV.hidden.has(c[0]));
+    const val = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : p[k]);
+    const esc = (v) => { if (v === null || v === undefined || v === '') return 'n/a'; const s = String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const lines = [cols.map(c => c[1]).concat(['WI link', 'Source link']).join(',')]
+      .concat(rows.map(p => cols.map(c => esc(val(p, c[0]))).concat([esc(p.wi_url), esc(p.url)]).join(',')));
+    const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })), download: 'taranis-peers-' + new Date().toISOString().slice(0, 10) + '.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function filterPanel(redraw) {
+    const panel = el('div', { class: 'card pz-filters' });
+    const q = el('input', { class: 'search', type: 'search', placeholder: 'Fund, manager, identifier or notes', value: FIL.q || '', 'aria-label': 'Search peers' });
+    q.addEventListener('input', () => { FIL.q = q.value.trim(); writeUrl(); redraw(); });
+    panel.appendChild(el('label', { class: 'field pz-q' }, el('span', { class: 'find-lab' }, 'Search'), q));
+    const groupsBox = el('div', { class: 'pz-facets' });
+    const facets = [['src', 'Source', p => srcLabel(p.src)], ['bucket', 'TMS bucket', p => p.bucket], ['grp', 'WI group', p => p.wi_grp],
+      ['status', 'Status', p => p.status], ['style', 'Style', p => p.style], ['veh', 'Vehicle', p => p.veh], ['geo', 'Geography', p => p.geo],
+      ['liq', 'Liquidity', p => p.liquidity], ['level', 'AUM level', levelOf]];
+    for (const [key, label, fn] of facets) {
+      const opts = facet(key, fn);
+      if (opts.length < 2 && !(FIL[key] || []).length) continue;
+      const det = el('details', { class: 'pz-facet' }, el('summary', null, label + ((FIL[key] || []).length ? ' · ' + FIL[key].length : '')));
+      const list = el('div', { class: 'pz-facet-list' });
+      for (const [v, n] of opts.slice(0, 40)) {
+        const id = 'pzf-' + key + '-' + v.replace(/[^a-z0-9]+/gi, '-');
+        const cb = el('input', { type: 'checkbox', id });
+        cb.checked = (FIL[key] || []).includes(v);
+        cb.addEventListener('change', () => { const s = new Set(FIL[key] || []); cb.checked ? s.add(v) : s.delete(v); FIL[key] = [...s]; writeUrl(); redraw(true); });
+        list.appendChild(el('label', { for: id, class: 'pz-check' }, cb, ' ' + v + ' ', el('span', { class: 'pz-muted' }, '(' + n + ')')));
+      }
+      det.appendChild(list); groupsBox.appendChild(det);
+    }
+    const badgeDet = el('details', { class: 'pz-facet' }, el('summary', null, 'Data quality' + ((FIL.badge || []).length ? ' · ' + FIL.badge.length : '')));
+    const bl = el('div', { class: 'pz-facet-list' });
+    for (const b of ['Firm AUM', 'Gross', 'Stale', 'Press est.', 'Worst month', 'Conflict', 'Check']) {
+      const cb = el('input', { type: 'checkbox' }); cb.checked = (FIL.badge || []).includes(b);
+      cb.addEventListener('change', () => { const s = new Set(FIL.badge || []); cb.checked ? s.add(b) : s.delete(b); FIL.badge = [...s]; writeUrl(); redraw(true); });
+      bl.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + b));
+    }
+    badgeDet.appendChild(bl); groupsBox.appendChild(badgeDet);
+    panel.appendChild(groupsBox);
+    const ranges = el('div', { class: 'pz-ranges' });
+    for (const [key, label, unit] of [['aum', 'AUM', 'm'], ['nov', 'Nov return', '%'], ['ytd', 'YTD', '%']]) {
+      const r = FIL[key] || { min: null, max: null };
+      const mk = (side) => { const i = el('input', { class: 'search pz-num', type: 'number', step: 'any', placeholder: side, value: r[side] === null ? '' : r[side], 'aria-label': label + ' ' + side + ' (' + unit + ')' });
+        i.addEventListener('change', () => { FIL[key] = Object.assign({ min: null, max: null }, FIL[key], { [side]: i.value === '' ? null : Number(i.value) }); writeUrl(); redraw(true); }); return i; };
+      ranges.appendChild(el('div', { class: 'pz-range' }, el('span', { class: 'find-lab' }, label + ' (' + unit + ')'), mk('min'), '–', mk('max')));
+    }
+    for (const [key, label] of [['hasYtd', 'Has YTD'], ['has3y', 'Has 3Y'], ['hasWi', 'Has WI ID']]) {
+      const cb = el('input', { type: 'checkbox' }); cb.checked = !!FIL[key];
+      cb.addEventListener('change', () => { FIL[key] = cb.checked; writeUrl(); redraw(true); });
+      ranges.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + label));
+    }
+    ranges.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { FIL = P.queryToFilters(''); FIL.status = ['active']; writeUrl(); redraw(true); } }, 'Reset filters'));
+    panel.appendChild(ranges);
+    return panel;
+  }
+
+  function drawTable(host) {
+    const out = el('div');
+    const redraw = (full) => { if (full) { clear(host); drawTable(host); return; } paint(); };
+    host.appendChild(filterPanel(redraw));
+    const bar = el('div', { class: 'pz-bar' });
+    const count = el('span', { class: 'find-count', role: 'status', 'aria-live': 'polite' });
+    const colsDet = el('details', { class: 'pz-cols' }, el('summary', null, 'Columns'));
+    const cl = el('div', { class: 'pz-facet-list' });
+    for (const [k, label] of COLS) {
+      if (k === 'name') continue;
+      const cb = el('input', { type: 'checkbox' }); cb.checked = !PV.hidden.has(k);
+      cb.addEventListener('change', () => { cb.checked ? PV.hidden.delete(k) : PV.hidden.add(k);
+        try { localStorage.setItem('peers.hiddenCols', JSON.stringify([...PV.hidden])); } catch (_) { /* optional */ } paint(); });
+      cl.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + label));
+    }
+    colsDet.appendChild(cl);
+    let rows = [];
+    bar.append(count, colsDet, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportCsv(rows) }, 'Export view (CSV)'));
+    host.append(bar, out);
+    function paint() {
+      rows = sorted(DATA.peers.filter(passes));
+      clear(count); count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + DATA.peers.length), ' peers');
+      clear(out);
+      if (!rows.length) return out.appendChild(empty('No peer matches', 'Change the search or the filters; all ' + DATA.peers.length + ' peers are still here.'));
+      const cols = COLS.filter(c => !PV.hidden.has(c[0]));
+      const head = el('tr');
+      for (const [k, label, num] of cols) {
+        const on = PV.sort.key === k;
+        head.appendChild(el('th', { scope: 'col', class: num ? 'num' : null, 'aria-sort': on ? (PV.sort.dir > 0 ? 'ascending' : 'descending') : 'none' },
+          k === 'links' ? label : el('button', { class: 'pz-sort', type: 'button', onclick: () => { PV.sort = { key: k, dir: on ? -PV.sort.dir : (NUM_COLS.has(k) ? -1 : 1) }; paint(); } },
+            label, on ? (PV.sort.dir > 0 ? ' ▲' : ' ▼') : '')));
+      }
+      const tb = el('tbody');
+      for (const p of rows) tb.appendChild(el('tr', null, cols.map(([k]) => cell(p, k))));
+      out.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, head), tb)));
+    }
+    paint();
+  }
+
+  // ---------------------------------------------------------------------------------------------------- drawer
+  async function openDrawer(id) {
+    const p = DATA.byId.get(id); if (!p) return;
+    closeDrawer();
+    const shade = el('div', { class: 'pz-shade', onclick: closeDrawer });
+    const panel = el('aside', { class: 'pz-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': p.name, tabindex: '-1' });
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+    const back = document.activeElement;
+    panel._back = back;
+    panel.appendChild(el('div', { class: 'pz-dr-head' }, el('h2', null, p.name), el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: closeDrawer, 'aria-label': 'Close' }, 'Close')));
+    panel.appendChild(el('div', { class: 'pz-dr-badges' }, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, srcLabel(p.src)), badgeNodes(p)));
+    const links = linkNodes(p); if (links.length) panel.appendChild(el('div', { class: 'pz-dr-links' }, links));
+    // every field, n/a where no figure
+    const dl = el('dl', { class: 'pz-dl' });
+    const SKIP = new Set(['id', 'name', 'deleted_at']);
+    const fmt = (k, v) => (['nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd', 'since_inception', 'return_1y', 'vol_ann'].includes(k) ? pct(v)
+      : ['aum_wi', 'aum_tms', 'strategy_aum_wi'].includes(k) ? P.fmtAumM(v) : P.text(v));
+    for (const k of Object.keys(p)) if (!SKIP.has(k)) {
+      const v = p[k];
+      const val = (k === 'url' || k === 'wi_url') && v ? ext(v, v) : fmt(k, v);
+      dl.append(el('dt', null, k.replace(/_/g, ' ')), el('dd', null, val));
+    }
+    panel.appendChild(el('h3', null, 'All fields')); panel.appendChild(dl);
+    const prof = DATA.profiles.find(f => f.peer_id === p.id) || DATA.profiles.find(f => (f.peer_candidates || []).includes(p.id));
+    if (prof) panel.appendChild(el('section', null, el('h3', null, 'Flagship profile' + (prof.peer_id ? '' : ' (proposed link, not confirmed)')), profileCard(prof, true)));
+    const more = el('section', null, el('h3', null, 'History, share classes and merges'), el('p', { class: 'pz-muted' }, 'Loading…'));
+    panel.appendChild(more);
+    document.body.append(shade, panel); panel.focus();
+    try {
+      const enc = encodeURIComponent(p.id);
+      const [hist, classes, merges] = await Promise.all([
+        readRows('peer_metrics_history', 'select=*&peer_id=eq.' + enc + '&order=ingested_at.desc', 'peers.history', {}),
+        readRows('peer_share_classes', 'select=*&peer_id=eq.' + enc + '&order=name.asc', 'peers.classes', {}),
+        readRows('peer_dedupe_log', 'select=*&peer_id=eq.' + enc + '&order=id.desc', 'peers.merges', {})]);
+      clear(more); more.appendChild(el('h3', null, 'History, share classes and merges'));
+      more.appendChild(el('p', null, el('b', null, 'Metric history: '), hist.length ? '' : 'none yet (new months will appear here).'));
+      for (const h of hist) more.appendChild(el('p', { class: 'pz-muted' }, (h.period || 'n/a') + ' · ' + h.metric + ' ' + (P.isNum(h.value) ? pct(h.value) : P.text(h.value_text)) + ' (' + (h.basis || '') + ', ' + (h.source || '') + ')'));
+      more.appendChild(el('p', null, el('b', null, 'Share classes: '), classes.length ? classes.length : 'none'));
+      for (const s of classes) more.appendChild(el('p', { class: 'pz-muted' }, s.wi_url ? ext(s.wi_url, s.name) : s.name, ' · Nov ' + pct(s.nov) + ' · Sep–Nov ' + pct(s.sep_nov) + (s.notes ? ' · ' + s.notes : '')));
+      more.appendChild(el('p', null, el('b', null, 'Merged rows: '), merges.length ? '' : 'none'));
+      for (const m of merges) more.appendChild(el('p', { class: 'pz-muted' }, 'Run ' + m.run_id + ': ' + m.action + ' by ' + m.by_rule + (m.detail && m.detail.incoming_name ? ' (as "' + m.detail.incoming_name + '")' : '')));
+      more.appendChild(el('p', { class: 'pz-muted' }, 'Last written by ' + (p.last_source || 'n/a') + (p.source_file ? ' from ' + p.source_file : '') + ', ' + fmtDate(p.updated_at) + '.'));
+    } catch (e) { clear(more); more.appendChild(el('p', { class: 'pz-muted' }, 'Could not load the history: ' + e.message)); }
+  }
+  function closeDrawer() {
+    const d = document.querySelector('.pz-drawer'), s = document.querySelector('.pz-shade');
+    const back = d && d._back; if (d) d.remove(); if (s) s.remove();
+    if (back && back.focus) try { back.focus(); } catch (_) { /* element gone */ }
+  }
+
+  // ---------------------------------------------------------------------------------------------------- profiles
+  function profileCard(f, inDrawer) {
+    const card = el('article', { class: 'hf-card pz-prof' });
+    const linked = f.peer_id && DATA.byId.get(f.peer_id);
+    card.appendChild(el('h3', { class: 'hf-name' }, linked && !inDrawer ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(f.peer_id) }, f.name) : f.name));
+    if (f.manager_origin) card.appendChild(el('div', { class: 'hf-unnamed' }, f.manager_origin));
+    const dl = el('dl', { class: 'cbox-lines' });
+    const line = (k, v) => dl.append(el('dt', null, k), el('dd', null, v === null || v === undefined || v === '' ? 'n/a' : v));
+    line('Style', f.style); line('Universe', f.universe); line('Exposure', f.exposure);
+    line('AUM', P.isNum(f.aum_m) ? P.fmtAumM(f.aum_m) + (f.aum_basis ? ' (' + f.aum_basis + ')' : '') : 'n/a');
+    line('YTD 2026', pct(f.ytd) + (f.ytd_basis ? ' · ' + f.ytd_basis : '')); line('2023 / 2024 / 2025', [f.y2023, f.y2024, f.y2025].map(pct).join(' / '));
+    line('3Y cumulative', pct(f.cum_3y)); line('Worst known loss', f.worst_loss);
+    card.appendChild(dl);
+    if (f.strategy) card.appendChild(el('p', null, el('b', null, 'Strategy. '), f.strategy));
+    if (f.watch_points) card.appendChild(el('p', null, el('b', null, 'Watch points. '), f.watch_points));
+    if (f.perf_notes) card.appendChild(el('p', { class: 'pz-muted' }, f.perf_notes));
+    if (!linked) {
+      const cands = (f.peer_candidates || []).map(id => DATA.byId.get(id)).filter(Boolean);
+      card.appendChild(el('p', { class: 'pz-muted' }, cands.length ? 'Not linked yet. Possible peers: ' : 'Not linked to a peer.',
+        cands.map((c, i) => [i ? ', ' : '', el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(c.id) }, c.name)]).flat()));
+    }
+    const srcs = DATA.sources.filter(s => String(s.subject || '').toLowerCase().startsWith(String(f.name).toLowerCase().split(' ')[0]));
+    if (srcs.length) card.appendChild(el('div', { class: 'pz-links' }, srcs.map(s => s.url ? ext(s.url, s.subject) : el('span', null, s.subject))));
+    return card;
+  }
+  function drawProfiles(host) {
+    const v = PV.prof;
+    const panel = el('div', { class: 'card pz-filters' });
+    const q = el('input', { class: 'search', type: 'search', placeholder: 'Strategy, watch points, universe, manager origin', value: v.q });
+    q.addEventListener('input', () => { v.q = q.value; paint(); });
+    const sel = (key, label, opts) => { const s = el('select', { class: 'search', 'aria-label': label }); s.appendChild(el('option', { value: '' }, 'Any'));
+      for (const o of opts) s.appendChild(el('option', { value: o }, o)); s.value = v[key]; s.addEventListener('change', () => { v[key] = s.value; paint(); });
+      return el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, label), s); };
+    const styles = [...new Set(DATA.profiles.map(f => f.style).filter(Boolean))].sort();
+    panel.append(el('label', { class: 'field pz-q' }, el('span', { class: 'find-lab' }, 'Search'), q),
+      el('div', { class: 'find-grid' }, sel('style', 'Style', styles), sel('exposure', 'Exposure type', ['low net', 'net long', 'market-neutral', 'concentrated']),
+        sel('ret', 'Return available', ['yes', 'no']), sel('gross', 'Gross vs net', ['gross', 'net']), sel('bucket', 'TMS bucket', ['High', 'Medium', 'Low'])));
+    const out = el('div');
+    host.append(panel, out);
+    function paint() {
+      clear(out);
+      const rows = DATA.profiles.filter(f => {
+        if (v.style && f.style !== v.style) return false;
+        if (v.exposure && !P.exposureTypes(f.exposure).includes(v.exposure)) return false;
+        const hasRet = [f.ytd, f.y2023, f.y2024, f.y2025, f.cum_3y].some(P.isNum);
+        if (v.ret === 'yes' && !hasRet) return false; if (v.ret === 'no' && hasRet) return false;
+        const gross = /gross/i.test([f.ytd_basis, f.perf_notes].join(' '));
+        if (v.gross === 'gross' && !gross) return false; if (v.gross === 'net' && gross) return false;
+        if (v.bucket) { const ids = f.peer_id ? [f.peer_id] : (f.peer_candidates || []); if (!ids.some(id => (DATA.byId.get(id) || {}).bucket === v.bucket)) return false; }
+        if (v.q) { const t = [f.name, f.strategy, f.watch_points, f.universe, f.manager_origin, f.style].join(' ').toLowerCase(); if (!t.includes(v.q.toLowerCase())) return false; }
+        return true;
+      });
+      out.appendChild(el('p', { class: 'find-count' }, rows.length + ' of ' + DATA.profiles.length + ' profiles'));
+      if (!rows.length) return out.appendChild(empty('No profile matches', 'Change the filters.'));
+      const g = el('div', { class: 'hf-grid' }); rows.forEach(f => g.appendChild(profileCard(f))); out.appendChild(g);
+    }
+    paint();
+  }
+
+  // ---------------------------------------------------------------------------------------------------- charts
+  function chartBox(title, res, note) {
+    const box = el('figure', { class: 'card pz-chart' });
+    const holder = el('div', { class: 'pz-svg-holder' }); holder.innerHTML = res.svg;          // built from escaped text in peers-charts.js
+    holder.addEventListener('click', (e) => { const g = e.target.closest('[data-peer]'); if (g && g.getAttribute('data-peer') !== 'taranis') openDrawer(g.getAttribute('data-peer')); });
+    holder.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const g = e.target.closest('[data-peer]'); if (g && g.getAttribute('data-peer') !== 'taranis') openDrawer(g.getAttribute('data-peer')); } });
+    box.append(holder, el('figcaption', { class: 'pz-muted' }, (note ? note + ' ' : '') + (res.dropped ? res.dropped + ' without a figure not shown. ' : ''),
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => C.downloadPng(holder.querySelector('svg'), title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png') }, 'Download PNG')));
+    return box;
+  }
+  function drawCharts(host) {
+    const rows = DATA.peers.filter(passes);
+    const b = (DATA.bench && DATA.bench.data) || {};
+    const asOf = DATA.latest || (DATA.bench && DATA.bench.period) || '';
+    host.appendChild(el('p', { class: 'pz-muted' }, 'Charts follow the filters of the Peers tab (' + rows.length + ' of ' + DATA.peers.length + ' peers). Taranis is the highlighted mark; click a bar or point to open the fund.'));
+    const grid = el('div', { class: 'pz-charts' });
+    const tar = { label: 'Taranis', value: b.nov };
+    for (const g of [1, 2, 3]) {
+      const gr = rows.filter(p => Number(p.wi_grp) === g);
+      if (!gr.length) continue;
+      const label = ((DATA.groups.find(x => x.kind === 'wi_group' && String(x.key) === String(g)) || {}).data || {}).label || 'WI group ' + g;
+      grid.appendChild(chartBox('Nov return ' + label, C.rankedBars({ rows: gr, valueKey: 'nov', labelKey: 'name', idKey: 'id', taranis: tar,
+        median: P.median(gr.map(p => p.nov)), title: 'November 2026 return: ' + label, asOf })));
+    }
+    grid.appendChild(chartBox('Sep-Nov vs Nov', C.scatter({ rows, xKey: 'nov', yKey: 'sep_nov', idKey: 'id', labelKey: 'name', colorKey: 'bucket',
+      taranis: { label: 'Taranis', x: b.nov, y: b.sep_nov }, title: 'Sep–Nov vs November return', asOf, xLabel: 'November (%)', yLabel: 'Sep–Nov (%)' }), 'Colour = TMS bucket (grey: no bucket).'));
+    const withAum = rows.map(p => Object.assign({}, p, { _aum: aumOf(p) }));
+    grid.appendChild(chartBox('YTD vs AUM', C.scatter({ rows: withAum, xKey: '_aum', yKey: 'ytd', idKey: 'id', labelKey: 'name', colorKey: 'bucket', logX: true, xFmt: 'm',
+      taranis: { label: 'Taranis', x: b.aum_m, y: b.ytd }, title: 'YTD vs AUM (log scale)', asOf, xLabel: 'AUM (m, log)', yLabel: 'YTD (%)' })));
+    for (const g of [1, 2, 3]) {
+      const gr = rows.filter(p => Number(p.wi_grp) === g); if (gr.length < 3) continue;
+      grid.appendChild(chartBox('Distribution group ' + g, C.histogram({ values: gr.map(p => p.nov), taranis: b.nov, title: 'November return distribution: WI group ' + g, asOf })));
+    }
+    grid.appendChild(chartBox('Composition', C.composition({ rows, dimensions: [{ key: 'bucket', label: 'Bucket' }, { key: 'style', label: 'Style' }, { key: 'veh', label: 'Vehicle' }, { key: 'geo', label: 'Geography' }],
+      title: 'Composition of the filtered peers', asOf })));
+    grid.appendChild(chartBox('Coverage', C.coverage({ rows, fields: [{ key: 'ytd', label: 'YTD' }, { key: 'r2025', label: '2025' }, { key: 'ann3y', label: '3Y ann.' },
+      { key: 'max_dd', label: 'Max DD' }, { label: 'Fund-level AUM', test: (p) => levelOf(p) === 'Fund' }], title: 'Data coverage', asOf })));
+    host.appendChild(grid);
+    // 7. over time, from the metric history (fills as monthly data arrives)
+    const over = el('div'); host.appendChild(over);
+    readRows('peer_metrics_history', 'select=peer_id,period,metric,value&metric=eq.nov&order=period.asc', 'peers.history', {}).then(h => {
+      const periods = [...new Set(h.map(x => x.period).filter(x => x && PERIOD_RE.test(x)).map(x => x.slice(0, 7)))].sort();
+      over.appendChild(chartBox('Over time', C.overTime({ periods, series: [], title: 'Taranis vs group medians by month', asOf }), 'Fills as new months arrive.'));
+    }).catch(() => { /* history is optional */ });
+  }
+
+  // ---------------------------------------------------------------------------------------------------- other tabs
+  function nameOf(id) { const p = DATA.byId.get(id); return p ? p.name : id; }
+  function drawReview(host) {
+    const pending = DATA.review.filter(r => r.status === 'pending');
+    host.appendChild(el('p', { class: 'pz-muted' }, pending.length + ' item' + (pending.length === 1 ? '' : 's') + ' waiting for a person. Nothing here is merged automatically.'));
+    if (!pending.length) return host.appendChild(empty('Nothing to review', 'Ambiguous matches from the seed, an Excel import or n8n land here.'));
+    const list = el('div', { class: 'pz-review' });
+    for (const r of pending) {
+      const inc = r.incoming || {};
+      const title = r.kind === 'proposed_merge' ? (inc.wi_name || inc.wi_id) : (inc.name || inc.id);
+      const cands = (r.kind === 'proposed_merge' ? [inc.wi_id].concat(r.candidates) : r.candidates).filter(Boolean);
+      list.appendChild(el('article', { class: 'card pz-rv' },
+        el('div', { class: 'pz-rv-h' }, el('b', null, title), el('span', { class: 'pz-badge' }, r.kind === 'proposed_merge' ? 'Possible duplicate' : 'Ambiguous match')),
+        el('p', { class: 'pz-muted' }, r.reason),
+        el('p', null, 'Rows involved: ', cands.map((id, i) => [i ? ' · ' : '', DATA.byId.has(id) ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, nameOf(id)) : el('span', null, id)]).flat()),
+        el('p', { class: 'pz-muted' }, 'Decisions (approve, merge, reject) are recorded from this screen once the review step is switched on.')));
+    }
+    host.appendChild(list);
+  }
+  function drawExcluded(host) {
+    const inactive = DATA.peers.filter(p => ['inactive', 'excluded_by_decision'].includes(String(p.status)));
+    if (!DATA.excluded.length && !inactive.length) return host.appendChild(empty('Nothing excluded', 'Funds left out of the peer set appear here, with the reason.'));
+    const t = el('tbody');
+    for (const e of DATA.excluded) t.appendChild(el('tr', null, el('td', null, e.url ? ext(e.url, e.name || 'n/a') : P.text(e.name)), el('td', null, P.text(e.manager)),
+      el('td', null, e.reason), el('td', null, P.text(e.detail || e.status)), el('td', null, P.text(e.source))));
+    for (const p of inactive) t.appendChild(el('tr', null, el('td', null, el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(p.id) }, p.name)),
+      el('td', null, P.text(p.manager)), el('td', null, 'Status: ' + p.status), el('td', null, P.text(p.notes)), el('td', null, srcLabel(p.src))));
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Fund', 'Manager', 'Why', 'Detail', 'Source'].map(h => el('th', { scope: 'col' }, h)))), t)));
+  }
+  function drawShortlist(host) {
+    const ids = DATA.set.iconnections_shortlist_ids || [];
+    if (!ids.length) return host.appendChild(empty('No shortlist stored', 'The iConnections shortlist comes with the seed file or a later import.'));
+    const t = el('tbody');
+    ids.forEach((id, i) => { const p = DATA.byId.get(id);
+      t.appendChild(el('tr', null, el('td', { class: 'num' }, String(i + 1)), el('td', null, p ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, p.name) : id),
+        el('td', null, p ? P.text(p.manager) : 'n/a'), el('td', null, p ? 'Group ' + P.text(p.wi_grp) : 'n/a'), el('td', { class: 'num' }, p ? pct(p.nov) : 'n/a'),
+        el('td', { class: 'pz-links' }, p ? linkNodes(p) : null))); });
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['#', 'Fund', 'Manager', 'WI group', 'Nov', 'Links'].map(h => el('th', { scope: 'col' }, h)))), t)));
+  }
+  function drawRuns(host) {
+    if (!DATA.runs.length) return host.appendChild(empty('No imports yet', 'Every seed, Excel import and n8n run is listed here.'));
+    const t = el('tbody');
+    for (const r of DATA.runs) t.appendChild(el('tr', null, el('td', { class: 'num' }, String(r.id)), el('td', null, r.source), el('td', null, P.text(r.file_name || r.run_name)),
+      el('td', null, fmtDate(r.finished_at || r.started_at)), ['inserted', 'updated', 'unchanged', 'queued', 'flagged_conflicts', 'skipped'].map(k => el('td', { class: 'num' }, String(r[k] ?? 0)))));
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null,
+      ['Run', 'Source', 'File / run', 'Finished', 'Inserted', 'Updated', 'Unchanged', 'Queued', 'Conflicts', 'Skipped'].map(h => el('th', { scope: 'col' }, h)))), t)));
+  }
+  function drawSources(host) {
+    if (!DATA.sources.length) return host.appendChild(empty('No sources stored', 'Sources come with the seed file or later imports.'));
+    const ul = el('ul', { class: 'pz-sources' });
+    for (const s of DATA.sources) ul.appendChild(el('li', null, s.url ? ext(s.url, s.subject) : el('span', null, s.subject + ' (no link)'),
+      s.subject_original && s.subject_original !== s.subject ? el('span', { class: 'pz-muted' }, ' · originally "' + s.subject_original + '"') : null,
+      s.link_status ? el('span', { class: 'pz-badge' }, s.link_status) : null));
+    host.appendChild(ul);
+  }
+  const TMS_FIELDS = [['mandate', 'Mandate'], ['approach', 'Approach'], ['typical_exposure', 'Typical exposure'], ['universe', 'Universe'],
+    ['vehicle_liquidity', 'Vehicle and liquidity'], ['track_record', 'Track record']];
+  function drawTms(host) {
+    const t = DATA.tms || {};
+    const form = el('form', { class: 'card pz-tms' });
+    const inputs = {};
+    for (const [k, label] of TMS_FIELDS) { inputs[k] = el('textarea', { class: 'search', rows: '2', 'aria-label': label }); inputs[k].value = t[k] || '';
+      form.appendChild(el('label', { class: 'field' }, el('span', { class: 'find-lab' }, label), inputs[k])); }
+    const status = el('p', { class: 'pz-muted', role: 'status' }, t.updated_at ? 'Last saved ' + fmtDate(t.updated_at) + (t.updated_by ? ' by ' + t.updated_by : '') + '.' : 'Not filled in yet.');
+    form.append(el('button', { class: 'btn', type: 'submit' }, 'Save TMS strategy'), status);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (typeof DEMO !== 'undefined' && DEMO) { status.textContent = 'Sample mode: nothing is saved.'; return; }
+      const patch = { updated_at: new Date().toISOString(), updated_by: (typeof session !== 'undefined' && session && session.email) || null };
+      for (const [k] of TMS_FIELDS) patch[k] = inputs[k].value.trim() || null;
+      try { await supaPatch('tms_profile', 'id=eq.1', patch); Object.assign(DATA.tms || (DATA.tms = {}), patch); status.textContent = 'Saved.'; }
+      catch (err) { status.textContent = 'Not saved: ' + err.message; }
+    });
+    host.appendChild(form);
+    // Analyse peers: fill the stored template with the TMS profile and the currently filtered peers.
+    const box = el('section', { class: 'card' }, el('h3', null, 'Analyse peers'));
+    const tpl = DATA.set.analysis_prompt_template;
+    const btn = el('button', { class: 'btn btn-sm', type: 'button' }, 'Fill the analysis prompt');
+    const outArea = el('textarea', { class: 'search pz-prompt', rows: '10', readonly: 'readonly', 'aria-label': 'Filled analysis prompt' });
+    btn.addEventListener('click', () => {
+      const rows = DATA.peers.filter(passes);
+      const peersJson = JSON.stringify({ peers: rows.map(p => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null && v !== ''))),
+        profiles: DATA.profiles, sources: DATA.sources.map(s => ({ subject: s.subject, url: s.url })) });
+      const tmsVals = Object.fromEntries(TMS_FIELDS.map(([k]) => [k, (inputs[k].value || '').trim()]));
+      if (!tpl) { outArea.value = 'No analysis prompt template is stored yet (peer_settings.analysis_prompt_template). The data that would fill {{peers_json}}:\n\n' + peersJson; return; }
+      outArea.value = String(tpl).replace(/\{\{\s*tms\.([a-z_]+)\s*\}\}/g, (m, k) => tmsVals[k] || '(not stated: state your assumption)').replace(/\{\{\s*peers_json\s*\}\}/g, peersJson);
+    });
+    const copy = el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { try { navigator.clipboard.writeText(outArea.value); toast('Prompt copied'); } catch (_) { outArea.select(); } } }, 'Copy');
+    box.append(el('p', { class: 'pz-muted' }, 'Uses the filters of the Peers tab. The filled prompt is longer than Grok Bot\'s question box takes, so copy it from here.'), btn, ' ', copy, outArea);
+    host.appendChild(box);
+  }
+
+  // ---------------------------------------------------------------------------------------------------- page
+  function waiting(body, why) {
+    body.appendChild(el('div', { class: 'empty peer-empty' }, el('div', { class: 'big' }, 'No peer data yet'),
+      el('p', null, 'Hedge funds that compete with Taranis appear here once they are loaded from a file or sent by the peers workflow. No sample or placeholder funds are shown.'),
+      why ? el('p', { class: 'peer-why' }, why) : null));
+  }
+  RENDER.peers = function (body) {
+    clear(body); ensureCss();
+    fill(body, loadAll, (d) => {
+      DATA = d;
+      if (!d.peers.length) return waiting(body, d.missing ? 'The peers tables are not reachable.' : '');
+      LAST_RUN = d.runs[0] ? d.runs[0].id : null;
+      body.append(headerStrip(), lastUpdated());
+      const tabs = el('div', { class: 'chips pz-tabs', role: 'tablist' });
+      const pane = el('div', { class: 'pz-pane', role: 'tabpanel' });
+      const counts = { review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length };
+      const show = () => {
+        clear(tabs);
+        for (const [k, label] of TABS) tabs.appendChild(el('button', { class: 'chip' + (PV.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': String(PV.tab === k), type: 'button',
+          onclick: () => { PV.tab = k; writeUrl(); show(); } }, label + (counts[k] ? ' · ' + counts[k] : '')));
+        clear(pane);
+        ({ table: drawTable, profiles: drawProfiles, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, tms: drawTms }[PV.tab] || drawTable)(pane);
+      };
+      body.append(tabs, pane); show(); writeUrl();
+      startPoll();
+    });
+  };
+  // Live refresh: no realtime channel in this app, so the page checks for a newer import run every 60 s while it is open.
+  function startPoll() {
+    if (POLL) clearInterval(POLL);
+    POLL = setInterval(async () => {
+      if (typeof current === 'undefined' || current !== 'peers') { clearInterval(POLL); POLL = null; return; }
+      try {
+        const r = await readRows('peer_import_runs', 'select=id&status=eq.done&dry_run=eq.false&order=id.desc&limit=1', 'peers.lastrun', {});
+        const id = r && r[0] ? r[0].id : null;
+        if (id !== null && id !== LAST_RUN && !document.querySelector('.pz-drawer')) go('peers', { keepScroll: true });
+      } catch (_) { /* next tick */ }
+    }, 60000);
+  }
+
+  let cssDone = false;
+  function ensureCss() {
+    if (cssDone) return; cssDone = true;
+    document.head.appendChild(el('style', null,
+      '.pz-strip{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;margin:0 0 8px;background:var(--card,#fff)}'
+      + '.pz-strip-h{margin-bottom:8px}.pz-tiles{display:flex;flex-wrap:wrap;gap:8px}'
+      + '.pz-tile{display:flex;flex-direction:column;min-width:86px;padding:6px 10px;border-radius:8px;background:var(--paper,#F2F8F9)}'
+      + '.pz-tile-k{font-size:11px;color:var(--ink-3,#64748b)}.pz-tile-v{font-weight:600;font-variant-numeric:tabular-nums}'
+      + '.pz-tile.neg .pz-tile-v,.pz-table .neg{color:var(--bad,#b91c1c)}.pz-tile.pos .pz-tile-v,.pz-table .pos{color:var(--good,#15803d)}.pz-table .na{color:var(--ink-3,#64748b)}'
+      + '.pz-ranks{margin:8px 0 0;font-size:13px}.pz-muted{color:var(--ink-3,#64748b);font-size:12.5px}.pz-updated{font-size:12.5px;color:var(--ink-3,#64748b);margin:0 0 10px}'
+      + '.pz-tabs{margin:0 0 10px;flex-wrap:wrap}.pz-filters{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}.pz-q input{width:100%}'
+      + '.pz-facets{display:flex;flex-wrap:wrap;gap:6px}.pz-facet{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:4px 8px;background:var(--card,#fff)}'
+      + '.pz-facet summary{cursor:pointer;font-size:13px}.pz-facet-list{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto;padding:6px 2px}'
+      + '.pz-check{font-size:13px;display:flex;gap:6px;align-items:center}.pz-ranges{display:flex;flex-wrap:wrap;gap:10px;align-items:center}'
+      + '.pz-range{display:flex;gap:4px;align-items:center}.pz-num{width:84px}.pz-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}'
+      + '.pz-cols{position:relative}.pz-cols summary{cursor:pointer;font-size:13px}.pz-scroll{overflow:auto;max-width:100%;border:1px solid var(--rule,#e2e8f0);border-radius:8px}'
+      + '.pz-table{border-collapse:collapse;width:100%;font-size:12.5px}.pz-table th,.pz-table td{padding:6px 8px;border-bottom:1px solid var(--rule,#e2e8f0);text-align:left;vertical-align:top}'
+      + '.pz-table th{position:sticky;top:0;background:var(--card,#fff);z-index:1;white-space:nowrap}.pz-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'
+      + '.pz-sort{background:none;border:0;font:inherit;font-weight:600;cursor:pointer;color:inherit;padding:0}.pz-open{background:none;border:0;padding:0;font:inherit;color:var(--accent,#0e7490);cursor:pointer;text-align:left;text-decoration:underline}'
+      + '.pz-name{min-width:180px}.pz-badge{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--paper,#F2F8F9);color:var(--ink-2,#334155);margin:2px 4px 0 0}'
+      + '.pz-b-conflict,.pz-b-check{background:#fde8e8;color:#9b1c1c}.pz-b-stale,.pz-b-pressest{background:#fef3c7;color:#92400e}'
+      + '.pz-src{font-size:11px;padding:1px 6px;border-radius:6px;background:var(--paper,#F2F8F9)}.pz-src-wi{background:#e0f2fe;color:#075985}.pz-src-tms{background:#ede9fe;color:#5b21b6}.pz-src-both{background:#dcfce7;color:#166534}'
+      + '.pz-links{display:flex;flex-wrap:wrap;gap:6px}.pz-link{color:var(--accent,#0e7490)}.pz-copy{font-size:11.5px;border:1px solid var(--rule,#e2e8f0);border-radius:6px;background:none;cursor:pointer;color:inherit}'
+      + '.pz-shade{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60}.pz-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--card,#fff);z-index:61;overflow:auto;padding:16px 18px;box-shadow:-8px 0 24px rgba(0,0,0,.18)}'
+      + '.pz-dr-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pz-dr-head h2{margin:0;font-size:18px}.pz-dr-links,.pz-dr-badges{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}'
+      + '.pz-dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;font-size:12.5px}.pz-dl dt{color:var(--ink-3,#64748b)}.pz-dl dd{margin:0;overflow-wrap:anywhere}'
+      + '.pz-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.pz-chart{margin:0}.pz-svg-holder svg{width:100%;height:auto}.pz-svg-holder [data-peer]{cursor:pointer}'
+      + '.pz-review{display:flex;flex-direction:column;gap:8px}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
+      + '.pz-tms{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-tms textarea,.pz-prompt{width:100%}.pz-prompt{margin-top:8px;font-family:ui-monospace,monospace;font-size:12px}'
+      + '@media (max-width:640px){.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}}'));
+  }
+  // test hook: the pure parts the tests reach without a browser session
+  window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS };
+})();
