@@ -28,6 +28,7 @@ create table if not exists public.peers (
   strategy_primary text, strategy_secondary text, approach text, industries text, tech_basis text,
   inception date, domicile text, location text, notes text,
   source_file text, last_source text check (last_source in ('seed', 'excel', 'n8n')),
+  merged_into text references public.peers(id),                 -- set by a person's merge in the review queue (schema-47)
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(), deleted_at timestamptz
 );
 create unique index if not exists peers_wi_id_uq on public.peers (wi_id) where wi_id is not null and deleted_at is null;
@@ -168,6 +169,7 @@ declare
                        and column_name not in ('id', 'created_at', 'updated_at', 'deleted_at', 'source_file', 'last_source'));
   n_extra jsonb := '{}';
   new_ids text[] := '{}';   -- peers inserted by this run: never matched against, so the dry run and the write agree
+  via_merge boolean := false;   -- the match was a row a person merged into another (schema-47)
 begin
   if src is null or src not in ('seed', 'excel', 'n8n') then raise exception 'source must be seed, excel or n8n'; end if;
   if coalesce(p ->> 'run_name', '') = '' then raise exception 'run_name is required'; end if;
@@ -195,7 +197,7 @@ begin
     end if;
     -- 2. identifiers: one peer -> update; several -> review
     if matched is null and nullif(r ->> 'identifier', '') is not null then
-      select coalesce(array_agg(distinct i.peer_id), '{}') into ids from peers_fn.identifiers(r ->> 'identifier') x
+      select coalesce(array_agg(distinct coalesce(pp.merged_into, i.peer_id)), '{}') into ids from peers_fn.identifiers(r ->> 'identifier') x
         join peer_identifiers i on i.id_type = x.id_type and i.id_value = x.id_value join peers pp on pp.id = i.peer_id and pp.deleted_at is null and not (pp.id = any(new_ids));
       if cardinality(ids) = 1 then matched := ids[1]; by_rule := 'identifier';
       elsif cardinality(ids) > 1 then cands := ids; by_rule := 'identifier'; end if;
@@ -205,9 +207,15 @@ begin
       nk := peers_fn.norm_name(coalesce(nullif(r ->> 'manager', ''), r ->> 'name'));
       if nk <> '' then
         select coalesce(array_agg(id), '{}') into cands from peers where deleted_at is null and peers_fn.norm_name(coalesce(manager, name)) = nk
-          and (not (r ? 'id') or id <> r ->> 'id') and not (id = any(new_ids));
+          and (not (r ? 'id') or id <> r ->> 'id') and not (id = any(new_ids)) and merged_into is null;
         if cardinality(cands) > 0 then by_rule := 'name'; end if;
       end if;
+    end if;
+    -- a row a person merged into another: the update goes to the row that stays
+    --   and fills only its blanks, as the merge did (the values the merge kept are not flipped by a later send)
+    via_merge := false;
+    if matched is not null then
+      select coalesce(merged_into, id), merged_into is not null into matched, via_merge from peers where id = matched;
     end if;
     if matched is null and cardinality(cands) > 0 then
       queued := queued || jsonb_build_object('id', r -> 'id', 'name', r ->> 'name', 'by', by_rule, 'candidates', to_jsonb(cands));
@@ -239,8 +247,10 @@ begin
         sets := sets || format('%I = (jsonb_populate_record(null::peers, %L::jsonb)).%I', k, jsonb_build_object(k, v)::text, k); changed := true;
       elsif (cur -> k) = v or (jsonb_typeof(v) = 'number' and jsonb_typeof(cur -> k) = 'number' and (cur ->> k)::numeric = (v #>> '{}')::numeric) then
         continue;
+      elsif via_merge then
+        continue;   -- reached through a person's merge: blanks only
       elsif k in ('notes', 'status', 'src') then
-        if k = 'src' and (cur ->> 'src') <> (v #>> '{}') then sets := sets || format('src = %L', 'both'); changed := true; end if;
+        if k = 'src' and (cur ->> 'src') <> (v #>> '{}') and (cur ->> 'src') <> 'both' then sets := sets || format('src = %L', 'both'); changed := true; end if;
         continue;
       elsif k = 'name' then
         continue;   -- the stored name stays; the other spelling is kept in peer_dedupe_log (incoming_name)

@@ -409,20 +409,113 @@
 
   // ---------------------------------------------------------------------------------------------------- other tabs
   function nameOf(id) { const p = DATA.byId.get(id); return p ? p.name : id; }
+  // Review decisions go through public.peers_review_decide (schema-47): a preview first (nothing written), then the write with the
+  // preview's plan_id, so what is written is exactly what was shown. Merges fill blanks only; the absorbed row is marked, not deleted.
+  const PCT_KEYS = ['nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd', 'since_inception', 'return_1y', 'vol_ann'];
+  function fmtVal(k, v) {
+    if (v === null || v === undefined || v === '') return 'n/a';
+    if (PCT_KEYS.includes(k)) return P.fmtPct(Number(v));
+    if (/^aum_(wi|tms)$/.test(k) && Number.isFinite(Number(v))) return P.fmtAumM(Number(v));
+    const t = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return t.length > 160 ? t.slice(0, 157) + '…' : t;
+  }
+  const LABELS = Object.assign(Object.fromEntries(COLS.map(c => [c[0], c[1]])), { aum_tms: 'TMS AUM', aum_tms_level: 'TMS AUM level', aum_tms_note: 'TMS AUM note',
+    aum_wi: 'WI AUM', veh: 'Vehicle', url: 'Link', run_id: 'TMS run', gross_net: 'Gross / net', ytd_basis: 'YTD basis', ytd_as_of: 'YTD as of',
+    tms_status: 'TMS status', ticker_id: 'Ticker / ID', peer_model: 'Peer model', share_classes_text: 'Share classes', strategy_blurb: 'Strategy' });
+  const label = (k) => LABELS[k] || (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, ' ');
+  function canWrite() { return !(typeof DEMO !== 'undefined' && DEMO) && typeof supaRpc === 'function'; }
+  async function decide(args) { return await supaRpc('peers_review_decide', args); }
+  function previewBox(plan, onConfirm, onCancel) {
+    const pl = plan.plan || {};
+    const box = el('div', { class: 'pz-preview', role: 'region', 'aria-label': 'Preview of this decision' });
+    if (plan.action === 'merge') {
+      const fills = Object.entries(pl.fills || {}), kept = Object.entries(pl.kept || {});
+      box.append(...[
+        el('p', null, el('b', null, nameOf(pl.stays)), ' stays. ', ...(pl.absorbed ? [el('b', null, nameOf(pl.absorbed)), ' is marked "merged" and hidden from the list; it is not deleted.'] : ['The incoming row fills its blanks.'])),
+        pl.absorbed_already_merged_into ? el('p', { class: 'pz-warn' }, nameOf(pl.absorbed) + ' was already merged into ' + nameOf(pl.absorbed_already_merged_into) + '. Its values still fill the blanks here; it stays linked to the first fund.') : null,
+        el('p', { class: 'pz-muted' }, fills.length ? fills.length + ' blank field' + (fills.length === 1 ? '' : 's') + ' will be filled:' : 'No blank field to fill.'),
+        fills.length ? el('dl', { class: 'pz-kv' }, ...fills.map(([k, v]) => [el('dt', null, label(k)), el('dd', null, fmtVal(k, v))]).flat()) : null,
+        kept.length ? el('p', { class: 'pz-muted' }, 'These differ; the value of the row that stays is kept, nothing is replaced:') : null,
+        kept.length ? el('dl', { class: 'pz-kv' }, ...kept.map(([k, v]) => [el('dt', null, label(k)), el('dd', null, 'kept: ' + fmtVal(k, v.kept) + ' · other: ' + fmtVal(k, v.other))]).flat()) : null,
+        ...(pl.flags || []).map(f => el('p', { class: 'pz-warn' }, f.reason)),
+        pl.notes_append ? el('p', { class: 'pz-muted' }, 'Added to the notes: ' + fmtVal('notes', pl.notes_append)) : null,
+        (pl.identifiers_added || []).length ? el('p', { class: 'pz-muted' }, 'Identifiers added: ' + pl.identifiers_added.map(i => i.id_type + ' ' + i.id_value).join(', ')) : null,
+        pl.src_both ? el('p', { class: 'pz-muted' }, 'Source becomes "both".') : null].filter(Boolean));
+    } else if (plan.action === 'approve') {
+      box.append(el('p', null, 'Adds ', el('b', null, pl.name || pl.insert), ' as a new peer (id ' + pl.insert + ').'));
+    } else {
+      box.append(el('p', null, 'Closes this item: the rows stay as they are and are not merged.'));
+    }
+    const ok = el('button', { class: 'btn btn-sm', type: 'button' }, plan.action === 'merge' ? 'Confirm merge' : plan.action === 'approve' ? 'Confirm: add as new' : 'Confirm: not the same fund');
+    ok.addEventListener('click', () => onConfirm(ok));
+    const no = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Cancel');
+    no.addEventListener('click', onCancel);
+    box.append(el('div', { class: 'pz-rv-actions' }, ok, no),
+      el('p', { class: 'pz-muted' }, 'Nothing has been written yet. After confirming, Undo stays available under "Recent decisions".'));
+    return box;
+  }
+  function reviewCard(r) {
+    const inc = r.incoming || {};
+    const title = r.kind === 'proposed_merge' ? (DATA.byId.has(inc.wi_id) ? nameOf(inc.wi_id) : (inc.wi_name || inc.wi_id)) : (inc.name || inc.id);
+    const rows = (r.kind === 'proposed_merge' ? [inc.wi_id].concat(r.candidates) : r.candidates).filter(Boolean);
+    const slot = el('div', { class: 'pz-rv-slot', 'aria-live': 'polite' });
+    const actions = el('div', { class: 'pz-rv-actions' });
+    const card = el('article', { class: 'card pz-rv', 'data-queue': String(r.id) },
+      el('div', { class: 'pz-rv-h' }, el('b', null, title), el('span', { class: 'pz-badge' }, r.kind === 'proposed_merge' ? 'Possible duplicate' : 'Ambiguous match')),
+      el('p', { class: 'pz-muted' }, r.reason),
+      el('p', null, 'Rows involved: ', ...rows.map((id, i) => [i ? ' · ' : '', DATA.byId.has(id) ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, nameOf(id)) : el('span', null, id)]).flat()),
+      actions, slot);
+    if (!canWrite()) { actions.appendChild(el('p', { class: 'pz-muted' }, 'Sample mode: decisions are made when signed in.')); return card; }
+    const ask = async (action, target, b0) => {
+      clear(slot); b0.disabled = true;
+      try {
+        const plan = await decide({ p_queue_id: r.id, p_action: action, p_target: target || null });
+        slot.appendChild(previewBox(plan, async (b) => {
+          b.disabled = true;
+          try {
+            await decide({ p_queue_id: r.id, p_action: action, p_target: target || null, p_dry_run: false, p_plan: plan.plan_id });
+            toast(action === 'merge' ? 'Merged. Undo is under "Recent decisions".' : action === 'approve' ? 'Added as a new peer.' : 'Marked as not the same fund.');
+            go('peers', { keepScroll: true });
+          } catch (e) { b.disabled = false; slot.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, String((e && e.message) || e))); }
+        }, () => clear(slot)));
+      } catch (e) { slot.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, String((e && e.message) || e))); }
+      b0.disabled = false;
+    };
+    const btn = (text, action, target, quiet) => {
+      const b = el('button', { class: 'btn btn-sm' + (quiet ? ' btn-quiet' : ''), type: 'button' }, text);
+      b.addEventListener('click', () => ask(action, target, b)); return b;
+    };
+    for (const c of r.candidates) actions.appendChild(btn('Preview merge with ' + nameOf(c), 'merge', c));
+    if (r.kind !== 'proposed_merge') actions.appendChild(btn('Add as a new peer', 'approve'));
+    actions.appendChild(btn(r.kind === 'proposed_merge' ? 'Not the same fund' : 'Reject', 'reject', null, true));
+    return card;
+  }
   function drawReview(host) {
     const pending = DATA.review.filter(r => r.status === 'pending');
-    host.appendChild(el('p', { class: 'pz-muted' }, pending.length + ' item' + (pending.length === 1 ? '' : 's') + ' waiting for a person. Nothing here is merged automatically.'));
-    if (!pending.length) return host.appendChild(empty('Nothing to review', 'Ambiguous matches from the seed, an Excel import or n8n land here.'));
+    host.appendChild(el('p', { class: 'pz-muted' }, pending.length + ' item' + (pending.length === 1 ? '' : 's') + ' waiting for a person. Nothing here is merged automatically; every decision shows a preview first.'));
+    if (!pending.length) host.appendChild(empty('Nothing to review', 'Ambiguous matches from the seed, an Excel import or n8n land here.'));
+    else { const list = el('div', { class: 'pz-review' }); for (const r of pending) list.appendChild(reviewCard(r)); host.appendChild(list); }
+    const done = DATA.review.filter(r => r.status !== 'pending').sort((a, b) => String(b.decided_at || '').localeCompare(String(a.decided_at || ''))).slice(0, 20);
+    if (!done.length) return;
+    const word = { merged: 'Merged', approved: 'Added as new', rejected: 'Not the same fund' };
+    host.appendChild(el('h3', { class: 'pz-h3' }, 'Recent decisions'));
     const list = el('div', { class: 'pz-review' });
-    for (const r of pending) {
+    for (const r of done) {
       const inc = r.incoming || {};
-      const title = r.kind === 'proposed_merge' ? (inc.wi_name || inc.wi_id) : (inc.name || inc.id);
-      const cands = (r.kind === 'proposed_merge' ? [inc.wi_id].concat(r.candidates) : r.candidates).filter(Boolean);
-      list.appendChild(el('article', { class: 'card pz-rv' },
-        el('div', { class: 'pz-rv-h' }, el('b', null, title), el('span', { class: 'pz-badge' }, r.kind === 'proposed_merge' ? 'Possible duplicate' : 'Ambiguous match')),
-        el('p', { class: 'pz-muted' }, r.reason),
-        el('p', null, 'Rows involved: ', cands.map((id, i) => [i ? ' · ' : '', DATA.byId.has(id) ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, nameOf(id)) : el('span', null, id)]).flat()),
-        el('p', { class: 'pz-muted' }, 'Decisions (approve, merge, reject) are recorded from this screen once the review step is switched on.')));
+      const line = el('div', { class: 'pz-rv-done' },
+        el('span', null, el('b', null, r.kind === 'proposed_merge' ? nameOf(inc.wi_id) : (inc.name || inc.id)), ' · ', word[r.status] || r.status,
+          ' · ', r.decided_by || 'n/a', ' · ', r.decided_at ? fmtDate(r.decided_at) : 'n/a'));
+      if (canWrite()) {
+        const u = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Undo');
+        u.addEventListener('click', async () => {
+          if (!confirm('Undo this decision? The rows go back to how they were and the item returns to the queue.')) return;
+          u.disabled = true;
+          try { await supaRpc('peers_review_undo', { p_queue_id: r.id }); toast('Undone.'); go('peers', { keepScroll: true }); }
+          catch (e) { u.disabled = false; line.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, String((e && e.message) || e))); }
+        });
+        line.appendChild(u);
+      }
+      list.appendChild(line);
     }
     host.appendChild(list);
   }
@@ -566,7 +659,7 @@
       + '.pz-dr-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pz-dr-head h2{margin:0;font-size:18px}.pz-dr-links,.pz-dr-badges{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}'
       + '.pz-dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;font-size:12.5px}.pz-dl dt{color:var(--ink-3,#64748b)}.pz-dl dd{margin:0;overflow-wrap:anywhere}'
       + '.pz-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.pz-chart{margin:0}.pz-svg-holder svg{width:100%;height:auto}.pz-svg-holder [data-peer]{cursor:pointer}'
-      + '.pz-review{display:flex;flex-direction:column;gap:8px}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
+      + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
       + '.pz-tms{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-tms textarea,.pz-prompt{width:100%}.pz-prompt{margin-top:8px;font-family:ui-monospace,monospace;font-size:12px}'
       + '@media (max-width:640px){.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}}'));
   }
