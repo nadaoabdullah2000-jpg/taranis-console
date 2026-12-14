@@ -60,6 +60,15 @@ export function toPayload(body: Record<string, unknown>) {
   return p;
 }
 
+// A large request (the seed is ~680 KB) may arrive gzipped, marked x-body-encoding: gzip (14 Dec 2026: a 680 KB upload over a
+// slow connection did not finish within the 150 s limit). Plain JSON, as n8n sends it, is read as before.
+async function readBody(req: Request): Promise<Record<string, unknown>> {
+  if ((req.headers.get('x-body-encoding') ?? '').toLowerCase() === 'gzip' && req.body) {
+    return JSON.parse(await new Response(req.body.pipeThrough(new DecompressionStream('gzip'))).text());
+  }
+  return await req.json();
+}
+
 Deno.serve(async (req: Request) => {
   const route = new URL(req.url).pathname.split('/').filter(Boolean).pop();
   if (!TOKEN) return json(503, { error: 'not_configured', message: 'PEERS_INGEST_TOKEN is not set.' });
@@ -68,7 +77,7 @@ Deno.serve(async (req: Request) => {
 
   if (req.method === 'POST' && route === 'ingest') {
     let body: Record<string, unknown>;
-    try { body = await req.json(); } catch { return json(400, { error: 'invalid_json' }); }
+    try { body = await readBody(req); } catch { return json(400, { error: 'invalid_json' }); }
     const problems = validate(body);
     if (problems.length) return json(422, { error: 'schema', problems });
     const dry = body.dry_run !== false;

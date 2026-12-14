@@ -8,6 +8,7 @@
    Idempotent: the run name comes from the file's content, so the same file written twice changes nothing. */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
 // The endpoint comes from the environment (<SUPABASE_URL>/functions/v1/peers): no URL lives in this public repository.
 const API = (process.env.PEERS_API_URL || '').replace(/\/+$/, '');
@@ -70,9 +71,12 @@ if (write && !plan) { console.error('A write needs --plan <plan_id> from the dry
 if (!API) { console.error('Set PEERS_API_URL to <SUPABASE_URL>/functions/v1/peers.'); process.exit(2); }
 const token = process.env.PEERS_INGEST_TOKEN;
 if (!token) { console.error('Set PEERS_INGEST_TOKEN in the environment (it is never printed).'); process.exit(2); }
+// Sent gzipped (about 6x smaller): a 680 KB plain upload over a slow connection ran past the endpoint's 150 s limit.
+const packed = gzipSync(Buffer.from(JSON.stringify({ ...body, dry_run: !write, plan_id: plan })), { level: 9 });
+console.log('Sending ' + Math.round(packed.length / 1024) + ' KB (gzipped)…');
 const res = await fetch(API + '/ingest', {
-  method: 'POST', headers: { 'Content-Type': 'application/json', 'x-peers-ingest-token': token },
-  body: JSON.stringify({ ...body, dry_run: !write, plan_id: plan })
+  method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'x-body-encoding': 'gzip', 'x-peers-ingest-token': token },
+  body: packed, signal: AbortSignal.timeout(170000)
 });
 const out = await res.json().catch(() => ({ error: 'not JSON', status: res.status }));
 if (!res.ok) { console.error('HTTP ' + res.status, JSON.stringify(out)); process.exit(1); }
