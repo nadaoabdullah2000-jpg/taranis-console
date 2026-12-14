@@ -157,6 +157,7 @@ $$;
 -- Dry run (default): nothing is written; returns the plan_id. A write needs that plan_id for exactly the same payload.
 create or replace function peers_fn.ingest(p jsonb, p_dry_run boolean default true, p_plan text default null, p_by text default 'system')
 returns jsonb language plpgsql security definer set search_path to 'public', 'peers_fn', 'pg_temp' as $$
+#variable_conflict use_variable
 declare
   plan text := md5('peers|' || coalesce(p::text, ''));
   src text := p ->> 'source';
@@ -238,6 +239,18 @@ begin
         continue;
       elsif k in ('notes', 'status', 'src') then
         if k = 'src' and (cur ->> 'src') <> (v #>> '{}') then sets := sets || format('src = %L', 'both'); changed := true; end if;
+        continue;
+      elsif k = 'name' then
+        continue;   -- the stored name stays; the other spelling is kept in peer_dedupe_log (incoming_name)
+      elsif k = 'identifier' then
+        -- identifiers add up, never replace: append only those not already held
+        if exists (select 1 from peers_fn.identifiers(v #>> '{}') x where (x.id_type, x.id_value) not in (select * from peers_fn.identifiers(cur ->> 'identifier'))) then
+          sets := sets || format('identifier = %L', (cur ->> 'identifier') || '; ' || (v #>> '{}')); changed := true;
+        end if;
+        continue;
+      elsif k in ('as_of', 'aum_wi_as_of', 'aum_as_of', 'last_reviewed') then
+        -- dates that mark the period: a newer one applies, an older one is ignored; neither is a conflict
+        if (v #>> '{}') > (cur ->> k) then sets := sets || format('%I = %L', k, v #>> '{}'); changed := true; end if;
         continue;
       else
         conflicts := conflicts || jsonb_build_object('peer', matched, 'field', k, 'old', cur -> k, 'new', v,
