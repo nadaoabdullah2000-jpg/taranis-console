@@ -1,14 +1,23 @@
 // Taranis's Peers API (14 Dec 2026). Contract: docs/peers-n8n-contract.md.
 //   POST /functions/v1/peers/ingest  - n8n (Grok bot), the seed script, the Excel importer: dry run by default.
 //   GET  /functions/v1/peers/export  - the current peers, filtered by query parameters, for n8n and the Grok bot.
+//   POST /functions/v1/peers/check-links - checks a batch of public links (linkcheck.js) and records them (schema-48).
 // Auth: header x-peers-ingest-token must equal the PEERS_INGEST_TOKEN function secret (compared in constant time).
+//   check-links also accepts a signed-in console user (Authorization: Bearer <session>, on the console_users list),
+//   so the console's "Check links" button can call it; CORS allows the console's origin for that route.
 // All matching, merging and logging happens in the database (peers_fn.ingest); this function only checks and forwards.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { checkBatch } from './linkcheck.js';
 
 const TOKEN = Deno.env.get('PEERS_INGEST_TOKEN') ?? '';
 const MAX_PEERS = 5000;
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const CORS = {
+  'Access-Control-Allow-Origin': Deno.env.get('CONSOLE_ORIGIN') ?? 'https://nadaoabdullah2000-jpg.github.io',
+  'Access-Control-Allow-Headers': 'authorization, content-type, apikey',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const json = (status: number, body: unknown, cors = false) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(cors ? CORS : {}) } });
 
 function sameSecret(a: string, b: string): boolean {
   const ea = new TextEncoder().encode(a), eb = new TextEncoder().encode(b);
@@ -69,8 +78,48 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
   return await req.json();
 }
 
+// POST /check-links { limit?: 1-200 (default 60), only_failed?: boolean }. One batch per call (about 90 s at most);
+// the caller repeats until `due` is 0. Returns { checked, by_status, left, due, links, results }.
+async function checkLinks(req: Request): Promise<Response> {
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  let ok = TOKEN !== '' && sameSecret(req.headers.get('x-peers-ingest-token') ?? '', TOKEN);
+  if (!ok) {
+    const auth = req.headers.get('Authorization') ?? '';
+    if (!auth.startsWith('Bearer ')) return json(401, { error: 'unauthorized', message: 'Signed out.' }, true);
+    const asCaller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data: who, error } = await asCaller.auth.getUser();
+    const email = who?.user?.email?.toLowerCase();
+    if (error || !email) return json(401, { error: 'unauthorized', message: 'Signed out.' }, true);
+    const { data: allowed } = await db.from('console_users').select('email').eq('email', email).maybeSingle();
+    if (!allowed) return json(403, { error: 'forbidden', message: 'Not on the console allow list.' }, true);
+    ok = true;
+  }
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* an empty body means the defaults */ }
+  const limit = Math.max(1, Math.min(200, Number(body.limit) || 60));
+  const since = new Date(Date.now() - 6 * 86400000).toISOString();   // a link checked in the last 6 days is not due
+  const onlyFailed = body.only_failed === true;
+  const { data: targets, error: tErr } = await db.rpc('peers_link_targets', { p_limit: limit, p_only_failed: onlyFailed, p_since: onlyFailed ? null : since });
+  if (tErr) return json(400, { error: 'targets_failed', message: tErr.message }, true);
+  const urls = (targets ?? []).map((t: { url: string }) => t.url);
+  const { results, left } = await checkBatch(urls, fetch, { deadlineMs: 90000 });
+  if (results.length) {
+    const { error: rErr } = await db.rpc('peers_link_record', { p: results });
+    if (rErr) return json(400, { error: 'record_failed', message: rErr.message }, true);
+  }
+  const { data: due } = await db.rpc('peers_link_due', { p_since: since });
+  const by_status: Record<string, number> = {};
+  for (const r of results) by_status[r.status] = (by_status[r.status] ?? 0) + 1;
+  return json(200, { checked: results.length, by_status, left: left.length, due: due?.due ?? null, links: due?.links ?? null,
+    results: results.filter(r => r.status !== 'ok') }, true);
+}
+
 Deno.serve(async (req: Request) => {
   const route = new URL(req.url).pathname.split('/').filter(Boolean).pop();
+  if (route === 'check-links') {
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+    if (req.method === 'POST') return await checkLinks(req);
+  }
   if (!TOKEN) return json(503, { error: 'not_configured', message: 'PEERS_INGEST_TOKEN is not set.' });
   if (!sameSecret(req.headers.get('x-peers-ingest-token') ?? '', TOKEN)) return json(401, { error: 'unauthorized' });
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -92,5 +141,5 @@ Deno.serve(async (req: Request) => {
     if (error) return json(400, { error: 'export_failed', message: error.message });
     return json(200, { count: Array.isArray(data) ? data.length : 0, peers: data });
   }
-  return json(404, { error: 'not_found', routes: ['POST /peers/ingest', 'GET /peers/export'] });
+  return json(404, { error: 'not_found', routes: ['POST /peers/ingest', 'GET /peers/export', 'POST /peers/check-links'] });
 });

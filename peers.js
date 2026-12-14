@@ -13,7 +13,7 @@
   try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
   let DATA = null, POLL = null, LAST_RUN = null;
   const TABS = [['table', 'Peers'], ['profiles', 'Profiles'], ['charts', 'Charts'], ['review', 'Review queue'], ['excluded', 'Excluded / rejected'],
-    ['shortlist', 'iConnections shortlist'], ['runs', 'Import history'], ['sources', 'Sources'], ['tms', 'TMS strategy']];
+    ['shortlist', 'iConnections shortlist'], ['runs', 'Import history'], ['sources', 'Sources'], ['links', 'Link check'], ['tms', 'TMS strategy']];
 
   // Filters live in the URL (#peers?…), so a filtered view can be shared or bookmarked.
   function readUrl() {
@@ -35,18 +35,19 @@
   async function loadAll() {
     const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
       if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
-    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups] = await Promise.all([
+    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links] = await Promise.all([
       q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
       q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
       q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
-      q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc')]);
+      q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc'),
+      q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc')]);
     const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
     const byId = new Map(live.map(p => [p.id, p]));
     const set = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
     const latest = live.map(p => p.as_of).filter(Boolean).sort().pop() || null;
     return { missing: peers === null, peers: live, byId, bench: (bench || [])[0] || null, profiles: profiles || [], review: review || [],
       excluded: excluded || [], sources: sources || [], runs: (runs || []).filter(r => r.status === 'done'), set, tms: (tms || [])[0] || null,
-      groups: groups || [], latest };
+      groups: groups || [], latest, links: new Map((links || []).map(l => [String(l.url).trim(), l])) };
   }
 
   // ---------------------------------------------------------------------------------------------------- helpers
@@ -61,7 +62,13 @@
     return P.links(p).map(l => l.copy
       ? el('button', { class: 'pz-copy', type: 'button', title: 'Copy the With Intelligence ID', onclick: (e) => {
           e.stopPropagation(); try { navigator.clipboard.writeText(l.copy); toast('WI ID ' + l.copy + ' copied'); } catch (_) { toast('Copy failed'); } } }, l.label + ' ⧉')
-      : ext(l.href, l.label));
+      : [ext(l.href, l.label), linkFlag(l.href)]).flat().filter(Boolean);
+  }
+  const LINK_WORD = { broken: 'Broken link', error: 'Link not answering', redirected: 'Link moved', blocked: 'Link not checkable' };
+  function linkFlag(href) {
+    const c = DATA && DATA.links && DATA.links.get(String(href || '').trim());
+    if (!c || !LINK_WORD[c.status]) return null;
+    return el('span', { class: 'pz-badge pz-lk-' + c.status, title: (c.note || '') + (c.checked_at ? ' Checked ' + fmtDate(c.checked_at) + '.' : '') }, LINK_WORD[c.status]);
   }
   function badgeNodes(p) {
     return P.badges(p, DATA && DATA.latest).map(b => el('span', { class: 'pz-badge pz-b-' + b.toLowerCase().replace(/[^a-z]+/g, '') }, b));
@@ -555,6 +562,89 @@
       s.link_status ? el('span', { class: 'pz-badge' }, s.link_status) : null));
     host.appendChild(ul);
   }
+  // ---------------------------------------------------------------------------------------------------- link check
+  // The check runs server-side in the peers Edge Function (/check-links), one batch per call; this tab repeats the call.
+  const IS_WI = /^https?:\/\/([a-z0-9-]+\.)*withintelligence\.com([\/:?#]|$)/i;
+  let LINK_RUN = null;
+  function linkUsers() {
+    const m = new Map();
+    const add = (u, who) => { const k = String(u || '').trim(); if (!/^https?:\/\//i.test(k)) return; if (!m.has(k)) m.set(k, []); m.get(k).push(who); };
+    for (const p of DATA.peers) add(p.url, { peer: p.id, label: p.name });
+    for (const s of DATA.sources) add(s.url, { label: 'Source: ' + s.subject });
+    return m;
+  }
+  async function callCheck(body) {
+    if (typeof ensureToken === 'function') await ensureToken();
+    const res = await fetch(CFG.supabaseUrl + '/functions/v1/peers/check-links', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + session.token, apikey: CFG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j = {}; try { j = await res.json(); } catch (_) { /* not JSON */ }
+    if (!res.ok) throw new Error(j.message || j.error || ('The link check answered ' + res.status + '.'));
+    return j;
+  }
+  function drawLinks(host) {
+    const users = linkUsers();
+    const pub = [...users.keys()].filter(u => !IS_WI.test(u));
+    const wiCount = DATA.peers.filter(p => p.wi_url).length;
+    const checks = pub.map(u => DATA.links.get(u)).filter(Boolean);
+    const count = (st) => checks.filter(c => c.status === st).length;
+    const last = checks.map(c => c.checked_at).sort().pop();
+    const sum = el('div', { class: 'pz-strip' },
+      el('p', null, el('b', null, pub.length + ' public links'), ' used by funds and sources', last ? ' · last checked ' + fmtDate(last) : ' · not checked yet'),
+      el('div', { class: 'pz-tiles' }, ...[['ok', 'Working'], ['redirected', 'Moved'], ['broken', 'Broken'], ['error', 'Not answering'], ['blocked', 'Not checkable'], [null, 'Not checked yet']]
+        .map(([st, word]) => el('div', { class: 'pz-tile' + (st === 'broken' && count('broken') ? ' neg' : '') }, el('span', { class: 'pz-tile-k' }, word),
+          el('span', { class: 'pz-tile-v' }, String(st ? count(st) : pub.length - checks.length))))),
+      el('p', { class: 'pz-muted' }, wiCount + ' With Intelligence links are not checked: that site needs a sign-in. "Not checkable" means the site refuses automated checks; open those by hand.'));
+    host.appendChild(sum);
+
+    const status = el('p', { class: 'pz-muted', role: 'status', 'aria-live': 'polite' });
+    const bar = el('div', { class: 'pz-rv-actions' });
+    if (typeof DEMO !== 'undefined' && DEMO) { bar.appendChild(el('p', { class: 'pz-muted' }, 'Sample mode: links are checked when signed in.')); }
+    else {
+      const all = el('button', { class: 'btn btn-sm', type: 'button' }, 'Check links now');
+      const bad = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Re-check problem links');
+      const stop = el('button', { class: 'btn btn-sm btn-quiet', type: 'button', hidden: '' }, 'Stop');
+      const run = async (onlyFailed) => {
+        LINK_RUN = { stop: false }; const me = LINK_RUN; all.disabled = bad.disabled = true; stop.hidden = false;
+        let done = 0, rounds = 0, j = null;
+        try {
+          for (;;) {
+            status.textContent = 'Checking… ' + done + ' checked so far. Sites are asked one link at a time, so this takes a few minutes.';
+            j = await callCheck({ limit: 60, only_failed: !!onlyFailed });
+            done += j.checked || 0; rounds++;
+            if (me.stop || !j.checked || rounds >= 20) break;
+            if (onlyFailed ? !(j.left > 0) || rounds >= 4 : !(j.due > 0)) break;
+          }
+          status.textContent = (me.stop ? 'Stopped. ' : 'Done. ') + done + ' links checked' + (j && j.due ? '; ' + j.due + ' still due.' : '.');
+          if (!me.stop) setTimeout(() => go('peers', { keepScroll: true }), 900);
+        } catch (e) { status.textContent = 'The link check stopped: ' + String((e && e.message) || e); }
+        all.disabled = bad.disabled = false; stop.hidden = true; LINK_RUN = null;
+      };
+      all.addEventListener('click', () => run(false));
+      bad.addEventListener('click', () => run(true));
+      stop.addEventListener('click', () => { if (LINK_RUN) LINK_RUN.stop = true; status.textContent = 'Stopping after this batch…'; });
+      bar.append(all, bad, stop);
+    }
+    host.append(bar, status);
+
+    const order = { broken: 0, error: 1, redirected: 2, blocked: 3 };
+    const probs = pub.map(u => DATA.links.get(u)).filter(c => c && c.status in order)
+      .sort((a, b) => order[a.status] - order[b.status] || String(a.url).localeCompare(String(b.url)));
+    host.appendChild(el('h3', { class: 'pz-h3' }, probs.length ? 'Links to look at (' + probs.length + ')' : 'Links to look at'));
+    if (!probs.length) return host.appendChild(empty(checks.length ? 'No problem links' : 'Not checked yet', checks.length ? 'Every checked link answered.' : 'Run "Check links now" to test every public link.'));
+    const tb = el('tbody');
+    for (const c of probs) {
+      const who = users.get(String(c.url).trim()) || [];
+      tb.appendChild(el('tr', null,
+        el('td', null, el('span', { class: 'pz-badge pz-lk-' + c.status }, LINK_WORD[c.status])),
+        el('td', { class: 'pz-url' }, ext(c.url, c.url.replace(/^https?:\/\//, '').slice(0, 70)), c.final_url ? el('div', { class: 'pz-muted' }, '→ ' + c.final_url.slice(0, 90)) : null),
+        el('td', null, ...who.slice(0, 3).map((w, i) => [i ? el('br') : null, w.peer ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(w.peer) }, w.label) : el('span', null, w.label)]).flat().filter(Boolean),
+          who.length > 3 ? el('span', { class: 'pz-muted' }, ' +' + (who.length - 3) + ' more') : null),
+        el('td', null, c.note || (c.http_code ? String(c.http_code) : 'n/a'), c.fail_count > 1 ? el('div', { class: 'pz-muted' }, 'Failed ' + c.fail_count + ' checks in a row') : null),
+        el('td', { class: 'num' }, c.checked_at ? fmtDate(c.checked_at) : 'n/a')));
+    }
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' },
+      el('thead', null, el('tr', null, ...['Result', 'Link', 'Used by', 'Why', 'Checked'].map(h => el('th', { scope: 'col' }, h)))), tb)));
+  }
   const TMS_FIELDS = [['mandate', 'Mandate'], ['approach', 'Approach'], ['typical_exposure', 'Typical exposure'], ['universe', 'Universe'],
     ['vehicle_liquidity', 'Vehicle and liquidity'], ['track_record', 'Track record']];
   function drawTms(host) {
@@ -607,13 +697,14 @@
       body.append(headerStrip(), lastUpdated());
       const tabs = el('div', { class: 'chips pz-tabs', role: 'tablist' });
       const pane = el('div', { class: 'pz-pane', role: 'tabpanel' });
-      const counts = { review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length };
+      const counts = { review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length,
+        links: [...d.links.values()].filter(c => c.status === 'broken').length };
       const show = () => {
         clear(tabs);
         for (const [k, label] of TABS) tabs.appendChild(el('button', { class: 'chip' + (PV.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': String(PV.tab === k), type: 'button',
           onclick: () => { PV.tab = k; writeUrl(); show(); } }, label + (counts[k] ? ' · ' + counts[k] : '')));
         clear(pane);
-        ({ table: drawTable, profiles: drawProfiles, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, tms: drawTms }[PV.tab] || drawTable)(pane);
+        ({ table: drawTable, profiles: drawProfiles, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, links: drawLinks, tms: drawTms }[PV.tab] || drawTable)(pane);
       };
       body.append(tabs, pane); show(); writeUrl();
       startPoll();
@@ -659,10 +750,10 @@
       + '.pz-dr-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pz-dr-head h2{margin:0;font-size:18px}.pz-dr-links,.pz-dr-badges{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}'
       + '.pz-dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;font-size:12.5px}.pz-dl dt{color:var(--ink-3,#64748b)}.pz-dl dd{margin:0;overflow-wrap:anywhere}'
       + '.pz-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.pz-chart{margin:0}.pz-svg-holder svg{width:100%;height:auto}.pz-svg-holder [data-peer]{cursor:pointer}'
-      + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
+      + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-lk-broken{color:var(--bad,#b91c1c)}.pz-lk-error,.pz-lk-blocked{color:var(--signal,#946500)}.pz-lk-redirected{color:var(--ink-2,#334155)}.pz-url{max-width:360px;overflow-wrap:anywhere}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
       + '.pz-tms{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-tms textarea,.pz-prompt{width:100%}.pz-prompt{margin-top:8px;font-family:ui-monospace,monospace;font-size:12px}'
       + '@media (max-width:640px){.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}}'));
   }
   // test hook: the pure parts the tests reach without a browser session
-  window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS };
+  window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS, openDrawer: (id) => openDrawer(id) };
 })();
