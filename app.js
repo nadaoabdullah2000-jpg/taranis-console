@@ -10380,28 +10380,76 @@ function grokHtmlPass(s) {
   for (const k of doc.body.childNodes) walk(k, null);
   return out.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-function grokAnswerNodes(answer) {
+/* Research-process remarks (14 Dec 2026, user). Grok Bot sometimes ends with "Caveats:" written as research notes
+   ("fewer than 5 clearly qualify", "the full list was not reviewed, so others may exist", "opening lines are
+   suggestions only and have not been sent"). In the answer those process remarks are left out; what is left of the
+   caveats (a real limitation, e.g. "X is equity market-neutral rather than long/short equity") is shown briefly as a
+   "Verification note". A remark that an investor's ID was not re-verified moves to that investor's profile link.
+   The answer stored in the database is never changed. */
+const GROK_PROCESS = [
+  /\b(?:has|have)\s+not\s+been\s+sent\b|\bsuggestions?\s+only\b|\bnot\s+(?:yet\s+)?sent\b/i,
+  /\b(?:was|were|is|are)\s+not\s+(?:fully\s+|exhaustively\s+)?reviewed\b|\bothers\s+may\s+exist\b|\bnot\s+exhaustive\b/i,
+  /\b(?:reviewed|checked|read)\s+by\s+hand\b/i];
+const GROK_FEWER = /^(?:only\s+)?fewer\s+than\s+\d+\s+(?:investors?\s+)?(?:clearly\s+)?(?:qualify|match)/i;
+const GROK_IDNOTE = /,?\s*(?:and\s+)?(?:its|the)\s+(?:WI|With Intelligence)\s+(?:investor\s+)?ID\s+(?:was|is)\s+not\s+re-?verified/i;
+function grokIsProcess(s, inCaveats) { return GROK_PROCESS.some(re => re.test(s)) || (inCaveats && GROK_FEWER.test(s.trim())); }
+function grokSplitSentences(t) { return String(t || '').split(/(?<=[.;!?])\s+/).map(s => s.trim()).filter(Boolean); }
+// The caveats with the process remarks taken out, as one short paragraph ('' when nothing material is left).
+function grokVerifyText(t) {
+  const keep = [];
+  for (let s of grokSplitSentences(t)) {
+    s = s.replace(GROK_IDNOTE, '').trim();
+    if (!s || grokIsProcess(s, true)) continue;
+    s = s.replace(/;$/, '.').replace(/^[a-z]/, c => c.toUpperCase());
+    keep.push(/[.!?…]["'”)]?$/.test(s) ? s : s + '.');
+  }
+  return keep.join(' ');
+}
+function grokVerifyNote(t, hrefs) {
+  const x = grokVerifyText(t);
+  return x ? el('aside', { class: 'grok-verify', 'aria-label': 'Verification note' },
+    el('div', { class: 'grok-verify-h' }, 'Verification note'), el('p', null, grokInline(x, hrefs))) : null;
+}
+// A source line "Title (https://…) (2026-11-17)" becomes a link named by its title, then its date.
+function grokSourceItem(t, hrefs) {
+  const m = /^(.*?)\s*\((https?:\/\/[^\s)]+)\)\s*(?:\(([^()]{1,40})\))?\s*\.?$/.exec(String(t || '').trim());
+  if (!m || !m[1].trim() || !safeHref(m[2])) return grokInline(t, hrefs);
+  hrefs.add(safeHref(m[2]));
+  return [safeLink(m[2], m[1].trim().replace(/\s*[-–—:]\s*$/, '')), m[3] ? el('span', { class: 'grok-date' }, ' · ' + m[3]) : null].filter(Boolean);
+}
+// raw: the answer exactly as written (the "Full answer as received" fold): no remark is left out.
+function grokAnswerNodes(answer, raw) {
   answer = grokCleanHtml(answer);
   const hrefs = new Set(), nodes = []; let hasSources = false;
   const ITEM = /^\s*(?:[-*•]|(\d{1,3})[.)])\s+(.*)$/;
+  const CAVEAT = /^\s*\**(caveats?|limitations?|notes? on (?:the )?research)\**\s*:\s*/i;
   for (const block of String(answer || '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
     let lines = block.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
     if (!lines.length) continue;
     // A heading line ("Sources:", "## Summary", "**Key points**") becomes a small label, as the Sources label already is.
     const l0 = lines[0].trim();
     const isHead = /^#{1,6}\s+\S/.test(l0) || /^\*\*[^*]{1,80}\*\*:?$/.test(l0) || (lines.length > 1 && l0.length <= 60 && /:$/.test(l0) && !ITEM.test(l0));
+    const headLabel = isHead ? l0.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim() : '';
+    // 14 Dec 2026: caveats become a short verification note (process remarks left out).
+    if (!raw && ((isHead && /^(caveats?|limitations?)$/i.test(headLabel)) || (!isHead && CAVEAT.test(l0)))) {
+      const t = (isHead ? lines.slice(1) : lines).map(l => l.replace(CAVEAT, '').replace(ITEM, '$2')).join(' ');
+      const n = grokVerifyNote(t, hrefs); if (n) nodes.push(n);
+      continue;
+    }
     let srcList = false;
     if (isHead) {
-      const label = l0.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim();
+      const label = headLabel;
       if (/^sources?$/i.test(label)) { hasSources = true; srcList = true; }
       nodes.push(el('div', { class: 'grok-sh' }, label));
       lines = lines.slice(1);
       if (!lines.length) continue;
     }
+    if (!raw && !srcList) lines = lines.filter(l => !grokIsProcess(l, false) || l.length > 220);
+    if (!lines.length) continue;
     if (lines.every(l => ITEM.test(l))) {
       const ordered = lines.every(l => ITEM.exec(l)[1]);
       const list = el(ordered ? 'ol' : 'ul', { class: srcList ? 'grok-srcs' : 'grok-list' });
-      for (const l of lines) list.appendChild(el('li', null, grokInline(ITEM.exec(l)[2], hrefs)));
+      for (const l of lines) list.appendChild(el('li', null, srcList && !raw ? grokSourceItem(ITEM.exec(l)[2], hrefs) : grokInline(ITEM.exec(l)[2], hrefs)));
       nodes.push(list);
     } else {
       // 8 Dec 2026: an opening "Summary:" / "Short answer:" paragraph is set apart as the summary.
@@ -10545,6 +10593,20 @@ function grokExcludedNames(seg) {
   if (curName.length) names.push(curName.join(' '));
   return names.filter(n => n.length > 1);
 }
+// "A (Porto; long-only), B (digital assets) and C (no strategy)": split at top level only (not inside brackets), at
+// a semicolon, or at a comma that follows a closing bracket ("A (x) and B (y)" stays one row of two names).
+function grokSplitTop(t) {
+  const out = []; let depth = 0, cur = '';
+  const s = String(t || '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '(') depth++; else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (!depth && (ch === ';' || (ch === ',' && /\)\s*$/.test(cur)))) { out.push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.map(x => x.trim()).filter(Boolean);
+}
 function grokResearch(answer, meta) {
   const text = grokCleanHtml(answer).replace(/\r\n?/g, '\n');
   const ENTRY = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(\d{1,2})[).]\s+(.+?)\s*$/;
@@ -10557,7 +10619,11 @@ function grokResearch(answer, meta) {
     const l = raw.replace(/\s+$/, '');
     if ((m = ENTRY.exec(l)) && !sec) {
       const st = STAT.exec(m[2]);
-      cur = { n: +m[1], name: (st ? m[2].slice(0, st.index) : m[2]).replace(/\*\*/g, '').trim(), st: st ? GROK_ST[st[1].toUpperCase()] : null, lines: [] };
+      let name = (st ? m[2].slice(0, st.index) : m[2]).replace(/\*\*/g, '').trim(), desc = '';
+      // 14 Dec 2026: "1. Example Family Office - explicit tech long/short equity mandate": the name, then a one-line overview.
+      const dm = /^(.{2,80}?)\s+[-–—]\s+(.{3,})$/.exec(name);
+      if (dm) { name = dm[1].trim(); desc = dm[2].trim(); }
+      cur = { n: +m[1], name, desc, st: st ? GROK_ST[st[1].toUpperCase()] : null, lines: [] };
       entries.push(cur); continue;
     }
     if (cur && (m = BULLET.exec(l))) { cur.lines.push(m[1].trim()); continue; }
@@ -10578,12 +10644,40 @@ function grokResearch(answer, meta) {
   const hrefs = new Set();
   const inl = (s) => grokInline(s, hrefs);
   const KV = /^\**([A-Za-z][A-Za-z /&()'.-]{1,40}?)\**\s*:\s+(.*)$/;
+  // 14 Dec 2026: "Intention (Nov 2026; article 17 Nov 2026 "…"): text" is the Intention line, its bracket kept with the text.
+  const KVQ = /^\**([A-Za-z][A-Za-z /&'.-]{1,40}?)\s*\(([^()]{1,240})\)\**\s*:\s+(.*)$/;
   for (const e of entries) {
-    e.kv = e.lines.map(t => { const x = KV.exec(t); return x && !/^https?$/i.test(x[1]) ? { k: x[1].trim(), v: x[2].trim() } : { k: '', v: t }; });
+    e.kv = e.lines.map(t => {
+      const x = KV.exec(t); if (x && !/^https?$/i.test(x[1])) return { k: x[1].trim(), v: x[2].trim() };
+      const y = KVQ.exec(t); if (y) return { k: y[1].trim(), v: y[2].trim() + ': ' + y[3].trim() };
+      return { k: '', v: t };
+    });
     const get = (re) => e.kv.find(x => re.test(x.k));
     const url = (x) => { const u = x && /https?:\/\/[^\s)<>"']+/.exec(x.v); return u ? safeHref(u[0].replace(/[.,;]+$/, '')) : null; };
     e.f = { aum: get(/^aum\b|assets/i), loc: get(/location|based|headquarter|^hq$/i), type: get(/type/i), ticket: get(/ticket/i),
-      intent: get(/intention/i), crit: get(/criteria|requirement/i), wi: get(/with intelligence|^wi$/i), ic: get(/iconnections/i), pq: get(/preqin/i) };
+      intent: get(/intention/i), crit: get(/criteria|requirement/i), wi: get(/with intelligence|^wi$/i),
+      // 14 Dec 2026: Grok Bot also writes "I-Connections"; that is the same platform (a linked profile showed "not stated").
+      ic: get(/^i-?\s?connections\b/i), pq: get(/preqin|external allocators/i),
+      tech: get(/^tech(?:nology)?(?:\s+focus)?$/i), open: get(/opening line|suggested (?:opening|outreach)/i) };
+    // An unlabelled first line "Multi-family office, Geneva. AUM USD 1.0bn (as of 1 Jan 2026)." gives the type,
+    // the location and the AUM, exactly as written (only when the answer has no labelled line for them).
+    const lead = e.kv.find(x => !x.k && /\bAUM\b/.test(x.v));
+    if (lead) {
+      const i = lead.v.search(/\bAUM\b/), before = lead.v.slice(0, i).trim().replace(/[.;,]\s*$/, ''), after = lead.v.slice(i + 3).trim().replace(/\.$/, '');
+      const c = before.indexOf(',');
+      if (!e.f.aum && after) e.f.aum = { k: 'AUM', v: after };
+      if (c > 1 && c <= 40) {
+        if (!e.f.type) e.f.type = { k: 'Type', v: before.slice(0, c).trim() };
+        if (!e.f.loc) e.f.loc = { k: 'Location', v: before.slice(c + 1).trim() };
+      }
+      e.lead = lead;
+    }
+    if (!e.f.ticket) {
+      const t = e.kv.map(x => /\bTicket(?:\s+size)?\s*:\s*(.+)$/i.exec(x.v)).find(Boolean);
+      if (t) e.f.ticket = { k: 'Ticket size', v: t[1].trim() };
+    }
+    // A ticket "not stated / not provided" is a missing value everywhere (card and comparison table).
+    if (e.f.ticket && /^\s*(?:not stated|not provided|unknown|n\/a)\b/i.test(e.f.ticket.v)) e.f.ticket = null;
     e.aumMain = e.f.aum ? e.f.aum.v.split('[')[0] : '';
     e.money = grokMoney(e.aumMain);
     e.aumOther = e.f.aum && /\[([^\]]+)\]/.exec(e.f.aum.v) ? /\[([^\]]+)\]/.exec(e.f.aum.v)[1] : '';
@@ -10597,24 +10691,32 @@ function grokResearch(answer, meta) {
     const emNo = /\bno emerging managers?\b|emerging managers?\s*:\s*no\b/i.test(all), emYes = /open to emerging managers?|emerging managers?\s*:\s*yes\b|emerging managers? welcome/i.test(all);
     e.em = emNo && emYes ? 'Conflicting' : emNo ? 'No' : emYes ? 'Open' : 'Not stated';
     e.wiUrl = url(e.f.wi); e.icUrl = url(e.f.ic);
+    e.wiUnverified = !!(e.f.wi && /not\s+re-?verified/i.test(e.f.wi.v)) || e.kv.some(x => GROK_IDNOTE.test(x.v));
     e.ic = e.icUrl ? 'yes' : (e.f.ic && /\bno\b/i.test(e.f.ic.v) ? 'no' : 'unknown');
     const pqText = [e.f.ic && e.f.ic.v, e.f.pq && e.f.pq.v].filter(Boolean).join(' ');
-    const pqName = /External Allocators[^"“]*?as\s+["“]([^"”]+)["”]/i.exec(pqText);
+    const pqName = /External Allocators[^"“]*?(?:as|lists)\s+["“]([^"”]+)["”]/i.exec(pqText);
     e.pq = /no (?:results?|match)[^.;]*External Allocators|External Allocators[^.;"]*:\s*no\b/i.test(pqText) ? 'no'
       : pqName || /External Allocators|Preqin/i.test(pqText) ? 'yes' : 'unknown';
     e.pqName = pqName ? pqName[1] : '';
   }
   // Excluded: investors marked so, plus the "checked and excluded" sentences (names counted from each).
   const exSec = sections.find(s => /exclu/i.test(s.title));
-  const exRows = exSec ? [...exSec.text.join(' ').split(/;\s*/), ...exSec.items].map(t => t.trim().replace(/\.$/, '')).filter(Boolean)
+  const exRows = exSec ? [...grokSplitTop(exSec.text.join(' ')), ...exSec.items].map(t => t.trim().replace(/\.$/, '')).filter(Boolean)
     .map(t => ({ t, names: grokExcludedNames(t) })) : [];
+  // A caveat saying an investor's WI ID was not re-verified marks that investor's With Intelligence link.
+  for (const s of sections) if (/caveat|limitation/i.test(s.title))
+    for (const sen of grokSplitSentences([...s.text, ...s.items].join(' '))) if (GROK_IDNOTE.test(sen))
+      for (const e of entries) if (sen.toLowerCase().includes(e.name.split(/\s+/)[0].toLowerCase())) e.wiUnverified = true;
   const count = { q: 0, p: 0, b: 0, x: 0 };
   for (const e of entries) if (e.st) count[e.st]++;
   count.x += exRows.reduce((a, r) => a + Math.max(1, r.names.length), 0);
   const nodes = [];
 
   // A. Executive summary.
-  const summary = intro.join('\n').replace(/^\s*\**(executive summary|summary|short answer|in short)\**\s*:\s*/i, '').trim();
+  // 14 Dec 2026: research-process sentences ("reviewed by hand…") are left out of the summary.
+  const summary = intro.join('\n').replace(/^\s*\**(executive summary|summary|short answer|in short)\**\s*:\s*/i, '')
+    .split('\n').map(p => grokSplitSentences(p).filter(s => !grokIsProcess(s, false)).join(' ')).join('\n').trim();
+  const rated = entries.some(e => e.st);
   const asked = String((meta && meta.asked) || '') + ' ' + summary;
   const win = /last\s+(\d+)\s+days/i.exec(asked), after = /on\/after\s+([^),;]+)/i.exec(asked);
   const total = count.q + count.p + count.b + count.x;
@@ -10624,8 +10726,9 @@ function grokResearch(answer, meta) {
   for (const c of ['q', 'p', 'b', 'x']) if (count[c]) bar.appendChild(el('span', { class: 'st-' + c, style: 'flex:' + count[c], title: GROK_ST_LABEL[c] + ': ' + count[c] }));
   const metaLine = [meta && meta.answeredAt ? 'Researched ' + grokWhen(meta.answeredAt).split(',')[0] : '',
     win ? 'Window: last ' + win[1] + ' days' + (after ? ' (on or after ' + after[1].trim() + ')' : '') : ''].filter(Boolean).join(' · ');
+  // 14 Dec 2026: an answer that gives no status per investor shows no status counts (they would all read 0).
   const sumBox = el('section', { class: 'grok-exec', 'aria-label': 'Executive summary' },
-    el('div', { class: 'grok-sec-h' }, 'Executive summary'), tiles, total ? bar : null,
+    el('div', { class: 'grok-sec-h' }, 'Executive summary'), rated ? tiles : null, rated && total ? bar : null,
     metaLine ? el('div', { class: 'grok-meta' }, metaLine) : null);
   for (const para of summary.split(/\n{2,}|\n/).filter(Boolean)) sumBox.appendChild(el('p', null, inl(para)));
   nodes.push(sumBox);
@@ -10657,9 +10760,9 @@ function grokResearch(answer, meta) {
   const order = { q: 0, p: 1, b: 2, x: 3 };
   const ranked = entries.slice().sort((a, b) => (order[a.st] ?? 4) - (order[b.st] ?? 4));
   const na = (s) => s ? s : el('span', { class: 'grok-na' }, 'Not stated');
-  const tbl = el('table', { class: 'grok-tbl' }, el('thead', null, el('tr', null, ...['Investor', 'Status', 'AUM', 'Type', 'Location', 'Ticket', 'Intention', 'Emerging managers'].map(h => el('th', { scope: 'col' }, h)))));
+  const tbl = el('table', { class: 'grok-tbl' }, el('thead', null, el('tr', null, ...['Investor', rated ? 'Status' : null, 'AUM', 'Type', 'Location', 'Ticket', 'Intention', 'Emerging managers'].filter(Boolean).map(h => el('th', { scope: 'col' }, h)))));
   const tb = el('tbody'); tbl.appendChild(tb);
-  for (const e of ranked) tb.appendChild(el('tr', null, el('th', { scope: 'row' }, e.name), el('td', null, e.st ? grokStChip(e.st) : na('')),
+  for (const e of ranked) tb.appendChild(el('tr', null, el('th', { scope: 'row' }, e.name), rated ? el('td', null, e.st ? grokStChip(e.st) : na('')) : null,
     el('td', null, e.money ? grokMoneyText(e.money) : na('')), el('td', null, na(e.typeShort)), el('td', null, na(e.f.loc && e.f.loc.v.replace(/\([^)]*\)/g, '').trim())),
     el('td', null, na(e.f.ticket && e.f.ticket.v)), el('td', null, na(e.intentDate)), el('td', null, grokEm(e.em))));
   const allStrats = GROK_STRATS.map(([n]) => n).filter(n => entries.some(e => e.strats.includes(n)));
@@ -10677,7 +10780,9 @@ function grokResearch(answer, meta) {
   // B. Investor cards (closed: name, status and the three key facts; open: everything the answer says about it).
   nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, 'Investors (' + entries.length + ')'));
   for (const e of entries) {
-    const fact = (k, v, flag) => el('div', { class: 'grok-fact' }, el('span', { class: 'k' }, k), el('span', { class: 'v' }, v || el('span', { class: 'grok-na' }, 'Not stated'), flag || null));
+    // 14 Dec 2026: "not stated. Timing may be slow…" is a missing value (the rest of the line stays in the evidence).
+    const fact = (k, v, flag) => { if (typeof v === 'string' && /^\s*(?:not stated|not provided|unknown|n\/a)\b/i.test(v)) v = '';
+      return el('div', { class: 'grok-fact' }, el('span', { class: 'k' }, k), el('span', { class: 'v' }, v || el('span', { class: 'grok-na' }, 'Not stated'), flag || null)); };
     const tag = (x) => {
       const t = [];
       if (/intention/i.test(x.k)) t.push(['Reported intention', 'rep']);
@@ -10685,36 +10790,59 @@ function grokResearch(answer, meta) {
       if ((/^aum\b|assets/i.test(x.k) && /\[[^\]]*\d/.test(x.v)) || /Preqin says|per WI[^.;]*per Preqin|per Preqin[^.;]*per WI/i.test(x.v)) t.push(['Sources differ', 'diff']);
       return t.map(([l, c]) => el('span', { class: 'grok-ev ev-' + c }, l));
     };
+    /* 14 Dec 2026 (user): the card reads as research, in this order: Investor overview, Investor details, Investment
+       preferences, Research and evidence, Platform profiles, Suggested opening line. A section with nothing to show is
+       left out; a missing value in a section that is shown reads "Not stated". Lines shown in full elsewhere in the card
+       (the platform lines, the opening line, the first line read for type / location / AUM) are not repeated. */
+    const shown = new Set([e.f.wi, e.f.ic, e.f.pq, e.f.open, e.lead, e.f.loc, e.f.type, e.f.tech].filter(Boolean));
+    for (const x of e.kv) if (/^emerging managers?$/i.test(x.k)) shown.add(x);
+    if (e.f.ticket && e.f.ticket.k && /^ticket/i.test(e.f.ticket.k)) shown.add(e.f.ticket);
     const ev = el('dl', { class: 'grok-evid' });
-    for (const x of e.kv) ev.append(el('dt', null, x.k || 'Note', ...tag(x)), el('dd', null, inl(x.v)));
+    for (const x of e.kv) if (!shown.has(x)) ev.append(el('dt', null, x.k || 'Note', ...tag(x)), el('dd', null, inl(x.v)));
+    const sec = (title, ...kids) => el('section', { class: 'grok-isec', 'aria-label': title }, el('h4', { class: 'grok-isec-h' }, title), ...kids);
+    // Platform profiles: a link present means the profile is available, whatever the profile itself discloses.
+    // An External Allocators (Preqin data) record is never shown as an iConnections profile.
+    const icNative = e.icUrl && platformKind(e.icUrl) === 'iconn';
     const links = el('div', { class: 'grok-links' },
-      // 9 Dec 2026: platform links with their icon; an iConnections link into External Allocators is labelled as Preqin data.
-      e.wiUrl ? platformLink(e.wiUrl, null, { cls: 'grok-lk' }) : el('span', { class: 'grok-lk off' }, 'With Intelligence: not stated'),
-      e.icUrl ? platformLink(e.icUrl, isPreqinExt(e.icUrl) || !platformKind(e.icUrl) ? null : 'iConnections profile', { cls: 'grok-lk' + (isPreqinExt(e.icUrl) ? ' pq' : '') })
-        : el('span', { class: 'grok-lk off' }, e.ic === 'no' ? 'No iConnections profile' : 'iConnections: not stated'),
+      e.wiUrl ? platformLink(e.wiUrl, 'With Intelligence profile available', { cls: 'grok-lk' }) : el('span', { class: 'grok-lk off' }, 'With Intelligence: no profile link given'),
+      e.wiUrl && e.wiUnverified ? el('span', { class: 'grok-flag', title: 'Grok Bot did not re-check that this With Intelligence ID is this investor' }, 'WI ID to confirm') : null,
+      e.icUrl ? platformLink(e.icUrl, icNative ? 'iConnections profile available' : null, { cls: 'grok-lk' + (isPreqinExt(e.icUrl) ? ' pq' : '') })
+        : el('span', { class: 'grok-lk off' }, e.ic === 'no' ? 'No iConnections profile' : 'iConnections: no profile link given'),
       e.icUrl && isPreqinExt(e.icUrl) && e.pq === 'yes' && !e.pqName ? null
-        : el('span', { class: 'grok-lk' + (e.pq === 'yes' ? ' pq' : ' off') }, e.pq === 'yes' ? sourceIcon('preqin-ext', { decorative: true }) : null,
-          e.pq === 'yes' ? 'External Allocators (Preqin data)' + (e.pqName ? ': “' + e.pqName + '”' : '')
-          : e.pq === 'no' ? 'No External Allocators (Preqin data) record' : 'External Allocators (Preqin data): not stated'));
+        : e.pq === 'yes' ? el('span', { class: 'grok-lk pq' }, sourceIcon('preqin-ext', { decorative: true }), 'External Allocators (Preqin data)' + (e.pqName ? ': “' + e.pqName + '”' : ''))
+        : e.pq === 'no' ? el('span', { class: 'grok-lk off' }, 'No External Allocators (Preqin data) record') : null);
     if (e.wiUrl) hrefs.add(e.wiUrl); if (e.icUrl) hrefs.add(e.icUrl);
+    // Emerging managers: Open / No / Conflicting when the answer says so plainly; otherwise its own words, or Not stated.
+    const emLine = e.kv.find(x => /emerging/i.test(x.k));
+    const emVal = e.em !== 'Not stated' ? grokEm(e.em)
+      : emLine && !/^(?:not stated|not provided|unknown|n\/a)\b/i.test(emLine.v) ? el('span', null, inl(emLine.v.replace(/\s*\bTicket(?:\s+size)?\s*:.*$/i, ''))) : grokEm('Not stated');
+    const opening = e.f.open && e.f.open.v.replace(/^["“]|["”]$/g, '').trim();
     const card = el('details', { class: 'grok-inv' + (e.st ? ' st-' + e.st : '') },
       el('summary', null, el('span', { class: 'grok-inv-n' }, String(e.n)),
         el('span', { class: 'grok-inv-t' }, el('strong', { class: 'grok-inv-name' }, e.name),
           el('span', { class: 'grok-inv-sub' }, [e.money ? 'AUM ' + grokMoneyText(e.money) : '', e.country, e.typeShort].filter(Boolean).join(' · '))),
         e.st ? grokStChip(e.st) : null),
       el('div', { class: 'grok-inv-b' },
-        el('div', { class: 'grok-facts' },
-          fact('AUM', e.aumMain.trim(), e.aumOther ? el('span', { class: 'grok-sub-v' }, 'Other sources: ' + e.aumOther) : null),
-          fact('Location', e.f.loc && e.f.loc.v), fact('Investor type', e.f.type && e.f.type.v), fact('Ticket size', e.f.ticket && e.f.ticket.v),
-          fact('Hedge fund intention', e.intentDate), fact('Emerging managers', grokEm(e.em))),
-        e.strats.length ? el('div', { class: 'grok-chips-row' }, el('span', { class: 'k' }, 'Strategies mentioned'), ...e.strats.map(s => el('span', { class: 'grok-chip' }, s))) : null,
-        links,
-        el('div', { class: 'grok-sec-h' }, 'Research and evidence'), ev));
+        e.desc ? sec('Investor overview', el('p', { class: 'grok-ov' }, inl(e.desc.replace(/^[a-z]/, c => c.toUpperCase())))) : null,
+        sec('Investor details', el('div', { class: 'grok-facts' },
+          fact('AUM', e.aumMain.trim(), e.aumOther ? el('span', { class: 'grok-sub-v' }, 'Other sources: ' + e.aumOther, ' ', el('span', { class: 'grok-flag' }, 'Sources differ')) : null),
+          fact('Location', e.f.loc && e.f.loc.v), fact('Investor type', e.f.type && e.f.type.v), fact('Ticket size', e.f.ticket && e.f.ticket.v))),
+        sec('Investment preferences', el('div', { class: 'grok-facts' },
+          fact('Hedge fund intention', e.intentDate), fact('Emerging managers', emVal),
+          e.f.tech ? el('div', { class: 'grok-fact wide' }, el('span', { class: 'k' }, 'Technology focus'), el('span', { class: 'v' }, inl(e.f.tech.v))) : null),
+          e.strats.length ? el('div', { class: 'grok-chips-row' }, el('span', { class: 'k' }, 'Strategies mentioned'), ...e.strats.map(s => el('span', { class: 'grok-chip' }, s))) : null),
+        ev.childNodes.length ? sec('Research and evidence', ev) : null,
+        sec('Platform profiles', links),
+        opening ? sec('Suggested opening line', el('blockquote', { class: 'grok-open' }, inl(opening)),
+          el('div', { class: 'grok-open-note' }, 'Suggested outreach wording written by Grok Bot. Not part of the verified investor information, and not sent to anyone.')) : null));
     nodes.push(card);
   }
 
   // D. The rest: excluded, caveats, sources, anything else; then the original answer in full.
+  // 14 Dec 2026: caveats become one short "Verification note" (process remarks left out), and the sources come last,
+  // each as a link named by its title with its date.
   let hasSources = false;
+  const notes = [], srcNodes = [];
   for (const s of sections) {
     if (s === exSec) {
       const ul = el('ul', { class: 'grok-exl' });
@@ -10723,18 +10851,22 @@ function grokResearch(answer, meta) {
     } else if (/^sources?$/i.test(s.title)) {
       hasSources = true;
       const ul = el('ul', { class: 'grok-srcs' });
-      for (const t of [...s.text, ...s.items]) ul.appendChild(el('li', null, inl(t)));
-      nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, 'Sources'), ul);
+      for (const t of [...s.text, ...s.items]) ul.appendChild(el('li', null, grokSourceItem(t, hrefs)));
+      srcNodes.push(el('h4', { class: 'grok-sec-h grok-sec-gap' }, 'Sources'), ul);
     } else if (/caveat|note|limitation|warning/i.test(s.title)) {
-      nodes.push(el('div', { class: 'grok-caveat' }, el('b', null, s.title + ': '), inl([...s.text, ...s.items].join(' '))));
+      notes.push([...s.text, ...s.items].join(' '));
     } else {
       if (s.title) nodes.push(el('div', { class: 'grok-sec-h grok-sec-gap' }, s.title));
       for (const t of s.text) nodes.push(el('p', null, inl(t)));
       if (s.items.length) nodes.push(el('ul', { class: 'grok-list' }, ...s.items.map(t => el('li', null, inl(t)))));
     }
   }
-  const orig = el('details', { class: 'grok-fold grok-orig' }, el('summary', null, 'Original answer, as written'));
-  for (const n of grokAnswerNodes(answer).nodes) orig.appendChild(n);
+  const vn = notes.length ? grokVerifyNote(notes.join(' '), hrefs) : null;
+  if (vn) nodes.push(vn);
+  nodes.push(...srcNodes);
+  // The answer exactly as Grok Bot wrote it stays available, folded, for checking.
+  const orig = el('details', { class: 'grok-fold grok-orig' }, el('summary', null, 'Full answer as received (unedited)'));
+  for (const n of grokAnswerNodes(answer, true).nodes) orig.appendChild(n);
   nodes.push(orig);
   return { nodes, hrefs, hasSources, research: true };
 }

@@ -148,6 +148,24 @@ When an answer arrives (tested in Chrome on Windows, 10 Dec 2026):
 - Taranis must be open in a tab (it checks for answers while running). There is no push service, so a closed tab, or
   another device, gets no notification; the answer waits in the console.
 
+**How a Grok Bot answer is shown** (14 Dec 2026). The stored answer is never changed; only its display is:
+- Research-process remarks in Grok Bot's "Caveats" ("fewer than 5 clearly qualify", "the full list was not reviewed, so
+  others may exist", "opening lines are suggestions only and have not been sent", "checked by hand") are left out. What
+  is left of the caveats, a real limitation, is shown as a short **Verification note**. A remark that an investor's With
+  Intelligence ID was not re-verified becomes a "WI ID to confirm" flag next to that investor's With Intelligence link.
+- Each investor card has titled sections, shown only when there is something in them: Investor overview, Investor
+  details (AUM, location, type, ticket size), Investment preferences (hedge-fund intention, emerging managers, technology
+  focus, strategies), Research and evidence, Platform profiles, Suggested opening line. A missing field reads "Not stated".
+- **Platform profiles:** a profile link means the profile is available ("With Intelligence profile available",
+  "iConnections profile available"), whatever that profile discloses. "I-Connections" is read as iConnections. An External
+  Allocators (Preqin data) record is never shown as an iConnections profile.
+- **Suggested opening line** is labelled as outreach wording written by Grok Bot, not verified investor information and
+  not sent to anyone.
+- Sources are links named by their title, with their date. The full answer as received stays available, folded, at the
+  end of a research answer.
+- On a phone the cards stack to one column, links become full-width buttons, and the Ask box uses a 16 px font (no zoom
+  on focus). Tested in `tests/grok-answer-layout.test.mjs` at 1280 px and 390 px.
+
 **Framing.** The console must not be shown inside another site's frame. GitHub Pages cannot send a
 `frame-ancestors` header and the browser ignores that directive in a `<meta>` tag, so `frame-guard.js` (loaded
 first) hides the page when it is framed and tries to open it at the top level instead.
