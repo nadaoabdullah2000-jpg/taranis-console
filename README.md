@@ -197,7 +197,7 @@ first) hides the page when it is framed and tries to open it at the top level in
 | `screenshots/` | UI screenshots shown before any merge |
 
 Merging to `main` deploys the console (GitHub Pages). The deploy publishes **only the app**: an allowlist of
-32 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js`, the Peers scripts and the nine link icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
+34 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js`, the Peers scripts and the nine link icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
 anything else would be uploaded. A new app file must be added to that list on purpose.
 
 **This repository is public.** It holds no data files: no spreadsheets, no repair SQL with investor names, no

@@ -12,6 +12,9 @@
   const isNum = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const pct = (v) => (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  const pctFmt = pct;
+  const money = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + 'bn' : v.toFixed(v < 10 ? 1 : 0) + 'm');
+  const pctU = (v) => (v * 100).toFixed(1) + '%';          // unsigned: volatility
   const BUCKET_COLOURS = { High: 'var(--chart-1, #0E7490)', Medium: 'var(--chart-2, #C2620E)', Low: 'var(--chart-3, #6B7280)' };
 
   function frame(h, title, asOf, body, xLabel, yLabel) {
@@ -43,6 +46,7 @@
 
   // 1. Ranked bars: one bar per fund, Taranis highlighted, group median as a dashed line.
   function rankedBars(o) {
+    const pct = o.fmt === 'm' ? money : pctFmt;
     const rows = o.rows.filter(r => isNum(r[o.valueKey]));
     const dropped = o.rows.length - rows.length;
     const items = rows.map(r => ({ id: r[o.idKey], label: r[o.labelKey], v: Number(r[o.valueKey]), taranis: false }));
@@ -92,7 +96,7 @@
     const X = scale(xl, xh, PAD.l, W - PAD.r), Y = scale(yl, yh, h - PAD.b, PAD.t);
     let body = '<line x1="' + PAD.l + '" x2="' + (W - PAD.r) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="var(--rule, #CBD5E1)"/>';
     for (const t of ticks(yl, yh, 4)) body += '<text x="' + (PAD.l - 6) + '" y="' + (Y(t) + 3) + '" font-size="10" text-anchor="end" fill="var(--ink-3, #6B7280)">' + (o.yFmt === 'm' ? t.toFixed(0) + 'm' : pct(t)) + '</text>';
-    for (const t of ticks(xl, xh, 4)) { const v = o.logX ? Math.pow(10, t) : t; body += '<text x="' + X(t) + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + (o.xFmt === 'm' ? (v >= 1000 ? (v / 1000).toFixed(1) + 'bn' : v.toFixed(v < 10 ? 1 : 0) + 'm') : pct(v)) + '</text>'; }
+    for (const t of ticks(xl, xh, 4)) { const v = o.logX ? Math.pow(10, t) : t; body += '<text x="' + X(t) + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + (o.xFmt === 'm' ? (v >= 1000 ? (v / 1000).toFixed(1) + 'bn' : v.toFixed(v < 10 ? 1 : 0) + 'm') : o.xFmt === 'u' ? pctU(v) : pct(v)) + '</text>'; }
     for (const p of pts) {
       const fill = p.taranis ? 'var(--pc-taranis, #D97706)' : (BUCKET_COLOURS[p.c] || 'var(--chart-0, #475569)');
       body += '<g class="pc-mark' + (p.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + X(fx(p.x)) + '" cy="' + Y(p.y) + '" r="' + (p.taranis ? 7 : 4.5) + '" fill="' + fill + '" fill-opacity="' + (p.taranis ? 1 : 0.8) + '"' + (p.taranis ? ' stroke="var(--ink, #10233A)" stroke-width="1.5"' : '') + '/>'
@@ -286,6 +290,133 @@
     return { svg: frame(h, o.title, o.asOf, body), plotted: metrics.length, dropped: 0 };
   }
 
+  // 11. Lines over months (15 Dec 2026): cumulative return or drawdown. o.series: [{ id, label, points: [{ period, value }], taranis? }],
+  //     o.periods: the months on the x axis. A missing month breaks the line (never read as 0). o.area fills down to 0 (drawdowns).
+  function lines(o) {
+    const periods = o.periods || [], series = (o.series || []).filter(s => s.points && s.points.some(p => isNum(p.value)));
+    const vals = series.flatMap(s => s.points.map(p => p.value)).filter(isNum).map(Number);
+    if (!vals.length || !periods.length) return empty(o, o.emptyText || 'No monthly returns for this period');
+    const legendRows = Math.ceil(series.length / 3), h = 330 + legendRows * 16;
+    const [lo0, hi0] = niceRange(vals, true), tk = niceTicks(lo0, hi0, 5), lo = tk[0], hi = tk[tk.length - 1];
+    const L = PAD.l, R = W - PAD.r - 58, X = (i) => L + (periods.length === 1 ? (R - L) / 2 : (i / (periods.length - 1)) * (R - L)), Y = scale(lo, hi, 330 - PAD.b, PAD.t + 6);
+    let body = '';
+    for (const t of tk) body += '<line x1="' + L + '" x2="' + R + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--rule, #E2E8F0)" stroke-width="' + (t === 0 ? 1.2 : 0.6) + '"' + (t === 0 ? '' : '') + '/>'
+      + '<text x="' + (L - 6) + '" y="' + (Y(t) + 3) + '" font-size="10" text-anchor="end" fill="var(--ink-3, #6B7280)">' + pct(t) + '</text>';
+    const every = Math.max(1, Math.ceil(periods.length / 12));
+    periods.forEach((p, i) => { if (i % every === 0 || i === periods.length - 1) body += '<text x="' + X(i) + '" y="' + (330 - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(monthLabel(p) + (i === 0 || p.slice(5) === '01' ? ' ' + p.slice(2, 4) : '')) + '</text>'; });
+    const colourOf = (s, i) => s.taranis ? TARANIS : (s.colour || SERIES[i % SERIES.length]);
+    let pi = 0;
+    const ordered = series.filter(s => !s.taranis).concat(series.filter(s => s.taranis));     // Taranis drawn last, on top
+    const ends = [];
+    for (const s of ordered) {
+      const c = colourOf(s, s.taranis ? 0 : pi++), at = new Map(s.points.map(p => [p.period, p.value]));
+      let d = '', pen = false, last = null, area = '';
+      periods.forEach((p, i) => { const v = at.get(p); if (isNum(v)) { d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(Number(v)).toFixed(1) + ' '; pen = true; last = { i, v: Number(v) }; } else pen = false; });
+      if (o.area && !/M.*M/.test(d)) area = '<path d="' + d.trim() + ' L' + X(last.i).toFixed(1) + ' ' + Y(0).toFixed(1) + ' L' + X(periods.indexOf(s.points.find(p => isNum(p.value)).period)).toFixed(1) + ' ' + Y(0).toFixed(1) + ' Z" fill="' + c + '" fill-opacity="' + (s.taranis ? 0.16 : 0) + '" stroke="none"/>';
+      body += '<g class="pc-mark' + (s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(s.id) + '">' + area
+        + '<path d="' + d.trim() + '" fill="none" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 1.8) + '" stroke-linejoin="round"' + (s.dashed ? ' stroke-dasharray="5 3"' : '') + '/>';
+      periods.forEach((p, i) => { const v = at.get(p); if (isNum(v)) body += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(Number(v)).toFixed(1) + '" r="' + (s.taranis ? 3 : 2.2) + '" fill="' + c + '"><title>' + esc(s.label + ', ' + monthLabel(p) + ' ' + p.slice(0, 4) + ': ' + pct(Number(v))) + '</title></circle>'; });
+      if (last) ends.push({ x: X(last.i) + 6, y: Y(last.v) + 4, c, t: pct(last.v), b: s.taranis });
+      body += '<title>' + esc(s.label) + '</title></g>';
+    }
+    // end labels, spread apart so that close values stay readable (12 px at least)
+    ends.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+    for (const e of ends) body += '<text x="' + e.x + '" y="' + e.y.toFixed(1) + '" font-size="10" font-weight="' + (e.b ? 700 : 500) + '" fill="' + e.c + '">' + e.t + '</text>';
+    let lx = PAD.l, ly = 330 + 6; pi = 0;
+    series.forEach((s, i) => {
+      const c = colourOf(s, s.taranis ? 0 : pi++);
+      if (i && i % 3 === 0) { lx = PAD.l; ly += 16; }
+      body += '<line x1="' + lx + '" x2="' + (lx + 16) + '" y1="' + (ly - 4) + '" y2="' + (ly - 4) + '" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 2) + '"/><text x="' + (lx + 20) + '" y="' + ly + '" font-size="10.5" fill="var(--ink-2, #334155)"' + (s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(s.label).length > 36 ? String(s.label).slice(0, 35) + '…' : s.label) + '</text>';
+      lx += 215;
+    });
+    return { svg: frame(h, o.title, o.asOf, body, null, o.yLabel || 'Return (%)'), plotted: series.length, dropped: (o.series || []).length - series.length };
+  }
+
+  // 12. Box and whisker (15 Dec 2026): one row per measure. Whiskers 5th to 95th percentile, box 25th to 75th, line = median,
+  //     each peer a faint dot, Taranis an amber diamond with its percentile and quartile. Each row has its own scale.
+  //     o.rows: [{ key, label, summary: { n, p5, p25, p50, p75, p95, min, max }, points: [{ id, label, v }], taranis, standing, note, fmt }]
+  function boxWhisker(o) {
+    const rows = (o.rows || []).filter(r => r.summary);
+    if (!rows.length) return empty(o, o.emptyText || 'No figures to summarise');
+    const rowH = 58, h = PAD.t + rows.length * rowH + 34, L = PAD.l + 86, R = W - PAD.r - 150;
+    let body = '';
+    rows.forEach((r, i) => {
+      const s = r.summary, f = r.fmt === 'u' ? pctU : pct, all = [s.min, s.max].concat(isNum(r.taranis) ? [Number(r.taranis)] : []);
+      const [lo, hi] = niceRange(all, false), X = scale(lo, hi, L, R), y = PAD.t + i * rowH + 20;
+      body += '<text x="' + (L - 10) + '" y="' + (y + 3) + '" font-size="11.5" font-weight="600" text-anchor="end" fill="var(--ink, #10233A)">' + esc(r.label) + '</text>'
+        + '<text x="' + (L - 10) + '" y="' + (y + 16) + '" font-size="9.5" text-anchor="end" fill="var(--ink-3, #6B7280)">' + s.n + ' peers' + (r.tag ? ' · ' + esc(r.tag) : '') + '</text>'
+        // top quartile band (the better side), then whiskers, box, median
+        + '<line x1="' + X(s.p5) + '" x2="' + X(s.p95) + '" y1="' + y + '" y2="' + y + '" stroke="var(--ink-3, #6B7280)" stroke-width="1.2"/>'
+        + '<line x1="' + X(s.p5) + '" x2="' + X(s.p5) + '" y1="' + (y - 6) + '" y2="' + (y + 6) + '" stroke="var(--ink-3, #6B7280)" stroke-width="1.2"/>'
+        + '<line x1="' + X(s.p95) + '" x2="' + X(s.p95) + '" y1="' + (y - 6) + '" y2="' + (y + 6) + '" stroke="var(--ink-3, #6B7280)" stroke-width="1.2"/>'
+        + '<rect x="' + X(s.p25) + '" y="' + (y - 10) + '" width="' + Math.max(1, X(s.p75) - X(s.p25)) + '" height="20" rx="3" fill="var(--chart-1, #0E7490)" fill-opacity="0.16" stroke="var(--chart-1, #0E7490)" stroke-opacity="0.55"><title>' + esc('25th to 75th percentile: ' + f(s.p25) + ' to ' + f(s.p75)) + '</title></rect>'
+        + '<line x1="' + X(s.p50) + '" x2="' + X(s.p50) + '" y1="' + (y - 11) + '" y2="' + (y + 11) + '" stroke="var(--ink, #10233A)" stroke-width="2"><title>Median ' + f(s.p50) + '</title></line>';
+      for (const p of r.points || []) body += '<circle class="pc-mark" data-peer="' + esc(p.id) + '" cx="' + X(p.v).toFixed(1) + '" cy="' + y + '" r="2.4" fill="var(--chart-0, #475569)" fill-opacity="0.35"><title>' + esc(p.label + ': ' + f(p.v)) + '</title></circle>';
+      // percentile labels: the median first, then the others where they do not overlap one already placed (all are in the tooltips)
+      const placed = { top: [], bottom: [] };
+      for (const [k, lab, row] of [['p50', 'Median', 'bottom'], ['p25', '25th', 'top'], ['p75', '75th', 'top'], ['p5', '5th', 'bottom'], ['p95', '95th', 'bottom']]) {
+        const t = lab + ' ' + f(s[k]), w = t.length * 5 + 6, x = X(s[k]);
+        if (placed[row].some(([l, r2]) => x - w / 2 < r2 && x + w / 2 > l)) continue;
+        placed[row].push([x - w / 2, x + w / 2]);
+        body += '<text x="' + x + '" y="' + (y + (row === 'top' ? -15 : 22)) + '" font-size="9" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(t) + '</text>';
+      }
+      if (isNum(r.taranis)) {
+        const tx = X(Number(r.taranis)), st = r.standing;
+        body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 9) + ' L' + (tx + 8) + ' ' + y + ' L' + tx + ' ' + (y + 9) + ' L' + (tx - 8) + ' ' + y + ' Z" fill="' + TARANIS + '" stroke="var(--card, #fff)" stroke-width="1.3"/><title>' + esc('Taranis: ' + f(Number(r.taranis))) + '</title></g>'
+          + '<text x="' + (R + 12) + '" y="' + (y - 2) + '" font-size="11" font-weight="700" fill="' + TARANIS + '">Taranis ' + f(Number(r.taranis)) + '</text>'
+          + (st ? '<text x="' + (R + 12) + '" y="' + (y + 12) + '" font-size="9.5" fill="var(--ink-2, #334155)">' + st.percentile + 'th percentile · ' + ['top', '2nd', '3rd', 'bottom'][st.quartile - 1] + ' quartile</text>' : '');
+      } else body += '<text x="' + (R + 12) + '" y="' + (y + 3) + '" font-size="10" font-style="italic" fill="var(--ink-3, #6B7280)">' + esc(r.taranisNote || 'Taranis: no figure') + '</text>';
+    });
+    const ly = h - 12;
+    body += '<g class="pc-legend"><line x1="' + PAD.l + '" x2="' + (PAD.l + 30) + '" y1="' + (ly - 4) + '" y2="' + (ly - 4) + '" stroke="var(--ink-3, #6B7280)"/><text x="' + (PAD.l + 34) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">5th to 95th percentile</text>'
+      + '<rect x="' + (PAD.l + 160) + '" y="' + (ly - 10) + '" width="20" height="11" rx="3" fill="var(--chart-1, #0E7490)" fill-opacity="0.16" stroke="var(--chart-1, #0E7490)" stroke-opacity="0.55"/><text x="' + (PAD.l + 184) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">25th to 75th, line = median</text>'
+      + '<path d="M' + (PAD.l + 360) + ' ' + (ly - 10) + ' l6 6 l-6 6 l-6 -6 z" fill="' + TARANIS + '"/><text x="' + (PAD.l + 370) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Taranis</text>'
+      + '<circle cx="' + (PAD.l + 430) + '" cy="' + (ly - 4) + '" r="3" fill="var(--chart-0, #475569)" fill-opacity="0.4"/><text x="' + (PAD.l + 438) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">A peer</text></g>';
+    return { svg: frame(h, o.title, o.asOf, body), plotted: rows.length, dropped: 0 };
+  }
+
+  // 13. Monthly returns heatmap (15 Dec 2026): a row per fund, a column per month, the return written in each cell, green up and
+  //     red down (darker = larger), an empty hatched cell where no figure is stored; then one column per calendar year
+  //     (compounded when the year is complete, marked * when partial). Taranis's row is outlined in amber.
+  //     o.rows: [{ id, label, taranis?, cells: Map(period -> value), years: [{ year, value, complete, months }] }], o.periods, o.years
+  function heatmap(o) {
+    const rows = o.rows || [], periods = o.periods || [], years = o.years || [];
+    if (!rows.length || !periods.length) return empty(o, o.emptyText || 'No monthly returns for this selection');
+    const labelW = 160, yearW = 52, rowH = 22, top = PAD.t + 18, h = top + rows.length * rowH + 40;
+    const cw = Math.max(14, (W - PAD.r - labelW - PAD.l + 50 - years.length * yearW) / periods.length), x0 = PAD.l - 50 + labelW;
+    const vals = rows.flatMap(r => periods.map(p => r.cells.get(p))).filter(isNum).map(v => Math.abs(Number(v))).sort((a, b) => a - b);
+    const cap = Math.max(0.02, vals.length ? vals[Math.floor((vals.length - 1) * 0.95)] : 0.1);
+    const fill = (v) => { const a = Math.min(1, Math.abs(v) / cap); return { c: v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)', o: (0.12 + 0.78 * a).toFixed(2), dark: a > 0.55 }; };
+    let body = '<defs><pattern id="pc-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--rule, #CBD5E1)" stroke-width="1.2"/></pattern></defs>';
+    periods.forEach((p, j) => { body += '<text x="' + (x0 + j * cw + cw / 2) + '" y="' + (top - 6) + '" font-size="' + (cw < 26 ? 8.5 : 10) + '" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(monthLabel(p) + (j === 0 || p.slice(5) === '01' ? " '" + p.slice(2, 4) : '')) + '</text>'; });
+    years.forEach((y, k) => { body += '<text x="' + (x0 + periods.length * cw + 8 + k * yearW + yearW / 2) + '" y="' + (top - 6) + '" font-size="10" font-weight="600" text-anchor="middle" fill="var(--ink-2, #334155)">' + esc(y) + '</text>'; });
+    rows.forEach((r, i) => {
+      const y = top + i * rowH;
+      body += '<g class="pc-mark' + (r.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(r.id) + '"><text x="' + (x0 - 6) + '" y="' + (y + 15) + '" font-size="10.5" text-anchor="end" fill="' + (r.taranis ? TARANIS : 'var(--ink-2, #334155)') + '"' + (r.taranis ? ' font-weight="700"' : '') + '>' + esc(String(r.label).slice(0, 26)) + '<title>' + esc(r.label) + '</title></text>';
+      periods.forEach((p, j) => {
+        const v = r.cells.get(p), x = x0 + j * cw;
+        if (isNum(v)) { const f = fill(Number(v)); body += '<rect x="' + x + '" y="' + y + '" width="' + (cw - 1.5) + '" height="' + (rowH - 2) + '" rx="2" fill="' + f.c + '" fill-opacity="' + f.o + '"><title>' + esc(r.label + ', ' + monthLabel(p) + ' ' + p.slice(0, 4) + ': ' + pct(Number(v))) + '</title></rect>'
+          + (cw >= 30 ? '<text x="' + (x + cw / 2) + '" y="' + (y + 14.5) + '" font-size="9" text-anchor="middle" fill="' + (f.dark ? '#fff' : 'var(--ink, #10233A)') + '" pointer-events="none">' + (Number(v) * 100).toFixed(1) + '</text>' : ''); }
+        else body += '<rect x="' + x + '" y="' + y + '" width="' + (cw - 1.5) + '" height="' + (rowH - 2) + '" rx="2" fill="url(#pc-hatch)"><title>' + esc(r.label + ', ' + monthLabel(p) + ' ' + p.slice(0, 4) + ': no figure stored') + '</title></rect>';
+      });
+      years.forEach((yr, k) => {
+        const a = (r.years || []).find(x => x.year === yr), x = x0 + periods.length * cw + 8 + k * yearW;
+        if (a && isNum(a.value)) { const f = fill(Number(a.value) / 3); body += '<rect x="' + x + '" y="' + y + '" width="' + (yearW - 3) + '" height="' + (rowH - 2) + '" rx="2" fill="' + f.c + '" fill-opacity="' + f.o + '"><title>' + esc(r.label + ', ' + yr + ': ' + pct(Number(a.value)) + (a.complete ? ' (12 months compounded)' : ' (' + a.months + ' months only: partial year)') + (a.reported ? ', reported' : '')) + '</title></rect>'
+          + '<text x="' + (x + (yearW - 3) / 2) + '" y="' + (y + 14.5) + '" font-size="9.5" font-weight="600" text-anchor="middle" fill="' + (f.dark ? '#fff' : 'var(--ink, #10233A)') + '" pointer-events="none">' + (Number(a.value) * 100).toFixed(1) + (a.complete || a.reported ? '' : '*') + '</text>'; }
+        else body += '<text x="' + (x + (yearW - 3) / 2) + '" y="' + (y + 14.5) + '" font-size="9" text-anchor="middle" fill="var(--ink-3, #6B7280)">n/a</text>';
+      });
+      if (r.taranis) body += '<rect x="' + (x0 - 2) + '" y="' + (y - 1) + '" width="' + (periods.length * cw + 2) + '" height="' + rowH + '" fill="none" stroke="' + TARANIS + '" stroke-width="1.6" rx="3"/>';
+      body += '</g>';
+    });
+    const ly = h - 14;
+    body += '<g class="pc-legend"><rect x="' + PAD.l + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="var(--good, #1E8A4C)" fill-opacity="0.7"/><text x="' + (PAD.l + 16) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Up</text>'
+      + '<rect x="' + (PAD.l + 46) + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="var(--bad, #B91C1C)" fill-opacity="0.7"/><text x="' + (PAD.l + 62) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Down (darker = larger; % in each cell)</text>'
+      + '<rect x="' + (PAD.l + 262) + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="url(#pc-hatch)" stroke="var(--rule, #CBD5E1)"/><text x="' + (PAD.l + 278) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">No figure stored</text>'
+      + '<text x="' + (PAD.l + 380) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Year: compounded; * = partial year</text></g>';
+    return { svg: frame(h, o.title, o.asOf, body), plotted: rows.length, dropped: 0 };
+  }
+
   // Browser only: download an <svg> element as PNG (2x), with a white background so it reads outside the app.
   function downloadPng(svgEl, fileName) {
     const xml = new XMLSerializer().serializeToString(svgEl), vb = svgEl.viewBox.baseVal, img = new Image();
@@ -298,5 +429,5 @@
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(resolved);
   }
 
-  return { niceTicks, rankedBars, scatter, histogram, composition, coverage, overTime, monthlyBars, compareBars, standing, SERIES, downloadPng };
+  return { niceTicks, lines, boxWhisker, heatmap, rankedBars, scatter, histogram, composition, coverage, overTime, monthlyBars, compareBars, standing, SERIES, downloadPng };
 });

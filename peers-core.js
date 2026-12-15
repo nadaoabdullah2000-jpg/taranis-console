@@ -178,7 +178,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls'];   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel'];   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
   const RANGE = ['aum', 'nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {

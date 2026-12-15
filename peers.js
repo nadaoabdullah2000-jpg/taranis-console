@@ -14,7 +14,7 @@
   let DATA = null, POLL = null, LAST_RUN = null;
   // 15 Dec 2026: the main tabs first (what is done every day), the records after them in a quieter row. peers-admin.js adds
   // Overview, Classification, Data quality and Import through PeersPage.registerTab.
-  const TABS = [['table', 'Funds'], ['compare', 'Compare with Taranis'], ['charts', 'Charts'], ['profiles', 'Profiles'],
+  const TABS = [['table', 'Funds'], ['compare', 'Compare with Taranis'], ['charts', 'Analytics'], ['profiles', 'Profiles'],
     ['review', 'Review queue', 2], ['links', 'Link check', 2], ['runs', 'Import history', 2], ['excluded', 'Excluded / rejected', 2],
     ['shortlist', 'iConnections shortlist', 2], ['sources', 'Sources', 2], ['tms', 'TMS strategy', 2]];
   const EXTRA_TABS = [];   // [key, label, draw, { row, before, count }]
@@ -487,6 +487,7 @@
       cumLabel: 'Compounded since January' }), note.join(' '));
   }
   function drawCharts(host) {
+    if (window.PeersAnalytics) return window.PeersAnalytics.draw(host);      // peers-analytics.js (15 Dec 2026); below: the earlier charts, if it is missing
     const rows = DATA.peers.filter(passes);
     const T = taranis(), tv = T.values;
     const asOf = DATA.latest || (DATA.bench && DATA.bench.period) || '';
@@ -612,6 +613,7 @@
         'n/a = no figure stored (never shown as 0).'),
       chartBox('Standing with chosen peers', C.standing({ rows, metrics: METRICS.slice(0, 5).map(([key, label]) => ({ key, label })), taranis: tv, highlight: chosen.map(p => p.id),
         title: 'Taranis and the chosen peers among the ' + rows.length + ' filtered peers', asOf }), 'Ringed: the chosen peers, in their colour.')));
+    if (window.PeersAnalytics) window.PeersAnalytics.compareExtras(host, chosen);     // the calculated part: same months for every fund
   }
 
   // ---------------------------------------------------------------------------------------------------- other tabs
