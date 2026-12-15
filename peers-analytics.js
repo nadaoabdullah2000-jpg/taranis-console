@@ -17,7 +17,7 @@
   const fr = (v) => (S.isNum(v) ? Number(v).toFixed(2) : NA);                                      // ratio (Sharpe)
   const monthName = (p) => A.monthName(p);
   const cnt = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
-  const AV = { rf: 0, sameYtd: true, sort: { k: 'ytd', dir: 'desc' }, leadAll: false, heatAll: false, distKey: 'ytd', univKey: 'ytd', riskMode: null };
+  const AV = { rf: 0, sameYtd: true, sort: { k: 'ptot', dir: 'desc' }, leadAll: false, heatAll: false, distKey: 'ptot', univKey: 'ptot', riskMode: null };
 
   // ---- data -------------------------------------------------------------------------------------------------------------
   const monthsOf = (id) => (id === 'taranis' ? S.series(A.taranis().months) : S.series(D().months && D().months.get(id)));
@@ -34,15 +34,70 @@
     return e;
   }
   const withMonths = () => D().peers.filter(p => D().months && D().months.has(p.id) && D().months.get(p.id).size);
+  // The Analytics universe (16 Dec 2026): the funds in the chosen categories (and any Funds-table filters), minus the funds the
+  // user left out (F().ax). Taranis is the benchmark: it is not a row of D().peers, and a record named like it is kept out too.
+  const isTaranisRec = (p) => /^taranis( sa| fund| capital)?$/i.test(String((p && p.name) || '').trim());
+  const excluded = () => new Set(F().ax || []);
+  const inScope = () => D().peers.filter(p => !isTaranisRec(p) && A.passes(p));
   function universe() {
-    let rows = D().peers.filter(A.passes);
+    const ax = excluded();
+    let rows = inScope().filter(p => !ax.has(p.id));
     if ((F().sel || []).includes('1')) { const ids = new Set(F().cmp || []); rows = rows.filter(p => ids.has(p.id)); }
     return rows;
   }
+  function bucketCounts() {
+    const f = F(), keep = f.bucket, out = { all: 0, High: 0, Medium: 0, Low: 0, 'n/a': 0 };
+    f.bucket = [];
+    try { for (const p of D().peers) { if (isTaranisRec(p) || !A.passes(p)) continue; out.all++; const b = p.bucket || 'n/a'; out[b] = (out[b] || 0) + 1; } }
+    finally { f.bucket = keep; }
+    return out;
+  }
+  const bucketWords = () => { const b = F().bucket || []; return b.length ? b.map(x => (x === 'n/a' ? 'Not classified' : x)).join(' + ') : 'All peers'; };
+  const OTHER_F = [['src', 'source'], ['grp', 'WI group'], ['style', 'strategy'], ['veh', 'vehicle'], ['geo', 'geography'], ['liq', 'liquidity'], ['level', 'AUM level'], ['badge', 'data quality'], ['issue', 'data issue']];
+  function otherFilters() {
+    const f = F(), out = OTHER_F.filter(([k]) => (f[k] || []).length).map(([k, w]) => w + ': ' + f[k].join(', '));
+    if (f.aum && (S.isNum(f.aum.min) || S.isNum(f.aum.max))) out.push('AUM range');
+    return out;
+  }
   function periodOf(key, fallback) {
-    const latest = latestMonth(), list = S.presets(latest, earliestMonth());
-    const want = ((F()[key] || [])[0]) || fallback || 'ytd';
-    return list.find(x => x.key === want) || list[0] || null;
+    const latest = latestMonth(), earliest = earliestMonth(), v = F()[key] || [];
+    const want = v[0] || fallback || 'ytd';
+    if (want === 'custom') { const c = S.customPeriod({ from: v[1], to: v[2] }, latest); return c.period || S.resolvePeriod('ytd', latest, earliest); }
+    return S.resolvePeriod(want, latest, earliest) || S.resolvePeriod('ytd', latest, earliest) || S.presets(latest, earliest)[0] || null;
+  }
+  const spanOf = (w) => (w ? monthName(w.from) + (w.from === w.to ? '' : ' to ' + monthName(w.to)) : NA);
+  const pLabel = (p) => (p.key === 'si' ? 'Since the first stored month' : p.label);
+  // One fund's figure for the chosen window (16 Dec 2026): calculated from its months when it has every one (C); otherwise a
+  // reported figure that covers exactly this window (R): November for 1 month and Sep–Nov for 3 months when the window ends in
+  // November, YTD to the same month, a 1-year or 3-year figure to the same month. 'ann' asks for the annualised figure: a 3-year
+  // reported figure is annualised, so it is never used as a 3-year total, and a total is never used as an annualised figure.
+  function periodFigure(id, win, what) {
+    what = what || 'total';
+    const st = statsOver(id, win, AV.rf);
+    if (!win) return { v: null, st, why: 'No period chosen.' };
+    const cv = what === 'ann' ? st.annReturn : st.total;
+    if (S.isNum(cv)) return { v: cv, kind: 'c', st, title: 'Calculated from ' + st.months + ' months, ' + spanOf(win) };
+    const annWin = win.months >= 12, why0 = st.why.all || (what === 'ann' ? st.why.annReturn : null) || 'Not enough months.';
+    if (what === 'ann' && !annWin) return { v: null, st, why: 'Shorter than 12 months: not annualised.' };
+    if (id === 'taranis') {
+      const o = official(), ref = S.toMonth(o.period), tv = T().values;
+      if (win.to === ref && what === 'total') {
+        if (win.key === 'ytd' && S.isNum(o.ytd)) return { v: Number(o.ytd), kind: 'r', st, title: 'Official YTD to ' + monthName(ref) };
+        if (/-11$/.test(ref) && win.key === '1m' && S.isNum(tv.nov)) return { v: Number(tv.nov), kind: 'r', st, title: 'Reported November' };
+        if (/-11$/.test(ref) && win.key === '3m' && S.isNum(tv.sep_nov)) return { v: Number(tv.sep_nov), kind: 'r', st, title: 'Reported Sep–Nov' };
+      }
+      return { v: null, st, why: why0 };
+    }
+    const spec = S.reportedFor(win.key, win.to);
+    if (spec && (what === 'ann' ? (spec.annualised || win.key === '1y') : !spec.annualised)) {
+      const rv = S.reportedValue(D().byId.get(id), win.key, win.to);
+      if (rv && S.isNum(rv.value)) {
+        if ((win.key === '1y' || win.key === '3y') && rv.period !== win.to) return { v: null, st, why: 'Reported to ' + (rv.period ? monthName(rv.period) : 'an unknown month') + ', not ' + monthName(win.to) + '.' };
+        return { v: Number(rv.value), kind: 'r', st, title: rv.note || 'Reported' };
+      }
+      return { v: null, st, why: why0 + (rv && rv.why ? ' ' + rv.why + '.' : '') };
+    }
+    return { v: null, st, why: why0 };
   }
   // a fund's statistics over a window (complete windows only)
   function statsOver(id, win, rf) {
@@ -62,6 +117,7 @@
     if (text === NA) return el('span', { class: 'pa-na', title: title || 'Not available' }, NA);
     return el('span', { class: 'pa-v ' + (tone || ''), title: title || null }, text, kind ? tag(kind) : null);
   }
+  const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
   const toneOf = (v) => (S.isNum(v) ? (Number(v) < 0 ? 'neg' : 'pos') : '');
   function select(label, opts, value, on, id) {
     const s = el('select', { class: 'search', id: id || null, 'aria-label': label });
@@ -75,30 +131,85 @@
   const AUM_BANDS = [['', 'Any size'], ['0..100', 'Under 100m'], ['100..500', '100m to 500m'], ['500..1000', '500m to 1bn'], ['1000..5000', '1bn to 5bn'], ['5000..', '5bn and more']];
   function filterBar(redraw, o) {
     o = o || {};
-    const f = F(), bar = el('div', { class: 'pa-filters', role: 'group', 'aria-label': 'Analytics filters' });
-    const chips = el('div', { class: 'pa-chips', role: 'group', 'aria-label': 'Classification' });
+    const f = F(), cnts = bucketCounts(), cur = f.bucket || [];
+    const bar = el('section', { class: 'card pa-filters', 'aria-label': 'Peer universe' });
+    const chips = el('div', { class: 'pa-chips', role: 'group', 'aria-label': 'Peer categories' });
+    const chip = (label, n, on, onclick, title) => el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), title: title || null, onclick }, label + ' ', el('span', { class: 'pz-n' }, String(n)));
+    chips.appendChild(chip('All peers', cnts.all, !cur.length, () => { setF('bucket', []); redraw(); }, 'Every classification'));
     for (const b of ['High', 'Medium', 'Low', 'n/a']) {
-      const on = (f.bucket || []).includes(b);
-      chips.appendChild(el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => {
-        const cur = new Set(F().bucket || []); on ? cur.delete(b) : cur.add(b); setF('bucket', [...cur]); redraw(); } }, b === 'n/a' ? 'Not classified' : b));
+      const on = cur.includes(b);
+      chips.appendChild(chip(b === 'n/a' ? 'Not classified' : b, cnts[b] || 0, on, () => { const x = new Set(F().bucket || []); on ? x.delete(b) : x.add(b); setF('bucket', [...x]); redraw(); },
+        on ? 'Remove ' + b + ' from the universe' : 'Add ' + b + ' to the universe (combine as many as you like)'));
     }
     const styles = [...new Set(D().peers.map(p => p.style).filter(Boolean))].sort();
     const aumNow = f.aum && (S.isNum(f.aum.min) || S.isNum(f.aum.max)) ? (S.isNum(f.aum.min) ? f.aum.min : '') + '..' + (S.isNum(f.aum.max) ? f.aum.max : '') : '';
-    bar.append(el('div', { class: 'pa-fgroup' }, el('span', { class: 'find-lab' }, 'Classification'), chips),
-      select('Strategy', [['', 'All strategies']].concat(styles.map(s => [s, s])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
+    const row2 = el('div', { class: 'pa-frow' },
+      select('Strategy', [['', 'All strategies']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
       select('AUM', AUM_BANDS, AUM_BANDS.some(b => b[0] === aumNow) ? aumNow : '', (v) => { const [a, b] = v.split('..'); setF('aum', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }));
-    if (o.period !== false) {
-      const list = S.presets(latestMonth(), earliestMonth());
-      if (list.length) bar.appendChild(select('Period', list.map(p => [p.key, p.label + ' (' + monthName(p.from) + ' to ' + monthName(p.to) + ')']), (periodOf('per') || {}).key, (v) => { setF('per', [v]); redraw(); }));
-    }
+    if (o.period !== false && o.periodControl) row2.appendChild(o.periodControl);
     const nSel = (f.cmp || []).length, selOn = (f.sel || []).includes('1');
     const cb = el('input', { type: 'checkbox', id: 'pa-sel' }); cb.checked = selOn; if (!nSel) cb.disabled = true;
     cb.addEventListener('change', () => { setF('sel', cb.checked ? ['1'] : []); redraw(); });
-    bar.appendChild(el('label', { class: 'pa-check', for: 'pa-sel' }, cb, ' Selected funds only (' + nSel + ')'));
-    const n = universe().length;
-    bar.appendChild(el('div', { class: 'pa-count', role: 'status' }, cnt(n, 'fund') + ' of ' + D().peers.length,
-      (f.bucket || []).length || (f.style || []).length || aumNow || selOn ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('sel', []); redraw(); } }, 'Clear filters') : null));
+    row2.appendChild(el('label', { class: 'pa-check', for: 'pa-sel' }, cb, ' Only the funds in the comparison (' + nSel + ')'));
+    bar.append(el('div', { class: 'pa-fhead' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Peer universe'), el('span', { class: 'pz-muted' }, 'Choose the categories, then include or leave out single funds. Every section below uses this universe.')),
+      el('div', { class: 'pa-fgroup' }, el('span', { class: 'find-lab' }, 'Categories (combine any)'), chips), row2, picker(redraw));
+    const n = universe().length, pool = inScope(), ax = excluded(), nx = pool.filter(p => ax.has(p.id)).length, other = otherFilters();
+    const dirty = cur.length || (f.style || []).length || aumNow || selOn || (f.ax || []).length;
+    bar.appendChild(el('p', { class: 'pa-count', role: 'status' }, el('span', null, 'Analysing ', el('b', null, bucketWords()), ': ', el('b', null, cnt(n, 'fund')),
+      nx ? ' (' + nx + ' left out by you)' : '', other.length ? '. Also filtered in the Funds table by ' + other.join('; ') : '', '. Taranis is the benchmark and is never counted as a peer.'),
+      dirty ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('sel', []); setF('ax', []); redraw(); } }, 'Reset the universe') : null));
     return bar;
+  }
+  // the fund picker: every fund in the chosen categories, ticked when included (16 Dec 2026)
+  function picker(redraw) {
+    const ax = excluded(), pool = inScope().slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const inN = pool.filter(p => !ax.has(p.id)).length;
+    const d = el('details', { class: 'pa-pick' }); d.open = !!AV.pickOpen; d.addEventListener('toggle', () => { AV.pickOpen = d.open; });
+    const q = el('input', { class: 'search', type: 'search', id: 'pa-pick-q', placeholder: 'Search a fund or manager', 'aria-label': 'Search the funds in these categories' }); q.value = AV.pickQ || '';
+    const list = el('ul', { class: 'pa-pick-list', id: 'pa-pick-list' }), shownN = el('span', { class: 'pz-muted' });
+    const shown = () => { const t = (AV.pickQ || '').toLowerCase(); return t ? pool.filter(p => (p.name + ' ' + (p.manager || '')).toLowerCase().includes(t)) : pool; };
+    const fill = () => {
+      clear(list); const rows = shown();
+      shownN.textContent = rows.length === pool.length ? '' : rows.length + ' shown';
+      if (!rows.length) list.appendChild(el('li', { class: 'pz-muted' }, 'No fund matches.'));
+      for (const p of rows) {
+        const box = el('input', { type: 'checkbox', id: 'pa-x-' + p.id, value: p.id }); box.checked = !ax.has(p.id);
+        box.addEventListener('change', () => { const x = excluded(); box.checked ? x.delete(p.id) : x.add(p.id); setF('ax', [...x]); AV.pickScroll = list.scrollTop; redraw(); });
+        const has = [S.isNum(p.nov) && 'Nov', S.isNum(p.sep_nov) && 'Sep–Nov', S.isNum(p.ytd) && 'YTD', S.isNum(p.ann3y) && '3Y', S.isNum(p.max_dd) && 'Max DD', D().months && D().months.has(p.id) && 'Monthly'].filter(Boolean);
+        list.appendChild(el('li', null, el('label', { for: box.id }, box, el('span', { class: 'pa-pick-n' }, p.name, p.manager ? el('small', null, p.manager) : null), A.bucketChip(p.bucket),
+          el('span', { class: 'pa-pick-h', title: 'Figures stored for this fund' }, has.join(' · ') || 'No figures'))));
+      }
+    };
+    q.addEventListener('input', () => { AV.pickQ = q.value; fill(); });
+    const setAll = (include) => { const x = excluded(); for (const p of shown()) include ? x.delete(p.id) : x.add(p.id); setF('ax', [...x]); redraw(); };
+    d.append(el('summary', null, 'Choose funds: ', el('b', null, inN + ' of ' + pool.length), ' included', pool.length - inN ? ' · ' + (pool.length - inN) + ' left out' : ''),
+      el('div', { class: 'pa-pick-bar' }, q, el('button', { type: 'button', class: 'btn btn-sm', onclick: () => setAll(true) }, 'Select all shown'),
+        el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => setAll(false) }, 'Deselect all shown'), shownN), list);
+    fill();
+    if (AV.pickScroll) setTimeout(() => { list.scrollTop = AV.pickScroll; }, 0);
+    return d;
+  }
+  // The measurement period, shown at the top of each section; one shared choice (F().per), so switching sections keeps it.
+  function periodControl(fallback) {
+    const latest = latestMonth(), earliest = earliestMonth(), list = S.presets(latest, earliest), cur = periodOf('per', fallback), raw = F().per || [];
+    if (!list.length) return el('p', { class: 'pz-muted' }, 'No month to measure from yet.');
+    const isCustom = raw[0] === 'custom';
+    const opts = list.map(p => [p.key, pLabel(p) + ' (' + spanOf(p) + ')']).concat([['custom', 'Custom period']]);
+    const box = el('div', { class: 'pa-period', role: 'group', 'aria-label': 'Measurement period' },
+      select('Measurement period', opts, isCustom ? 'custom' : (cur || {}).key, (v) => { setF('per', v === 'custom' ? ['custom', (cur || list[0]).from, latest] : [v]); redraw(); }, 'pa-per'));
+    if (isCustom) {
+      const c = S.customPeriod({ from: raw[1], to: raw[2] }, latest);
+      const mk = (id, lab, v) => { const i = el('input', { class: 'search', type: 'month', id, value: v || '', min: earliest || '', max: latest || '' }); i.addEventListener('change', () => { const a = document.getElementById('pa-cf').value, b = document.getElementById('pa-ct').value; setF('per', ['custom', a, b]); redraw(); }); return el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, lab), i); };
+      box.append(mk('pa-cf', 'From', raw[1]), mk('pa-ct', 'To', raw[2]));
+      if (!c.period) box.appendChild(el('p', { class: 'pa-warn', role: 'alert' }, c.why + ' Showing YTD instead.'));
+      else if (c.period.clamped) box.appendChild(el('p', { class: 'pz-muted' }, 'The end was moved to ' + monthName(latest) + ', the latest month with returns.'));
+    }
+    if (cur) {
+      const av = S.periodAvailability(universe().map(p => monthsOf(p.id)), cur), tc = S.periodCoverage(monthsOf('taranis'), cur);
+      box.appendChild(el('p', { class: 'pa-pcov', role: 'status' }, el('b', null, spanOf(cur)), ' (' + cnt(cur.months, 'month') + '). Monthly data: Taranis ' + tc.have + ' of ' + tc.need
+        + ' · universe funds with every month ' + av.complete + ', some ' + av.partial + ', none ' + av.none + '. Funds without every month use a reported figure only when it covers exactly this period; otherwise N/A with the reason.'));
+    }
+    return box;
   }
   // the comparison list, shown wherever funds can be added to it
   function selection() {
@@ -141,6 +252,85 @@
     return el('section', { class: 'card pa-meta' }, cover, how);
   }
 
+  // ---- 0. Taranis vs the selected peers (16 Dec 2026) --------------------------------------------------------------------
+  const REP_ROWS = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['r2025', '2025'], ['ann3y', '3Y annualised'], ['max_dd', 'Max drawdown (own period)']];
+  function mainView(host) {
+    const rows = universe(), win = periodOf('per'), tv = T().values, o = official(), ref = S.toMonth(o.period);
+    const chosen = (F().cmp || []).map(id => D().byId.get(id)).filter(Boolean), mode = AV.mode || 'both';
+    host.appendChild(periodControl());
+    const add = el('input', { class: 'search', type: 'search', id: 'pa-add', placeholder: 'Type a fund name', 'aria-label': 'Add a fund from the universe to the comparison', list: 'pa-add-list' });
+    const dl = el('datalist', { id: 'pa-add-list' }, rows.filter(p => !(F().cmp || []).includes(p.id)).map(p => el('option', { value: p.name })));
+    add.addEventListener('change', () => { const p = rows.find(x => x.name === add.value); if (p) { addToCompare(p.id); redraw(); } });
+    host.appendChild(el('div', { class: 'pa-ctl' },
+      select('Compare Taranis with', [['both', 'The chosen funds and the peer median'], ['funds', 'The chosen funds only'], ['median', 'The peer median only']], mode, (v) => { AV.mode = v; redraw(); }),
+      el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Add a fund (' + rows.length + ' in the universe)'), add, dl)));
+    host.appendChild(selection());
+    // calculated from monthly returns, over the same months for every fund
+    const periods = win ? S.monthsBetween(win.from, win.to) : [];
+    const calc = (id) => { const st = statsOver(id, win, AV.rf); if (win && S.isNum(st.total)) st.cum = S.cumulative(S.window(monthsOf(id), win.from, win.to).months); return st; };
+    const ts = calc('taranis'), peerCalc = rows.map(p => ({ p, s: calc(p.id) })).filter(x => S.isNum(x.s.total));
+    const med = win && peerCalc.length >= 3 ? S.medianPath(peerCalc.map(x => x.s.cum), periods, 3) : [];
+    const chosenCalc = chosen.map((p, i) => ({ p, s: calc(p.id), colour: C.SERIES[i % C.SERIES.length] }));
+    const series = [];
+    if (ts.cum) series.push({ id: 'taranis', label: 'Taranis', taranis: true, points: ts.cum });
+    if (mode !== 'median') chosenCalc.filter(x => x.s.cum).forEach(x => series.push({ id: x.p.id, label: x.p.name, colour: x.colour, points: x.s.cum }));
+    if (mode !== 'funds' && med.length) series.push({ id: 'peer-median', label: 'Peer median (' + peerCalc.length + ' funds)', dashed: true, colour: 'var(--ink-3, #64748b)', points: med });
+    const tHave = win ? S.window(monthsOf('taranis'), win.from, win.to).months.length : 0;
+    const span = win ? monthName(win.from) + (win.from === win.to ? '' : ' to ' + monthName(win.to)) : '';
+    host.appendChild(el('div', { class: 'card pa-cover pa-cov2', role: 'note' },
+      el('div', null, el('b', null, 'Monthly data, ' + (span || 'no period')), ': Taranis ' + tHave + ' of ' + periods.length + ' months · peers in the universe with every month: ' + peerCalc.length + ' of ' + rows.length
+        + (mode !== 'funds' && peerCalc.length < 3 ? ' (the peer median needs at least 3)' : '') + '.'),
+      chosenCalc.some(x => !x.s.cum) ? el('div', null, el('b', null, 'Not drawn'), ': ' + chosenCalc.filter(x => !x.s.cum).map(x => x.p.name + ' (' + (x.s.why.all || 'no monthly returns') + ')').join('; ') + '.') : null));
+    host.appendChild(A.chartBox('Cumulative performance', C.lines({ periods, series, asOf: win ? monthName(win.to) : '', yLabel: 'Cumulative return (%)',
+      title: 'Cumulative return: Taranis vs ' + bucketWords() + (span ? ', ' + span : ''), emptyText: 'Not enough monthly returns stored to draw cumulative lines for ' + (span || 'this period') }),
+      'Compounded month by month from the start of the period. A line is drawn only for a fund with every month of the period; missing months are never filled. Taranis is amber; the dashed line is the median of the universe funds with every month. Hover a point for the fund, month and return.'));
+    // the comparison table: reported figures, then figures calculated over the period
+    const cols = [{ key: 'taranis', name: 'Taranis', taranis: true, s: ts }, { key: 'median', name: 'Peer median', median: true }].concat(chosenCalc.map(x => ({ key: x.p.id, name: x.p.name, p: x.p, s: x.s, colour: x.colour })));
+    const repSame = (p, k) => k !== 'ytd' || !ref || S.figurePeriod(p, 'ytd') === ref;
+    const repOf = (c, k) => {
+      if (c.taranis) { const v = k === 'max_dd' ? null : k === 'ytd' ? o.ytd : tv[k]; return S.isNum(v) ? { v: Number(v), title: k === 'ytd' ? 'Official YTD' + (o.basis ? ': ' + o.basis : '') : 'Reported' } : null; }
+      if (c.median) { const sm = S.summary(rows.filter(p => repSame(p, k)).map(p => p[k])); return sm ? { v: sm.p50, title: 'Median of the ' + sm.n + ' of ' + rows.length + ' universe funds with this figure' + (k === 'ytd' && ref ? ' to ' + monthName(ref) : ''), n: sm.n } : null; }
+      if (!S.isNum(c.p[k])) return null;
+      const same = repSame(c.p, k);
+      return { v: Number(c.p[k]), title: k === 'ytd' ? 'YTD to ' + (S.figurePeriod(c.p, 'ytd') ? monthName(S.figurePeriod(c.p, 'ytd')) : 'an unknown month') : k === 'max_dd' ? 'Reported for the fund\'s own period' : 'Reported', other: !same };
+    };
+    const calcOf = (c, k) => {
+      if (c.median) { const sm = S.summary(peerCalc.map(x => x.s[k])); return sm ? { v: sm.p50, title: 'Median of ' + sm.n + ' funds with every month of ' + span, n: sm.n } : null; }
+      return c.s && S.isNum(c.s[k]) ? { v: c.s[k], title: 'From ' + c.s.months + ' months' } : null;
+    };
+    const tb = el('tbody'), tRep = {}, tCalc = {};
+    const cell = (c, x, kind, fmt, base, diff, why) => {
+      if (!x) return el('td', { class: 'num' + (c.taranis ? ' pa-t' : '') }, val(NA, null, why || 'Not available'));
+      const text = fmt === 'u' ? fu(x.v) : fmt === 'ratio' ? fr(x.v) : fp(x.v, 2);
+      const d = diff && !c.taranis && base && !x.other ? (x.v - base.v) * 100 : null;
+      return el('td', { class: 'num' + (c.taranis ? ' pa-t' : '') }, val(text, kind, x.title, fmt ? '' : toneOf(x.v)), x.n ? el('div', { class: 'pz-muted pa-small' }, 'n = ' + x.n) : null,
+        x.other ? el('div', { class: 'pa-small pa-warn' }, 'other period: no difference shown') : null,
+        d === null ? null : el('div', { class: 'pz-diff ' + ((fmt === 'u' ? -d : d) < 0 ? 'neg' : 'pos') }, (Math.abs(d) < 0.05 ? '0.0' : (d > 0 ? '+' : '') + d.toFixed(1)) + ' pts vs Taranis'));
+    };
+    const band = (text) => tb.appendChild(el('tr', { class: 'pa-band' }, el('th', { scope: 'rowgroup', colspan: String(cols.length + 1) }, text)));
+    band('Reported by the source (R)');
+    for (const [k, label] of REP_ROWS) {
+      const base = repOf(cols[0], k);
+      tb.appendChild(el('tr', null, el('th', { scope: 'row' }, label, ' ', tag('r')), cols.map(c => cell(c, repOf(c, k), 'r', null, base, k !== 'max_dd', c.taranis && k === 'max_dd' ? 'Taranis\'s drawdown is calculated from its months (below)' : 'Not reported'))));
+    }
+    band('Calculated from monthly returns (C), ' + (span || 'no period'));
+    for (const [k, label, fmt] of [['total', 'Return over the period'], ['annReturn', 'Annualised return'], ['vol', 'Volatility (annualised)', 'u'], ['maxDD', 'Max drawdown'], ['currentDD', 'Current drawdown'], ['sharpe', 'Sharpe ratio', 'ratio']]) {
+      const base = calcOf(cols[0], k);
+      tb.appendChild(el('tr', null, el('th', { scope: 'row' }, label, ' ', tag('c')), cols.map(c => cell(c, calcOf(c, k), 'c', fmt, base, k !== 'sharpe', c.median ? 'Fewer than one fund with every month' : (c.s && (c.s.why[k === 'annReturn' ? 'annReturn' : k] || c.s.why.all)) || 'Not available'))));
+    }
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table pa-main' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Figure'),
+      cols.map(c => el('th', { scope: 'col', class: 'num' + (c.taranis ? ' pz-col-t' : '') }, c.colour ? el('i', { class: 'pz-dot', style: 'background:' + c.colour }) : null, c.median ? 'Peer median (' + bucketWords() + ')' : c.name,
+        c.p ? el('button', { type: 'button', class: 'pz-x', 'aria-label': 'Remove ' + c.name + ' from the comparison', onclick: () => { setF('cmp', (F().cmp || []).filter(x => x !== c.key)); redraw(); } }, '×') : null)))), tb)));
+    host.appendChild(el('p', { class: 'pz-muted' }, 'Differences are in percentage points against Taranis, and only between figures for the same period. Hover a figure for its basis and date.'));
+    // reported returns now: Taranis, the chosen funds (or the universe) and the median
+    const rk = AV.mainKey || 'nov', pool = chosen.length ? chosen : rows, items = pool.filter(p => S.isNum(p[rk]) && repSame(p, rk));
+    const medV = S.summary(rows.filter(p => repSame(p, rk)).map(p => p[rk])), tVal = rk === 'ytd' ? o.ytd : tv[rk], lab = { nov: 'November', sep_nov: 'Sep–Nov', ytd: 'YTD to ' + (ref ? monthName(ref) : NA), r2025: '2025' }[rk];
+    host.append(el('h3', { class: 'pz-h3' }, 'Reported returns'), el('div', { class: 'pa-ctl' }, select('Figure', [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD (same month as Taranis)'], ['r2025', '2025']], rk, (v) => { AV.mainKey = v; redraw(); })),
+      A.chartBox('Reported returns', C.rankedBars({ rows: items, valueKey: rk, labelKey: 'name', idKey: 'id', limit: chosen.length ? 0 : 10, median: medV ? medV.p50 : null,
+        taranis: S.isNum(tVal) ? { label: 'Taranis', value: tVal } : null, title: lab + ': Taranis, ' + (chosen.length ? 'the chosen funds' : 'the best and worst of ' + bucketWords()) + ' and the median', xLabel: lab + ' (%)' }),
+        items.length + ' of ' + pool.length + (chosen.length ? ' chosen funds' : ' universe funds') + ' report this figure' + (rk === 'ytd' ? ' to the same month as Taranis' : '') + '. Dashed line: median of the ' + (medV ? medV.n : 0) + ' universe funds with it.'));
+  }
+
   // ---- 1. Distribution ---------------------------------------------------------------------------------------------------
   const MEASURES = [['nov', 'November', true], ['sep_nov', 'Sep–Nov', true], ['ytd', 'YTD', true], ['r2025', '2025', true], ['ann3y', '3Y annualised', true], ['max_dd', 'Max drawdown', true]];
   function distribution(host) {
@@ -152,44 +342,74 @@
       const st = S.standing(taranisV, items.map(x => x.v), hib);
       box.push({ key, label, summary, points: items, taranis: taranisV, standing: st, tag: tagText, taranisNote, fmt });
       table.appendChild(el('tr', null, el('th', { scope: 'row' }, label, ' ', tag(kind)),
-        el('td', { class: 'num' }, summary ? String(summary.n) : '0'),
+        el('td', { class: 'num' }, summary ? String(summary.n) : '0'), el('td', { class: 'num pz-muted' }, String(rows.length - (summary ? summary.n : 0))),
         ...['p5', 'p25', 'p50', 'p75', 'p95'].map(k => el('td', { class: 'num ' + (fmt === 'u' ? '' : toneOf(summary && summary[k])) }, summary ? (fmt === 'u' ? fu(summary[k]) : fp(summary[k])) : NA)),
         el('td', { class: 'num pa-t' }, S.isNum(taranisV) ? (fmt === 'u' ? fu(taranisV) : fp(taranisV, 2)) : el('span', { class: 'pa-na', title: taranisNote || '' }, NA)),
-        el('td', { class: 'num' }, st ? st.percentile + 'th' : NA), el('td', { class: 'num' }, st ? 'Q' + st.quartile : NA),
+        el('td', { class: 'num' }, st ? ord(st.percentile) : NA), el('td', { class: 'num' }, st ? 'Q' + st.quartile : NA),
         el('td', { class: 'pz-muted' }, tagText || '')));
     };
+    host.appendChild(periodControl());
+    if (win) {
+      const figs = (what) => rows.map(p => ({ p, f: periodFigure(p.id, win, what) })).filter(x => S.isNum(x.f.v));
+      const mix = (xs) => { const c = xs.filter(x => x.f.kind === 'c').length; return c === xs.length ? 'c' : c ? 'cr' : 'r'; };
+      const kindNote = (xs) => { const c = xs.filter(x => x.f.kind === 'c').length; return c + ' calculated, ' + (xs.length - c) + ' reported for exactly this period'; };
+      const tot = figs('total'), tt = periodFigure('taranis', win, 'total');
+      addRow('ptot', 'Return, ' + spanOf(win), tot.map(x => ({ id: x.p.id, label: x.p.name, v: x.f.v })), tt.v, mix(tot) === 'r' ? 'r' : 'c', kindNote(tot), tt.why, null, true);
+      if (win.months >= 12) { const an = figs('ann'), ta = periodFigure('taranis', win, 'ann'); addRow('pann', 'Annualised return', an.map(x => ({ id: x.p.id, label: x.p.name, v: x.f.v })), ta.v, mix(an) === 'r' ? 'r' : 'c', kindNote(an), ta.why, null, true); }
+      const ts = statsOver('taranis', win);
+      const vols = rows.map(p => ({ p, s: statsOver(p.id, win) })).filter(x => S.isNum(x.s.vol)).map(x => ({ id: x.p.id, label: x.p.name, v: x.s.vol }));
+      addRow('vol', 'Volatility, ' + spanOf(win), vols, ts.vol, 'c', 'lower is better; needs 6 months or more', ts.why.vol || ts.why.all, 'u', false);
+      const dds = rows.map(p => ({ p, s: statsOver(p.id, win) })).filter(x => S.isNum(x.s.maxDD)).map(x => ({ id: x.p.id, label: x.p.name, v: x.s.maxDD }));
+      addRow('pmdd', 'Max drawdown, ' + spanOf(win), dds, ts.maxDD, 'c', 'from monthly returns over the period', ts.why.all, null, true);
+    }
     for (const [k, label] of MEASURES) {
       let items = rows.filter(p => S.isNum(p[k])), note = '';
       if (k === 'ytd' && AV.sameYtd && refMonth) { const before = items.length; items = items.filter(p => S.figurePeriod(p, 'ytd') === refMonth); note = 'to ' + monthName(refMonth) + (before - items.length ? '; ' + (before - items.length) + ' other months left out' : ''); }
       if (k === 'max_dd') note = 'each fund\'s own period';
       if (k === 'ann3y') note = 'to each fund\'s date';
       const tvK = k === 'max_dd' ? null : tv[k];
-      addRow(k, label, items.map(p => ({ id: p.id, label: p.name, v: Number(p[k]) })), tvK, 'r', note,
+      addRow(k, label + ' (reported, fixed period)', items.map(p => ({ id: p.id, label: p.name, v: Number(p[k]) })), tvK, 'r', note,
         k === 'max_dd' ? 'Not ranked: other periods' : 'Taranis has no ' + label + ' figure.', null, true);
     }
-    // calculated over the chosen period, from monthly returns
-    if (win) {
-      const items = rows.map(p => ({ p, s: statsOver(p.id, win) })).filter(x => S.isNum(x.s.total)).map(x => ({ id: x.p.id, label: x.p.name, v: x.s.total }));
-      const ts = statsOver('taranis', win);
-      addRow('per', 'Period return', items, ts.total, 'c', monthName(win.from) + ' to ' + monthName(win.to) + ', compounded', ts.why.all || 'No Taranis months for this period.', null, true);
-      const vols = rows.map(p => ({ p, s: statsOver(p.id, win) })).filter(x => S.isNum(x.s.vol)).map(x => ({ id: x.p.id, label: x.p.name, v: x.s.vol }));
-      addRow('vol', 'Volatility', vols, ts.vol, 'c', monthName(win.from) + ' to ' + monthName(win.to) + '; lower is better', ts.why.vol || ts.why.all, 'u', false);
-    }
+    // (the period rows come first, above; these are the reported figures for fixed periods)
     const ctl = el('div', { class: 'pa-ctl' });
     const same = el('input', { type: 'checkbox', id: 'pa-same' }); same.checked = AV.sameYtd; same.addEventListener('change', () => { AV.sameYtd = same.checked; redraw(); });
     ctl.appendChild(el('label', { class: 'pa-check', for: 'pa-same' }, same, ' YTD: same reporting month as Taranis only (' + (refMonth ? monthName(refMonth) : NA) + ')'));
-    host.append(ctl, A.chartBox('Distribution', C.boxWhisker({ rows: box, title: 'Where Taranis stands in the ' + rows.length + ' filtered peers', asOf: latestMonth() ? monthName(latestMonth()) : '' }),
+    host.append(ctl, A.chartBox('Distribution', C.boxWhisker({ rows: box, title: 'Where Taranis stands in ' + bucketWords() + ' (' + rows.length + ' funds)', asOf: latestMonth() ? monthName(latestMonth()) : '' }),
       'Whiskers: 5th to 95th percentile; box: 25th to 75th; line: median. Rows with no peer figure are left out. Click a dot to open the fund.'),
-      el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table' }, el('thead', null, el('tr', null, ['Measure', 'Peers', '5th', '25th', 'Median', '75th', '95th', 'Taranis', 'Percentile', 'Quartile', 'Basis'].map((h, i) => el('th', { scope: 'col', class: i && i < 10 ? 'num' : null }, h)))), table)));
+      el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table' }, el('thead', null, el('tr', null, ['Measure', 'Peers', 'Left out', '5th', '25th', 'Median', '75th', '95th', 'Taranis', 'Percentile', 'Quartile', 'Basis'].map((h, i) => el('th', { scope: 'col', class: i && i < 11 ? 'num' : null, title: h === 'Left out' ? 'Funds in the universe without a comparable figure (none, or another period)' : null }, h)))), table)));
+    const qWord = (q) => ({ 1: 'top quartile', 2: 'second quartile (above the median)', 3: 'third quartile (below the median)', 4: 'bottom quartile' })[q];
+    const reads = box.filter(b => b.standing && b.summary).map(b => {
+      const lower = b.fmt === 'u', d = (b.taranis - b.summary.p50) * 100, better = lower ? d < 0 : d > 0, f2 = (v) => (lower ? fu(v) : fp(v, 2));
+      return el('li', null, el('b', null, b.label), ': Taranis ' + f2(b.taranis) + ' against a median of ' + f2(b.summary.p50) + ' (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' pts, '
+        + (Math.abs(d) < 0.05 ? 'level with' : better ? 'better than' : 'worse than') + ' the median) · ' + ord(b.standing.percentile) + ' percentile · ' + qWord(b.standing.quartile) + ' · among ' + b.summary.n + ' funds');
+    });
+    host.appendChild(el('div', { class: 'card pa-card' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Where Taranis stands in ' + bucketWords()),
+      reads.length ? el('ul', { class: 'pa-read' }, reads) : el('p', { class: 'pz-muted' }, 'Taranis cannot be placed on any measure: no comparable peer figures in this universe.'),
+      el('details', { class: 'pa-how' }, el('summary', null, 'What the percentiles mean'), el('ul', null,
+        el('li', null, '5th percentile: only 5% of the peers have a lower figure: the weak end of the group.'),
+        el('li', null, '25th percentile: a quarter of the peers are below it. 75th: three quarters are below it. The box in the chart spans the middle half of the peers.'),
+        el('li', null, 'Median (50th): half the peers are above it, half below.'),
+        el('li', null, '95th percentile: only 5% of the peers have a higher figure: the strong end.'),
+        el('li', null, 'Taranis\'s percentile: the share of peers it does better than (100 = best; for volatility and drawdown, lower is better). Top quartile = better than 75% of the peers; bottom quartile = worse than 75%.'),
+        el('li', null, 'Only funds with a figure for the same period count. "Left out" is the number of universe funds without one.')))));
     // ranking for one measure (the earlier Charts tab's ranking, kept)
-    const k = AV.distKey, items = rows.filter(p => S.isNum(p[k]) && (k !== 'ytd' || !AV.sameYtd || !refMonth || S.figurePeriod(p, 'ytd') === refMonth));
-    const r = P.rankAmong(k === 'max_dd' ? null : tv[k], items.map(p => p[k]));
-    host.append(el('h3', { class: 'pz-h3' }, 'Ranking'), el('div', { class: 'pa-ctl' }, select('Measure', MEASURES.map(m => [m[0], m[1]]), k, (v) => { AV.distKey = v; redraw(); })),
+    const k = MEASURES.some(m => m[0] === AV.distKey) ? AV.distKey : 'ptot';
+    let items, tVal, label;
+    if (k === 'ptot') {
+      items = win ? rows.map(p => ({ id: p.id, name: p.name, _v: periodFigure(p.id, win, 'total').v })).filter(x => S.isNum(x._v)) : [];
+      tVal = win ? periodFigure('taranis', win, 'total').v : null; label = 'Return, ' + spanOf(win);
+    } else {
+      items = rows.filter(p => S.isNum(p[k]) && (k !== 'ytd' || !AV.sameYtd || !refMonth || S.figurePeriod(p, 'ytd') === refMonth)).map(p => ({ id: p.id, name: p.name, _v: Number(p[k]) }));
+      tVal = k === 'max_dd' ? null : tv[k]; label = MEASURES.find(m => m[0] === k)[1] + ' (reported)';
+    }
+    const r = P.rankAmong(tVal, items.map(x => x._v));
+    host.append(el('h3', { class: 'pz-h3' }, 'Ranking'), el('div', { class: 'pa-ctl' }, select('Measure', [['ptot', 'Return over the chosen period (' + spanOf(win) + ')']].concat(MEASURES.map(m => [m[0], m[1] + ' (reported)'])), k, (v) => { AV.distKey = v; redraw(); })),
       el('div', { class: 'pz-charts' },
-        A.chartBox('Ranking', C.rankedBars({ rows: items, valueKey: k, labelKey: 'name', idKey: 'id', limit: 12, taranis: k !== 'max_dd' && S.isNum(tv[k]) ? { label: 'Taranis', value: tv[k] } : null,
-          median: P.median(items.map(p => p[k])), title: MEASURES.find(m => m[0] === k)[1] + ': best and worst of the filtered peers', xLabel: 'Return (%)' }),
-          r ? 'Taranis ranks ' + r.rank + ' of ' + r.of + '.' : 'Taranis is not ranked on this measure.'),
-        A.chartBox('Histogram', C.histogram({ values: items.map(p => p[k]), taranis: k === 'max_dd' ? null : tv[k], title: MEASURES.find(m => m[0] === k)[1] + ': how the peers spread', xLabel: 'Return (%)' }))));
+        A.chartBox('Ranking', C.rankedBars({ rows: items, valueKey: '_v', labelKey: 'name', idKey: 'id', limit: 12, taranis: S.isNum(tVal) ? { label: 'Taranis', value: tVal } : null,
+          median: P.median(items.map(x => x._v)), title: label + ': best and worst of ' + bucketWords(), xLabel: label + ' (%)' }),
+          (r ? 'Taranis ranks ' + r.rank + ' of ' + r.of + '. ' : 'Taranis is not ranked on this measure. ') + items.length + ' of ' + rows.length + ' universe funds have the figure.'),
+        A.chartBox('Histogram', C.histogram({ values: items.map(x => x._v), taranis: tVal, title: label + ': how the peers spread', xLabel: label + ' (%)' }))));
   }
 
   // ---- 2. Risk and return ------------------------------------------------------------------------------------------------
@@ -197,6 +417,7 @@
     const rows = universe(), win = periodOf('per');
     const calc = win ? rows.map(p => ({ p, s: statsOver(p.id, win) })).filter(x => S.isNum(x.s.vol) && S.isNum(x.s.total)) : [];
     const ts = win ? statsOver('taranis', win) : S.stats([]);
+    host.appendChild(periodControl());
     const annual = win && S.monthsBetween(win.from, win.to).length >= S.MIN_ANN;
     const mode = AV.riskMode || (calc.length >= 2 ? 'calc' : 'reported');
     host.appendChild(el('div', { class: 'pa-ctl' }, select('Show', [['calc', 'Volatility vs return (calculated, same period)'], ['reported', 'Max drawdown vs 3Y annualised return (reported)']], mode, (v) => { AV.riskMode = v; redraw(); })));
@@ -204,9 +425,11 @@
       if (calc.length < 2) host.appendChild(el('div', { class: 'card pa-empty', role: 'note' }, el('b', null, 'Not enough monthly returns for this chart. '),
         'It needs at least two funds with every month of ' + (win ? win.label.toLowerCase() + ' (' + monthName(win.from) + ' to ' + monthName(win.to) + ')' : 'the period') + ' stored. Now: ' + calc.length + ' of ' + rows.length + ' filtered peers'
         + (S.isNum(ts.vol) ? ', and Taranis' : '') + '. No peer has a reported volatility either (0 of ' + D().peers.length + '). Import monthly returns in the Import tab, or show the reported view above.'));
-      const pts = calc.map(x => ({ id: x.p.id, name: x.p.name, bucket: x.p.bucket, x: x.s.vol, y: annual ? x.s.annReturn : x.s.total, rr: x.s.vol > 0 ? (annual ? x.s.annReturn : x.s.total) / x.s.vol : null }));
-      host.appendChild(A.chartBox('Risk and return', C.scatter({ rows: pts, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', xFmt: 'u',
-        taranis: S.isNum(ts.vol) ? { label: 'Taranis', x: ts.vol, y: annual ? ts.annReturn : ts.total } : null,
+      const tipOf = (name, bucket, st, rep) => [name, 'TMS bucket: ' + (bucket || 'Not classified'), (annual ? 'Annualised return: ' + fp(st.annReturn) : 'Return over the period: ' + fp(st.total)), 'Annualised volatility: ' + fu(st.vol),
+        'Max drawdown: ' + (S.isNum(st.maxDD) ? fp(st.maxDD) + ' (calculated)' : S.isNum(rep) ? fp(rep) + ' (reported, own period)' : NA)].join('\n');
+      const pts = calc.map(x => ({ id: x.p.id, name: x.p.name, bucket: x.p.bucket, x: x.s.vol, y: annual ? x.s.annReturn : x.s.total, rr: x.s.vol > 0 ? (annual ? x.s.annReturn : x.s.total) / x.s.vol : null, tip: tipOf(x.p.name, x.p.bucket, x.s, x.p.max_dd) }));
+      host.appendChild(A.chartBox('Risk and return', C.scatter({ rows: pts, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', xFmt: 'u', tipKey: 'tip',
+        taranis: S.isNum(ts.vol) ? { label: 'Taranis', x: ts.vol, y: annual ? ts.annReturn : ts.total, tip: tipOf('Taranis (benchmark)', 'benchmark', ts, null).replace('TMS bucket: benchmark\n', '') } : null,
         title: 'Volatility vs ' + (annual ? 'annualised return' : 'return') + ', ' + (win ? monthName(win.from) + ' to ' + monthName(win.to) : ''), xLabel: 'Annualised volatility (%)', yLabel: (annual ? 'Annualised return' : 'Return over the period') + ' (%)' }),
         'Calculated from monthly returns over the same months for every fund. ' + (S.isNum(ts.vol) ? (ts.shortHistory ? 'Taranis: from ' + ts.months + ' months, a short history. ' : '') : 'Taranis: ' + (ts.why.vol || ts.why.all || 'no figure') + ' ') + 'Up and to the left is better. Click a point to open the fund.'));
       const best = pts.filter(x => S.isNum(x.rr)).sort((a, b) => b.rr - a.rr).slice(0, 8);
@@ -216,8 +439,9 @@
             el('td', { class: 'num ' + toneOf(x.y) }, fp(x.y)), el('td', { class: 'num' }, fu(x.x)), el('td', { class: 'num' }, fr(x.rr)),
             el('td', null, el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { addToCompare(x.id); redraw(); } }, '+ Compare'))))))));
     } else {
-      const pts = rows.filter(p => S.isNum(p.ann3y) && S.isNum(p.max_dd)).map(p => ({ id: p.id, name: p.name, bucket: p.bucket, x: Math.abs(Number(p.max_dd)), y: Number(p.ann3y) }));
-      host.appendChild(A.chartBox('Drawdown and return', C.scatter({ rows: pts, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', xFmt: 'u',
+      const pts = rows.filter(p => S.isNum(p.ann3y) && S.isNum(p.max_dd)).map(p => ({ id: p.id, name: p.name, bucket: p.bucket, x: Math.abs(Number(p.max_dd)), y: Number(p.ann3y),
+        tip: [p.name, 'TMS bucket: ' + (p.bucket || 'Not classified'), '3Y annualised return: ' + fp(p.ann3y) + ' (reported)', 'Max drawdown: ' + fp(p.max_dd) + ' (reported, own period)', 'Volatility: ' + (S.isNum(p.vol_ann) ? fu(p.vol_ann) : 'not reported'), p.as_of ? 'As of ' + p.as_of : null].filter(Boolean).join('\n') }));
+      host.appendChild(A.chartBox('Drawdown and return', C.scatter({ rows: pts, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', xFmt: 'u', tipKey: 'tip',
         title: 'Max drawdown vs 3Y annualised return (reported)', xLabel: 'Max drawdown, depth (%)', yLabel: '3Y annualised return (%)' }),
         pts.length + ' of ' + rows.length + ' filtered peers report both. Reported figures: each fund\'s drawdown covers its own period (see its basis), so this is indicative. Taranis has no 3-year figure, so it is not plotted. Up and to the left is better.'));
     }
@@ -226,9 +450,15 @@
   // ---- 3. Drawdowns ------------------------------------------------------------------------------------------------------
   function drawdownView(host) {
     const win = periodOf('per'), chosen = (F().cmp || []).map(id => D().byId.get(id)).filter(Boolean);
+    host.appendChild(periodControl());
     let funds = chosen.length ? chosen : universe().filter(p => statsOver(p.id, win).total !== null).slice(0, 6);
     const list = [{ id: 'taranis', name: 'Taranis', taranis: true }].concat(funds.map(p => ({ id: p.id, name: p.name, p })));
     const st = list.map(f => Object.assign(f, { s: statsOver(f.id, win) }));
+    host.appendChild(el('details', { class: 'card pa-card pa-how', open: true }, el('summary', null, 'How to read drawdowns'), el('ul', null,
+      el('li', null, 'A drawdown is the fall from the highest value reached so far to a later low, in %. 0% means the fund is at a new high.'),
+      el('li', null, 'The deeper a line goes, the bigger the loss from the peak. The time it stays below 0% is how long the fund was "under water".'),
+      el('li', null, 'Duration: months from the peak to the lowest point. Recovery: months from the lowest point back to the previous peak. Current: where the fund stands now against its peak.'),
+      el('li', null, 'A path is drawn only from actual monthly returns. A single reported maximum drawdown is shown in the table, never turned into a path.'))));
     host.appendChild(el('p', { class: 'pz-muted' }, chosen.length ? 'Taranis and the ' + cnt(chosen.length, 'fund') + ' in the comparison.' : 'Taranis and up to six filtered peers with monthly returns for the period. Choose funds for the comparison to see those instead.'));
     const periods = win ? S.monthsBetween(win.from, win.to) : [];
     host.appendChild(A.chartBox('Drawdowns', C.lines({ periods, area: true, series: st.filter(f => f.s.ddPath).map(f => ({ id: f.id, label: f.name, taranis: f.taranis, points: f.s.ddPath })),
@@ -267,132 +497,194 @@
     }).filter(r => r.taranis || r.have).map(r => r);
   }
   function heatmapView(host) {
-    const win = periodOf('per', '12m');
+    const latest = latestMonth(), stored = new Set();
+    for (const m of monthsOf('taranis')) stored.add(m.period.slice(0, 4));
+    for (const p of universe()) for (const m of monthsOf(p.id)) stored.add(m.period.slice(0, 4));
+    const years = [...stored].sort().reverse(), yr = years.includes(AV.heatYear) ? AV.heatYear : '';
+    const pwin = periodOf('per', '1y');
+    const win = yr ? { key: 'year', from: yr + '-01', to: latest && latest.slice(0, 4) === yr ? latest : yr + '-12' } : pwin;
+    host.appendChild(periodControl('1y'));
+    const q = el('input', { class: 'search', type: 'search', id: 'pa-heat-q', placeholder: 'Search a fund', 'aria-label': 'Search a fund in the heatmap' }); q.value = AV.heatQ || '';
+    let tmr = null; q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => { AV.heatQ = q.value; redraw(); }, 300); });
+    host.appendChild(el('div', { class: 'pa-ctl' },
+      select('Months shown', [['', 'The measurement period (' + spanOf(pwin) + ')']].concat(years.map(y => [y, 'Calendar year ' + y])), yr, (v) => { AV.heatYear = v; redraw(); }),
+      select('Sort', [['desc', 'Return over the months shown, highest first'], ['asc', 'Return over the months shown, lowest first'], ['name', 'Fund name']], AV.heatSort || 'desc', (v) => { AV.heatSort = v; redraw(); }),
+      el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Fund'), q)));
     if (!win) return host.appendChild(empty('No monthly returns stored', 'Import monthly returns in the Import tab.'));
-    const pool = universe(), sel = new Set(F().cmp || []);
-    const ids = ['taranis'].concat(pool.filter(p => D().months && D().months.has(p.id)).map(p => p.id));
+    const pool = universe(), sel = new Set(F().cmp || []), t = (AV.heatQ || '').toLowerCase();
+    const withM = pool.filter(p => D().months && D().months.has(p.id));
+    const ids = ['taranis'].concat(withM.filter(p => !t || (p.name + ' ' + (p.manager || '')).toLowerCase().includes(t)).map(p => p.id));
     let rows = heatRows(ids, win);
-    const tRow = rows.find(r => r.taranis), others = rows.filter(r => !r.taranis).sort((a, b) => (sel.has(b.id) - sel.has(a.id)) || ((S.isNum(b.total) ? b.total : -9) - (S.isNum(a.total) ? a.total : -9)));
+    const tRow = rows.find(r => r.taranis) || heatRows(['taranis'], win)[0];
+    const val0 = (r) => (S.isNum(r.total) ? r.total : null), srt = AV.heatSort || 'desc';
+    const others = rows.filter(r => !r.taranis).sort((a2, b2) => (sel.has(b2.id) - sel.has(a2.id)) || (srt === 'name' ? String(a2.label).localeCompare(String(b2.label))
+      : (val0(a2) === null) - (val0(b2) === null) || (srt === 'asc' ? val0(a2) - val0(b2) : val0(b2) - val0(a2))));
     const cap = 30, shown = AV.heatAll ? others : others.slice(0, cap);
     rows = [tRow].concat(shown);
-    const periods = S.monthsBetween(win.from, win.to), years = [...new Set(rows.flatMap(r => r.years.map(y => y.year)))].sort().slice(-3);
-    const noMonths = pool.length - others.length;
-    host.appendChild(A.chartBox('Monthly returns', C.heatmap({ rows, periods, years, title: 'Monthly returns, ' + monthName(win.from) + ' to ' + monthName(win.to), asOf: monthName(win.to) }),
-      'Sorted by the return over the period (funds in the comparison first). ' + (noMonths ? noMonths + ' of the ' + pool.length + ' filtered peers have no monthly returns stored and are not shown. ' : '')
-      + 'Year columns: compounded from the months when the year is complete; * = partial year; a reported 2025 figure is used when the months are not stored.'));
+    const periods = S.monthsBetween(win.from, win.to), yrs = yr ? [yr] : [...new Set(rows.flatMap(r => r.years.map(y => y.year)))].sort().slice(-3);
+    host.appendChild(A.chartBox('Monthly returns', C.heatmap({ rows, periods, years: yrs, title: 'Monthly returns, ' + spanOf(win) + ' · ' + bucketWords(), asOf: monthName(win.to) }),
+      'One row per fund, one column per month: the actual monthly return (hover a cell for the exact figure). Hatched = no figure stored, never 0. Taranis is outlined in amber. '
+      + 'Sorted by the return over the months shown (funds in the comparison first; funds without every month last). Year columns: compounded from the months; * = partial year; a reported 2025 figure is used when its months are not stored. '
+      + (pool.length - withM.length ? (pool.length - withM.length) + ' of the ' + pool.length + ' universe funds have no monthly returns stored and are not listed.' : '')));
     if (others.length > cap) host.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { AV.heatAll = !AV.heatAll; redraw(); } }, AV.heatAll ? 'Show the first ' + cap : 'Show all ' + others.length + ' funds'));
   }
 
-  // ---- 5. Leaderboard ----------------------------------------------------------------------------------------------------
-  // trailing figures for the leaderboard: the latest run of consecutive months, up to 36
-  function trailing(id) {
-    const run = S.latestRun(monthsOf(id)), last36 = run.slice(-36), last12 = run.slice(-12);
-    return { s36: S.stats(last36, { rf: AV.rf }), r12: last12.length === 12 ? S.compound(last12.map(m => m.value)) : null, run };
-  }
+  // ---- 5. Leaderboard (16 Dec 2026: ranked over the chosen period) -----------------------------------------------------
+  // Period columns are calculated over the chosen window from monthly returns (C), or, when a fund has no months, taken from a
+  // reported figure that covers exactly that window (R). Reported-only columns keep each fund's own date. A column is ranked
+  // only among figures for the same period (its "per" key); a figure for another or unknown period is listed, unranked.
   const LCOLS = [
-    { k: 'ytd', label: 'YTD', hib: true }, { k: 'r1y', label: '1 year', hib: true }, { k: 'r2025', label: '2025', hib: true }, { k: 'ann3y', label: '3Y ann.', hib: true },
-    { k: 'si', label: 'Since inception', hib: true }, { k: 'vol', label: 'Volatility', hib: false, u: true }, { k: 'mdd', label: 'Max DD', hib: true }, { k: 'sharpe', label: 'Sharpe', hib: true, ratio: true },
-    { k: 'aum', label: 'AUM', hib: true, money: true }];
-  function lrow(p, isT) {
-    const tr = trailing(isT ? 'taranis' : p.id), s = tr.s36, out = {};
-    const b = isT ? T().b : null, o = official();
-    const R = (v, title) => (S.isNum(v) ? { v: Number(v), kind: 'r', title } : null), Cc = (v, title) => (S.isNum(v) ? { v: Number(v), kind: 'c', title } : null);
+    { k: 'aum', label: 'AUM', hib: true, money: true, grp: 'Size' },
+    { k: 'ptot', label: 'Return', hib: true, grp: 'Chosen period' }, { k: 'pann', label: 'Annualised', hib: true, grp: 'Chosen period' },
+    { k: 'pvol', label: 'Volatility', hib: false, u: true, grp: 'Chosen period' }, { k: 'pmdd', label: 'Max DD', hib: true, grp: 'Chosen period' },
+    { k: 'psh', label: 'Sharpe', hib: true, ratio: true, grp: 'Chosen period' },
+    { k: 'ytd', label: 'YTD', hib: true, grp: 'Reported' }, { k: 'r1y', label: '1 year', hib: true, grp: 'Reported' }, { k: 'ann3y', label: '3Y ann.', hib: true, grp: 'Reported' },
+    { k: 'si', label: 'Since inception', hib: true, grp: 'Reported' }];
+  const winKey = (w) => (w ? w.from + '..' + w.to : null);
+  function perLabel(per) {
+    if (!per) return 'Own or unknown period';
+    if (per === 'snapshot') return 'Latest figure';
+    if (/^\d{4}-\d{2}\.\.\d{4}-\d{2}$/.test(per)) { const [x, y] = per.split('..'); return x === y ? monthName(x) : monthName(x) + ' to ' + monthName(y); }
+    if (/^\d{4}-\d{2}$/.test(per)) return 'To ' + monthName(per);
+    return per;
+  }
+  function lrow(p, isT, win) {
+    const id = isT ? 'taranis' : p.id, st = statsOver(id, win, AV.rf), out = {}, wk = winKey(win), o = official();
+    const R = (v, title, per) => (S.isNum(v) ? { v: Number(v), kind: 'r', title, per: per === undefined ? null : per } : null);
+    const Cc = (v, title) => (S.isNum(v) ? { v: Number(v), kind: 'c', title, per: wk } : null);
+    const from = 'From ' + st.months + ' months, ' + perLabel(wk);
+    const ft = periodFigure(id, win, 'total'), fa = periodFigure(id, win, 'ann');
+    out.ptot = S.isNum(ft.v) ? { v: ft.v, kind: ft.kind, title: ft.title + (ft.kind === 'c' ? ', compounded' : ''), per: wk } : null;
+    out.pann = S.isNum(fa.v) ? { v: fa.v, kind: fa.kind, title: fa.title, per: wk } : null; out.pvol = Cc(st.vol, from + (st.shortHistory ? ': a short history' : ''));
+    out.pmdd = Cc(st.maxDD, from); out.psh = Cc(st.sharpe, from + ', risk-free ' + (AV.rf * 100).toFixed(1) + '%');
+    const why = st.why.all || 'Not enough months';
+    out._why = { ptot: ft.why || why, pann: fa.why || st.why.annReturn || why, pvol: st.why.vol || why, pmdd: why, psh: st.why.sharpe || why };
     if (isT) {
-      out.ytd = R(o.ytd, 'Official YTD' + (o.basis ? ': ' + o.basis : ''));
-      out.r1y = Cc(tr.r12, 'Last 12 months compounded'); out.r2025 = R(b.r2025); out.ann3y = R(b.ann3y);
-      out.si = R(b.since_inception, 'Reported since inception');
-      out.vol = Cc(s.vol, s.shortHistory ? 'From ' + s.months + ' months: a short history' : 'From ' + s.months + ' months');
-      out.mdd = Cc(s.maxDD, s.ddTrough ? monthName(s.ddPeak) + ' to ' + monthName(s.ddTrough) + ', from ' + s.months + ' months' : null);
-      out.sharpe = Cc(s.sharpe, 'From ' + s.months + ' months, risk-free ' + (AV.rf * 100).toFixed(1) + '%');
-      out.aum = R(T().values.aum, 'As of ' + (b.aum_as_of || NA));
-      out._why = { vol: s.why.vol || s.why.all, sharpe: s.why.sharpe || s.why.all, r1y: tr.run.length < 12 ? 'Needs 12 consecutive months (' + tr.run.length + ' stored).' : null };
+      const b = T().b;
+      out.ytd = R(o.ytd, 'Official YTD' + (o.basis ? ': ' + o.basis : ''), S.toMonth(o.period));
+      out.r1y = R(b.return_1y, 'Reported 1-year', S.toMonth(b.as_of)); out.ann3y = R(b.ann3y, 'Reported 3-year annualised', S.toMonth(b.as_of));
+      out.si = R(b.since_inception, 'Reported since inception (each fund\'s own start)', null);
+      out.aum = R(T().values.aum, 'AUM as of ' + (b.aum_as_of || NA), 'snapshot');
+      out._asof = { aum: b.aum_as_of || NA };
       return out;
     }
-    const asof = (k) => [p.ytd_basis ? 'Basis: ' + p.ytd_basis : null, p.as_of ? 'as of ' + p.as_of : null, p.source_name ? 'source: ' + p.source_name : null].filter(Boolean).join(', ');
-    out.ytd = R(p.ytd, 'YTD' + (p.ytd_as_of ? ' to ' + p.ytd_as_of : '') + (asof() ? '. ' + asof() : ''));
-    out.r1y = R(p.return_1y, 'Reported 1-year return') || Cc(tr.r12, 'Last 12 months compounded');
-    out.r2025 = R(p.r2025, 'Reported 2025 return'); out.ann3y = R(p.ann3y, 'Reported 3-year annualised' + (p.as_of ? ', as of ' + p.as_of : ''));
-    out.si = R(p.since_inception, 'Reported since inception' + (p.inception ? ' (' + p.inception + ')' : ''));
-    out.vol = R(p.vol_ann, 'Reported annualised volatility') || Cc(s.vol, 'From ' + s.months + ' months');
-    out.mdd = R(p.max_dd, 'Reported' + (p.ytd_basis ? ': ' + p.ytd_basis : '')) || Cc(s.maxDD, 'From ' + s.months + ' months');
-    out.sharpe = Cc(s.sharpe, 'From ' + s.months + ' months, risk-free ' + (AV.rf * 100).toFixed(1) + '%');
-    out.aum = R(A.aumOf(p), A.levelOf(p) ? A.levelOf(p) + '-level AUM' : 'AUM');
-    out._why = { vol: s.why.vol || 'No reported volatility and ' + (s.why.all || 'not enough months'), sharpe: s.why.sharpe || s.why.all || 'Needs 12 months', r1y: 'Not reported; needs 12 consecutive months' };
+    const yp = S.figurePeriod(p, 'ytd');
+    out.ytd = R(p.ytd, 'YTD to ' + (yp ? monthName(yp) : 'an unknown month') + (p.ytd_basis ? '. Basis: ' + p.ytd_basis : ''), yp);
+    out.r1y = R(p.return_1y, 'Reported 1-year return', S.toMonth(p.as_of));
+    out.ann3y = R(p.ann3y, 'Reported 3-year annualised' + (p.as_of ? ', as of ' + p.as_of : ''), S.toMonth(p.as_of));
+    out.si = R(p.since_inception, 'Reported since inception' + (p.inception ? ' (' + p.inception + ')' : ''), null);
+    out.aum = R(A.aumOf(p), (A.levelOf(p) ? A.levelOf(p) + '-level AUM' : 'AUM') + ', as of ' + (p.aum_as_of || p.aum_wi_as_of || 'an unstated date'), 'snapshot');
+    out._asof = { aum: p.aum_as_of || p.aum_wi_as_of || NA };
+    Object.assign(out._why, { ytd: 'Not reported', r1y: 'Not reported', ann3y: 'Not reported', si: 'Not reported', aum: 'No AUM stored' });
     return out;
   }
   function leaderboard(host) {
-    const rows = universe().map(p => ({ p, v: lrow(p, false) })), tRow = { p: null, v: lrow(null, true), taranis: true };
-    const col = LCOLS.find(c => c.k === AV.sort.k) || LCOLS[0], dir = AV.sort.dir;
-    const key = (r) => (r.v[col.k] ? r.v[col.k].v : null);
-    const all = rows.concat([tRow]);
-    const ranked = all.filter(r => S.isNum(key(r))).sort((a, b) => (col.hib ? key(b) - key(a) : key(a) - key(b)));
+    const win = periodOf('per');
+    host.appendChild(periodControl());
+    const rows = universe().map(p => ({ p, v: lrow(p, false, win) })), tRow = { p: null, v: lrow(null, true, win), taranis: true };
+    const col = LCOLS.find(c => c.k === AV.sort.k) || LCOLS[1], dir = AV.sort.dir;
+    const x = (r) => r.v[col.k] || null, key = (r) => (x(r) ? x(r).v : null);
+    const all = rows.concat([tRow]), withV = all.filter(r => S.isNum(key(r)));
+    // the reference period: Taranis's when it has the figure, else the most common one; si and reported drawdowns have none
+    let ref = x(tRow) ? x(tRow).per : null;
+    if (!ref) { const m = new Map(); for (const r of withV) { const pr = x(r).per; if (pr) m.set(pr, (m.get(pr) || 0) + 1); } ref = [...m.entries()].sort((a, b) => b[1] - a[1])[0]; ref = ref ? ref[0] : null; }
+    const cmp = (a, b) => (col.hib ? key(b) - key(a) : key(a) - key(b));
+    const ranked = ref ? withV.filter(r => x(r).per === ref).sort(cmp) : [];
     const rankOf = new Map(ranked.map((r, i) => [r, i + 1]));
-    const ordered = ranked.slice(); if (dir === 'asc') ordered.reverse();
+    const unranked = withV.filter(r => !rankOf.has(r)).sort(cmp);
+    const ord = (l) => (dir === 'asc' ? l.slice().reverse() : l);
     const rest = all.filter(r => !S.isNum(key(r))).sort((a, b) => (a.taranis ? -1 : b.taranis ? 1 : 0) || String(a.p.name).localeCompare(String(b.p.name)));
-    const list = ordered.concat(rest), limit = 50;
+    const list = ord(ranked).concat(ord(unranked), rest), limit = 50;
     const shown = AV.leadAll ? list : list.slice(0, limit).concat(list.slice(limit).filter(r => r.taranis));
     const tr0 = rankOf.get(tRow);
-    host.appendChild(el('p', { role: 'status' }, tr0 ? el('span', null, el('b', null, 'Taranis ranks ' + tr0 + ' of ' + ranked.length), ' by ' + col.label + ' (' + (col.hib ? 'higher' : 'lower') + ' is better) among the filtered funds with a figure.')
-      : el('span', null, 'Taranis has no ' + col.label + ' figure: ' + ((tRow.v._why || {})[col.k] || 'not reported') + '.')));
-    const head = el('tr', null, el('th', { scope: 'col', class: 'num' }, '#'), el('th', { scope: 'col' }, 'Fund'), el('th', { scope: 'col' }, 'Class'),
-      LCOLS.map(c => { const on = c.k === col.k;
-        return el('th', { scope: 'col', class: 'num', 'aria-sort': on ? (dir === 'desc' ? 'descending' : 'ascending') : 'none' },
-          el('button', { type: 'button', class: 'pa-sort' + (on ? ' on' : ''), onclick: () => { AV.sort = { k: c.k, dir: on && dir === 'desc' ? 'asc' : 'desc' }; redraw(); } }, c.label, on ? (dir === 'desc' ? ' ▼' : ' ▲') : '')); }),
-      el('th', { scope: 'col' }, ''));
-    const tb = el('tbody');
-    const inCmp = new Set(F().cmp || []);
+    host.appendChild(el('div', { class: 'card pa-card', role: 'status' },
+      el('p', { class: 'pa-lead-sum' }, tr0 ? el('span', null, el('b', null, 'Taranis ranks ' + tr0 + ' of ' + ranked.length), ' by ' + col.label.toLowerCase() + (col.grp === 'Chosen period' ? ' over ' + perLabel(winKey(win)) : '') + ' (' + (col.hib ? 'higher' : 'lower') + ' is better) in ' + bucketWords() + '.')
+        : el('span', null, el('b', null, 'Taranis is not ranked'), ' by ' + col.label.toLowerCase() + ': ' + String((tRow.v._why || {})[col.k] || (x(tRow) ? 'its figure covers another period' : 'no figure')).replace(/\.+$/, '') + '.')),
+      el('p', { class: 'pz-muted' }, ref ? ranked.length + ' funds with ' + col.label.toLowerCase() + ' for ' + perLabel(ref) + ' are ranked. ' : 'This figure covers each fund\'s own period, so no ranking is made; values are sorted only. ',
+        unranked.length && ref ? unranked.length + ' have it for another or unknown period and are listed after them without a rank. ' : '',
+        (all.length - withV.length) + ' have no figure.')));
+    const sortBtn = (c) => { const on = c.k === col.k;
+      return el('th', { scope: 'col', class: 'num', 'aria-sort': on ? (dir === 'desc' ? 'descending' : 'ascending') : 'none' },
+        el('button', { type: 'button', class: 'pa-sort' + (on ? ' on' : ''), title: (c.grp === 'Chosen period' ? 'Over ' + perLabel(winKey(win)) + '. ' : '') + 'Sort by ' + c.label.toLowerCase(), onclick: () => { AV.sort = { k: c.k, dir: on && dir === 'desc' ? 'asc' : 'desc' }; redraw(); } }, c.label, on ? (dir === 'desc' ? ' ▼' : ' ▲') : '')); };
+    const groups = el('tr', { class: 'pa-grp' }, el('th', { colspan: '4' }, ''), el('th', { class: 'num' }, 'Size'), el('th', { colspan: '5', class: 'pa-grp-c' }, 'Chosen period: ' + perLabel(winKey(win))), el('th', { colspan: '4', class: 'pa-grp-c' }, 'Reported, each to its own date'), el('th', { colspan: '2' }, ''));
+    const head = el('tr', null, el('th', { scope: 'col', class: 'num' }, '#'), el('th', { scope: 'col' }, 'Fund'), el('th', { scope: 'col' }, 'Manager'), el('th', { scope: 'col' }, 'TMS bucket'),
+      LCOLS.map(sortBtn), el('th', { scope: 'col' }, 'As of (' + col.label + ')'), el('th', { scope: 'col' }, ''));
+    const tb = el('tbody'), inCmp = new Set(F().cmp || []);
+    let divided = false;
     for (const r of shown) {
-      const cells = LCOLS.map(c => { const x = r.v[c.k];
-        if (!x) return el('td', { class: 'num' }, val(NA, null, (r.v._why || {})[c.k] || 'Not reported'));
-        const text = c.money ? P.fmtAumM(x.v) : c.ratio ? fr(x.v) : c.u ? fu(x.v) : fp(x.v);
-        return el('td', { class: 'num' }, val(text, x.kind, x.title, c.money || c.ratio || c.u ? '' : toneOf(x.v))); });
+      if (!divided && ref && !rankOf.has(r) && S.isNum(key(r))) { divided = true; tb.appendChild(el('tr', { class: 'pa-band' }, el('th', { colspan: String(LCOLS.length + 6) }, 'Not ranked: ' + col.label.toLowerCase() + ' for another or unknown period'))); }
+      const cells = LCOLS.map(c => { const v = r.v[c.k];
+        if (!v) return el('td', { class: 'num' }, val(NA, null, (r.v._why || {})[c.k] || 'Not reported'));
+        const text = c.money ? P.fmtAumM(v.v) : c.ratio ? fr(v.v) : c.u ? fu(v.v) : fp(v.v);
+        return el('td', { class: 'num' + (c.k === col.k ? ' pa-sorted' : '') }, val(text, v.kind, v.title + (v.per ? '' : ' (not ranked: own or unknown period)'), c.money || c.ratio || c.u ? '' : toneOf(v.v))); });
+      const xv = x(r);
       tb.appendChild(el('tr', { class: r.taranis ? 'pa-row-t' : null },
-        el('td', { class: 'num' }, rankOf.has(r) ? String(rankOf.get(r)) : '–'),
-        el('th', { scope: 'row' }, r.taranis ? el('b', null, 'Taranis') : el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name)),
+        el('td', { class: 'num' }, rankOf.has(r) ? String(rankOf.get(r)) : el('span', { class: 'pz-muted', title: S.isNum(key(r)) ? 'Another or unknown period: not ranked' : 'No figure' }, '–')),
+        el('th', { scope: 'row' }, r.taranis ? el('b', null, 'Taranis (benchmark)') : el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name)),
+        el('td', { class: 'pa-mgr' }, r.taranis ? 'Taranis' : (r.p.manager || '—')),
         el('td', null, r.taranis ? '—' : A.bucketChip(r.p.bucket)), cells,
+        el('td', { class: 'pz-muted' }, xv ? (col.k === 'aum' ? (r.v._asof || {}).aum || NA : perLabel(xv.per)) : '—'),
         el('td', null, r.taranis ? null : inCmp.has(r.p.id) ? el('span', { class: 'pz-muted' }, 'In comparison')
           : el('button', { class: 'btn btn-sm btn-quiet', type: 'button', 'aria-label': 'Add ' + r.p.name + ' to the Taranis comparison', onclick: () => { addToCompare(r.p.id); redraw(); } }, '+ Compare'))));
     }
-    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table pa-lead' }, el('thead', null, head), tb)));
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table pa-lead' }, el('thead', null, groups, head), tb)));
     if (list.length > limit) host.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { AV.leadAll = !AV.leadAll; redraw(); } }, AV.leadAll ? 'Show the first ' + limit : 'Show all ' + list.length + ' funds'));
-    host.appendChild(el('p', { class: 'pz-muted' }, 'R = reported by the source (hover for the date and basis); C = calculated here from the latest consecutive monthly returns (up to 36 months). Funds without the figure are listed after the ranked ones. Reported figures run to each fund\'s own date: see Distribution for same-period YTD.'));
+    host.appendChild(el('p', { class: 'pz-muted' }, 'C = calculated here over the chosen period from monthly returns, only for funds with every month of it. R = reported by the source; hover for the date and basis. Sorting a column ranks only the figures for the same period as Taranis (or, without a Taranis figure, the most common period).'));
   }
 
   // ---- 6. Peer universe --------------------------------------------------------------------------------------------------
   const sizeOf = (v) => (!S.isNum(v) ? null : v < 100 ? 'Under 100m' : v < 500 ? '100m–500m' : v < 1000 ? '500m–1bn' : v < 5000 ? '1bn–5bn' : '5bn and more');
+  const SIZE_ORDER = ['Under 100m', '100m–500m', '500m–1bn', '1bn–5bn', '5bn and more'];
   function universeView(host) {
     const rows = universe().map(p => Object.assign({}, p, { _aum: A.aumOf(p), _size: sizeOf(A.aumOf(p)) }));
-    const tv = T().values, aums = rows.map(p => p._aum).filter(S.isNum), s = S.summary(aums), st = S.standing(tv.aum, aums, true);
+    const tv = T().values, aums = rows.map(p => p._aum).filter(S.isNum), s2 = S.summary(aums), st = S.standing(tv.aum, aums, true);
+    const mean = aums.length ? aums.reduce((x, y) => x + y, 0) / aums.length : null;
+    host.appendChild(el('p', { class: 'pa-intro2' }, 'AUM is one dated figure per fund (the TMS figure where there is one, else With Intelligence). No AUM history is stored, so the measurement period does not change the size charts; it only changes the return in "AUM vs performance".'));
     host.appendChild(el('div', { class: 'pa-kpis' },
-      [['Funds', String(rows.length)], ['With AUM', aums.length + ' of ' + rows.length], ['Median AUM', s ? P.fmtAumM(s.p50) : NA], ['25th–75th', s ? P.fmtAumM(s.p25) + ' – ' + P.fmtAumM(s.p75) : NA],
-        ['Taranis AUM', S.isNum(tv.aum) ? P.fmtAumM(tv.aum) + (T().b.aum_as_of ? ' (' + T().b.aum_as_of + ')' : '') : NA], ['Taranis size', st ? 'larger than ' + st.percentile + '% of peers' : NA]]
+      [['Funds', String(rows.length)], ['With an AUM figure', aums.length + ' of ' + rows.length], ['Average AUM', S.isNum(mean) ? P.fmtAumM(mean) : NA], ['Median AUM', s2 ? P.fmtAumM(s2.p50) : NA],
+        ['Middle half', s2 ? P.fmtAumM(s2.p25) + ' – ' + P.fmtAumM(s2.p75) : NA], ['Taranis AUM', S.isNum(tv.aum) ? P.fmtAumM(tv.aum) + (T().b.aum_as_of ? ' (' + T().b.aum_as_of + ')' : '') : NA], ['Taranis size', st ? 'larger than ' + st.percentile + '% of peers' : NA]]
         .map(([k, v]) => el('div', { class: 'pz-tile' }, el('div', { class: 'pz-tile-k' }, k), el('div', { class: 'pz-tile-v' }, v)))));
-    const k = AV.univKey, label = { ytd: 'YTD', ann3y: '3Y annualised', nov: 'November', r2025: '2025' }[k];
-    const chosen = (F().cmp || []).map(id => rows.find(p => p.id === id) || D().byId.get(id)).filter(Boolean).map(p => Object.assign({}, p, { _aum: A.aumOf(p) }));
-    const sizeRows = chosen.length ? chosen : rows.filter(p => S.isNum(p._aum)).sort((a, b) => b._aum - a._aum).slice(0, 12);
+    const countBy = (fn) => { const m = new Map(); for (const p of rows) { const vs = fn(p); for (const v of (Array.isArray(vs) ? vs : [vs])) { const k = v === null || v === undefined || v === '' ? 'n/a' : String(v); m.set(k, (m.get(k) || 0) + 1); } } return m; };
+    const top = (m, n) => { const arr = [...m.entries()].filter(x => x[0] !== 'n/a').sort((x, y) => y[1] - x[1]), head = arr.slice(0, n || 10), other = arr.slice(n || 10).reduce((x, y) => x + y[1], 0);
+      return head.concat(other ? [['Other (' + (arr.length - (n || 10)) + ' values)', other]] : []).concat(m.has('n/a') ? [['Not stored', m.get('n/a')]] : []); };
+    const sizes = countBy(p => p._size), sizeItems = SIZE_ORDER.filter(k => sizes.has(k)).map(k => [k, sizes.get(k)]).concat(sizes.has('n/a') ? [['Not stored', sizes.get('n/a')]] : []);
+    const buckets = countBy(p => p.bucket || 'Not classified');
     host.appendChild(el('div', { class: 'pz-charts' },
-      A.chartBox('Size and classification', C.composition({ rows, dimensions: [{ key: '_size', label: 'Size' }, { key: 'bucket', label: 'Class' }, { key: 'style', label: 'Strategy' }, { key: 'peer_model', label: 'Peer model' }, { key: 'veh', label: 'Vehicle' }],
-        title: 'The filtered peers by size, classification and strategy' }), 'Hover a segment for its count. n/a = not stored.'),
-      A.chartBox('AUM: Taranis and peers', C.rankedBars({ rows: sizeRows, valueKey: '_aum', labelKey: 'name', idKey: 'id', fmt: 'm', taranis: S.isNum(tv.aum) ? { label: 'Taranis', value: tv.aum } : null,
-        median: s ? s.p50 : null, title: chosen.length ? 'AUM: Taranis and the funds in the comparison' : 'AUM: Taranis and the 12 largest filtered peers', xLabel: 'AUM (USD m)' }), 'Dashed line: median AUM of the filtered peers. TMS figure where there is one, else With Intelligence.')));
-    host.appendChild(el('div', { class: 'pa-ctl' }, select('Performance measure', [['ytd', 'YTD'], ['ann3y', '3Y annualised'], ['nov', 'November'], ['r2025', '2025']], k, (v) => { AV.univKey = v; redraw(); })));
+      A.chartBox('AUM distribution', C.countBars({ groups: [{ label: 'AUM range', items: sizeItems, total: rows.length, note: 'USD' }], title: 'How big the ' + rows.length + ' funds in ' + bucketWords() + ' are' }),
+        'Count of funds per AUM band; hover a bar for its share. Average ' + (S.isNum(mean) ? P.fmtAumM(mean) : NA) + ', median ' + (s2 ? P.fmtAumM(s2.p50) : NA) + ' (the average is pulled up by a few very large funds).'),
+      A.chartBox('AUM: Taranis and peers', C.rankedBars({ rows: ((F().cmp || []).length ? (F().cmp || []).map(id => rows.find(p => p.id === id)).filter(Boolean) : rows.filter(p => S.isNum(p._aum)).sort((x, y) => y._aum - x._aum).slice(0, 12)), valueKey: '_aum', labelKey: 'name', idKey: 'id', fmt: 'm',
+        taranis: S.isNum(tv.aum) ? { label: 'Taranis', value: tv.aum } : null, median: s2 ? s2.p50 : null, title: (F().cmp || []).length ? 'AUM: Taranis and the funds in the comparison' : 'AUM: Taranis and the 12 largest funds', xLabel: 'AUM (USD m)' }), 'Dashed line: median AUM of the universe.')));
+    host.appendChild(A.chartBox('Strategy and characteristics', C.countBars({ title: 'The ' + rows.length + ' funds by classification, style, strategy, vehicle and geography', groups: [
+      { label: 'TMS bucket', items: ['High', 'Medium', 'Low', 'Not classified'].filter(k => buckets.has(k)).map(k => [k, buckets.get(k)]), total: rows.length },
+      { label: 'Style', items: top(countBy(p => p.style), 8), total: rows.length },
+      { label: 'Strategy (With Intelligence)', items: top(countBy(p => p.strategy_primary), 8), total: rows.length },
+      { label: 'Vehicle', items: top(countBy(p => p.veh), 6), total: rows.length },
+      { label: 'Geography', items: top(countBy(p => String(p.geo || '').split(/\s*,\s*/).filter(Boolean)), 8), total: rows.length, note: 'a fund can count in several' }] }),
+      'Counts of funds; "Not stored" = the field is empty for those funds. Hover a bar for its share of the universe.'));
+    const k = AV.univKey === 'ptot' || ['ytd', 'ann3y', 'nov', 'r2025'].includes(AV.univKey) ? AV.univKey : 'ptot', win = periodOf('per'), o = official(), ref = S.toMonth(o.period);
+    const yOf = (p) => (k === 'ptot' ? periodFigure(p.id, win, 'total').v : k === 'ytd' && ref && S.figurePeriod(p, 'ytd') !== ref ? null : p[k]);
+    const label = k === 'ptot' ? 'Return, ' + spanOf(win) : { ytd: 'YTD to ' + (ref ? monthName(ref) : NA), ann3y: '3Y annualised (reported)', nov: 'November (reported)', r2025: '2025 (reported)' }[k];
+    const pts = rows.map(p => Object.assign({}, p, { _y: yOf(p) })).map(p => Object.assign(p, { _tip: [p.name, 'TMS bucket: ' + (p.bucket || 'Not classified'), 'AUM: ' + (S.isNum(p._aum) ? P.fmtAumM(p._aum) : NA), label + ': ' + fp(p._y)].join('\n') }));
+    const tY = k === 'ptot' ? periodFigure('taranis', win, 'total').v : k === 'ytd' ? o.ytd : tv[k];
+    host.appendChild(el('div', { class: 'pa-ctl' }, periodControl(), select('Return on the chart', [['ptot', 'Return over the measurement period'], ['ytd', 'YTD (same month as Taranis)'], ['ann3y', '3Y annualised (reported)'], ['nov', 'November (reported)'], ['r2025', '2025 (reported)']], k, (v) => { AV.univKey = v; redraw(); })));
     host.appendChild(el('div', { class: 'pz-charts' },
-      A.chartBox('AUM vs performance', C.scatter({ rows, xKey: '_aum', yKey: k, idKey: 'id', labelKey: 'name', colorKey: 'bucket', logX: true, xFmt: 'm',
-        taranis: { label: 'Taranis', x: tv.aum, y: tv[k] }, title: 'AUM vs ' + label + ' (log scale)', xLabel: 'AUM (USD m, log scale)', yLabel: label + ' (%)' }), 'Reported figures, each to its own date. Click a point to open the fund.'),
+      A.chartBox('AUM vs performance', C.scatter({ rows: pts, xKey: '_aum', yKey: '_y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', logX: true, xFmt: 'm', tipKey: '_tip',
+        taranis: { label: 'Taranis', x: tv.aum, y: tY, tip: 'Taranis (benchmark)\nAUM: ' + (S.isNum(tv.aum) ? P.fmtAumM(tv.aum) : NA) + '\n' + label + ': ' + fp(tY) }, title: 'AUM vs ' + label + ' (log scale)', xLabel: 'AUM (USD m, log scale)', yLabel: label + ' (%)' }),
+        pts.filter(p => S.isNum(p._aum) && S.isNum(p._y)).length + ' of ' + rows.length + ' funds have both figures. Click a point to open the fund.'),
       A.chartBox('Data coverage', C.coverage({ rows, fields: [{ key: 'nov', label: 'November' }, { key: 'ytd', label: 'YTD' }, { key: 'r2025', label: '2025' }, { key: 'ann3y', label: '3Y annualised' },
-        { key: 'max_dd', label: 'Max drawdown' }, { key: 'vol_ann', label: 'Volatility' }, { key: '_aum', label: 'AUM' }, { label: 'Monthly returns', test: (p) => !!(D().months && D().months.has(p.id)) }], title: 'What is stored for the filtered peers' }))));
+        { key: 'max_dd', label: 'Max drawdown' }, { key: 'vol_ann', label: 'Volatility' }, { key: '_aum', label: 'AUM' }, { label: 'Monthly returns', test: (p) => !!(D().months && D().months.has(p.id)) }], title: 'What is stored for the ' + rows.length + ' funds' }))));
   }
 
   // ---- the tab -----------------------------------------------------------------------------------------------------------
-  const SECTIONS = [['dist', 'Distribution'], ['risk', 'Risk & return'], ['dd', 'Drawdowns'], ['heat', 'Monthly returns'], ['lead', 'Leaderboard'], ['univ', 'Peer universe']];
+  const SECTIONS = [['main', 'Taranis vs peers'], ['dist', 'Distribution'], ['risk', 'Risk & return'], ['dd', 'Drawdowns'], ['heat', 'Monthly returns'], ['lead', 'Leaderboard'], ['univ', 'Peer universe']];
   function draw(host) {
-    const sec = ((F().an || [])[0]) || 'dist';
-    redraw = () => { const y = window.scrollY; clear(host); draw(host); window.scrollTo(0, y); };
-    host.appendChild(el('div', { class: 'pa-head' }, el('p', { class: 'pz-muted' }, 'Taranis against the peers: where it stands, how it moves, how deep it falls. The filters below are the same as in the Funds table.'),
+    const sec = SECTIONS.some(x => x[0] === (F().an || [])[0]) ? F().an[0] : 'main';
+    redraw = () => { const y = window.scrollY, fid = document.activeElement && document.activeElement.id; clear(host); draw(host); window.scrollTo(0, y);
+      if (fid) { const e = document.getElementById(fid); if (e) e.focus({ preventScroll: true }); } };
+    host.appendChild(el('div', { class: 'pa-head' }, el('p', { class: 'pz-muted' }, 'Taranis against the peer universe you choose: where it stands, how it moves, how deep it falls, over the period you choose.'),
       el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare Taranis with chosen funds')));
     host.appendChild(methodology());
-    host.appendChild(filterBar(redraw, { period: sec !== 'univ' && sec !== 'lead' }));
-    host.appendChild(selection());
+    host.appendChild(filterBar(redraw, { period: false }));
     const nav = el('div', { class: 'pa-nav', role: 'tablist', 'aria-label': 'Analytics sections' });
     SECTIONS.forEach(([k, label]) => nav.appendChild(el('button', { type: 'button', role: 'tab', class: 'chip' + (k === sec ? ' on' : ''), 'aria-selected': String(k === sec), tabindex: k === sec ? '0' : '-1', 'data-sec': k,
       onclick: () => { setF('an', [k]); redraw(); } }, label)));
@@ -402,7 +694,8 @@
     const body = el('section', { class: 'pa-body', role: 'tabpanel', 'aria-label': SECTIONS.find(s => s[0] === sec)[1] });
     host.appendChild(body);
     try {
-      ({ dist: distribution, risk: riskReturn, dd: drawdownView, heat: heatmapView, lead: leaderboard, univ: universeView })[sec](body);
+      if (!universe().length) body.appendChild(el('div', { class: 'card pa-empty', role: 'note' }, el('b', null, 'No fund in the universe. '), 'Choose at least one category above, or include funds with "Choose funds".'));
+      else ({ main: mainView, dist: distribution, risk: riskReturn, dd: drawdownView, heat: heatmapView, lead: leaderboard, univ: universeView })[sec](body);
     } catch (e) {
       body.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, 'This view could not be drawn: ' + String((e && e.message) || e)));
     }
@@ -414,10 +707,10 @@
     const ids = ['taranis'].concat(chosen.map(p => p.id));
     const common = S.commonWindow(ids.map(monthsOf));
     const want = ((F().cper || [])[0]) || 'common';
-    const win = want === 'common' ? (common ? { key: 'common', label: 'Common period', from: common.from, to: common.to } : null) : list.find(x => x.key === want) || null;
+    const win = want === 'common' ? (common ? { key: 'common', label: 'Common period', from: common.from, to: common.to } : null) : S.resolvePeriod(want, latest, earliestMonth());
     const sec = el('section', { class: 'card pa-cmp' });
     host.appendChild(sec);
-    const opts = [['common', common ? 'Common period of all (' + monthName(common.from) + ' to ' + monthName(common.to) + ')' : 'Common period (none: not every fund has monthly returns)']].concat(list.map(p => [p.key, p.label + ' (' + monthName(p.from) + ' to ' + monthName(p.to) + ')']));
+    const opts = [['common', common ? 'Common period of all (' + monthName(common.from) + ' to ' + monthName(common.to) + ')' : 'Common period (none: not every fund has monthly returns)']].concat(list.map(p => [p.key, pLabel(p) + ' (' + spanOf(p) + ')']));
     const rf = el('input', { class: 'search pa-rf', type: 'number', step: '0.1', min: '-5', max: '20', value: String(AV.rf * 100), 'aria-label': 'Risk-free rate for the Sharpe ratio, % a year' });
     rf.addEventListener('change', () => { const v = Number(rf.value); if (Number.isFinite(v)) { AV.rf = v / 100; repaint(); } });
     const out = el('div');
@@ -427,7 +720,7 @@
         el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Risk-free rate (% a year, for Sharpe)'), rf)), out);
     function repaint() {
       clear(out);
-      const w2 = ((F().cper || [])[0]) || 'common', wn = w2 === 'common' ? (common ? { from: common.from, to: common.to, label: 'Common period' } : null) : list.find(x => x.key === w2);
+      const w2 = ((F().cper || [])[0]) || 'common', wn = w2 === 'common' ? (common ? { from: common.from, to: common.to, label: 'Common period' } : null) : S.resolvePeriod(w2, latest, earliestMonth());
       if (!wn) { out.appendChild(empty('No common period', 'Not every fund chosen has monthly returns stored. Choose a fixed period, or import monthly returns for the chosen funds.')); return; }
       const cols = [{ id: 'taranis', name: 'Taranis', taranis: true }].concat(chosen.map((p, i) => ({ id: p.id, name: p.name, colour: C.SERIES[i % C.SERIES.length] })));
       cols.forEach(c => { c.s = statsOver(c.id, wn, AV.rf); });
@@ -480,7 +773,16 @@
     + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:13px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--warn,#B45309)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
     + '.pa-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}'
     + '.pa-v.neg{color:var(--bad,#b91c1c)}.pa-v.pos{color:var(--good,#15803d)}'
-    + '@media (max-width:640px){.pa-count{margin-left:0}.pa-head .btn{width:100%}}'));
+    + '.pa-filters{padding:12px 14px;margin:8px 0 10px;display:flex;flex-direction:column;align-items:stretch;gap:10px}.pa-filters>*{text-align:left}.pa-main th[scope=row],.pa-main td{vertical-align:top}.pa-main th[scope=row]{white-space:nowrap;width:1%}.pa-fhead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.pa-frow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}'
+    + '.pa-chips .chip .pz-n{margin-left:2px}.pa-count{margin:0;justify-content:space-between;flex-wrap:wrap;color:var(--ink)}'
+    + '.pa-pick{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:var(--card)}.pa-pick summary{cursor:pointer;font-size:13px}.pa-pick-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.pa-pick-bar .search{flex:1 1 220px}'
+    + '.pa-pick-list{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto;border-top:1px solid var(--rule)}.pa-pick-list li{border-bottom:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}'
+    + '.pa-pick-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(90px,auto);gap:8px;align-items:center;padding:5px 4px;font-size:12.5px;cursor:pointer}.pa-pick-n small{display:block;color:var(--ink-3);font-size:11px}.pa-pick-h{font-size:11px;color:var(--ink-3);text-align:right}'
+    + '.pa-period{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 12px;margin:0 0 10px;border:1px solid color-mix(in srgb,var(--ink-2) 30%,var(--card));border-radius:10px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card))}.pa-pcov{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--ink)}'
+    + '.pa-band th{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2);text-align:left}.pa-small{font-size:11px}.pa-main td{vertical-align:top}'
+    + '.pa-grp th{font-size:11px;color:var(--ink-3);font-weight:600;border-bottom:0}.pa-grp-c{text-align:center;border-left:1px solid var(--rule)}.pa-sorted{background:color-mix(in srgb,var(--ink-2) 6%,var(--card))}.pa-mgr{font-size:12px;color:var(--ink-2);max-width:200px;white-space:normal!important}'
+    + '.pa-read{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}.pa-lead-sum{margin:0 0 4px;font-size:13.5px}.pa-intro2{font-size:12.5px;color:var(--ink-2);margin:0 0 8px}.pa-cov2{padding:8px 12px;margin:8px 0;font-size:12.5px}'
+    + '@media (max-width:640px){.pa-count{margin-left:0}.pa-head .btn{width:100%}.pa-pick-list label{grid-template-columns:auto minmax(0,1fr) auto}.pa-pick-h{display:none}}'));
 
   window.PeersAnalytics = { draw, compareExtras, latestMonth };
 })();

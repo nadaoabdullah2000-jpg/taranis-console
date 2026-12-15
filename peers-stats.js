@@ -56,14 +56,104 @@
     const from = runs.map(r => r[0].period).sort().pop(), to = runs.map(r => r[r.length - 1].period).sort()[0];
     return from <= to ? { from, to, months: monthsBetween(from, to).length } : null;
   }
-  // the windows offered in the period selector, for a latest month 'YYYY-MM'
+  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // '2026-11' -> 'Nov 2026'
+  const monthLabel = (p) => (p && MONTH.test(p) ? MONTH_NAMES[Number(p.slice(5, 7)) - 1] + ' ' + p.slice(0, 4) : String(p));
+  const mkPeriod = (key, label, from, to) => ({ key, label, from, to, months: monthsBetween(from, to).length });
+
+  // the windows offered in the period selector (17 Dec 2026), for a latest month 'YYYY-MM'; every period ends at latest
   function presets(latest, earliest) {
     if (!latest || !MONTH.test(latest)) return [];
-    const y = latest.slice(0, 4), out = [['ytd', 'YTD ' + y, y + '-01', latest], ['3m', 'Last 3 months', addMonths(latest, -2), latest],
-      ['6m', 'Last 6 months', addMonths(latest, -5), latest], ['12m', 'Last 12 months', addMonths(latest, -11), latest],
-      ['36m', 'Last 3 years', addMonths(latest, -35), latest]];
-    if (earliest && MONTH.test(earliest) && earliest < latest) out.push(['all', 'Since ' + earliest, earliest, latest]);
-    return out.map(([key, label, from, to]) => ({ key, label, from, to }));
+    const y = latest.slice(0, 4), back = (n) => addMonths(latest, -n);
+    const out = [['1m', '1 month', latest], ['3m', '3 months', back(2)], ['6m', '6 months', back(5)], ['ytd', 'YTD ' + y, y + '-01'],
+      ['1y', '1 year', back(11)], ['2y', '2 years', back(23)], ['3y', '3 years', back(35)], ['5y', '5 years', back(59)]];
+    if (earliest && MONTH.test(earliest) && earliest <= latest) out.push(['si', 'Since inception', earliest]);
+    return out.map(([key, label, from]) => mkPeriod(key, label, from, latest));
+  }
+  // old period keys kept so saved links still open
+  const PERIOD_ALIASES = { '12m': '1y', '36m': '3y', all: 'si' };
+  // a custom period { from, to }: { period } when valid (to clamped to latest), else { period: null, why }
+  function customPeriod(custom, latest) {
+    if (!custom || typeof custom !== 'object') return { period: null, why: 'No custom period given.' };
+    const from = String(custom.from || ''), to0 = String(custom.to || '');
+    if (!MONTH.test(from) || !MONTH.test(to0)) return { period: null, why: 'Months must be written YYYY-MM.' };
+    if (from > to0) return { period: null, why: 'The start month is after the end month.' };
+    const hasLatest = latest && MONTH.test(latest), clamped = !!(hasLatest && to0 > latest), to = clamped ? latest : to0;
+    if (from > to) return { period: null, why: 'The period starts after the latest month with returns (' + monthLabel(latest) + ').' };
+    const p = mkPeriod('custom', monthLabel(from) + ' to ' + monthLabel(to), from, to);
+    p.clamped = clamped;
+    return { period: p };
+  }
+  // a period key (old keys too) -> the period object, or null when it cannot be resolved
+  function resolvePeriod(key, latest, earliest, custom) {
+    if (key === 'custom') return customPeriod(custom, latest).period;
+    const k = PERIOD_ALIASES[key] || key;
+    return presets(latest, earliest).find(p => p.key === k) || null;
+  }
+
+  // ---- one fund over one period -------------------------------------------------------------------------------------------
+  // which months of the period a fund has; gaps are reported, never filled
+  function periodCoverage(input, period) {
+    const s = series(input);
+    if (!period || !MONTH.test(period.from || '') || !MONTH.test(period.to || '')) {
+      return { have: 0, need: 0, complete: false, missing: [], first: null, last: null, why: 'No period selected.' };
+    }
+    const w = window(s, period.from, period.to), need = monthsBetween(period.from, period.to).length, have = w.months.length;
+    const out = { have, need, complete: w.complete, missing: w.missing, first: have ? w.months[0].period : null, last: have ? w.months[have - 1].period : null, why: null };
+    if (!w.complete) {
+      if (!s.length) out.why = 'No monthly returns stored.';
+      else {
+        const shown = w.missing.slice(0, 3).map(monthLabel).join(', ') + (w.missing.length > 3 ? '\u2026' : '');
+        out.why = 'Has ' + have + ' of ' + need + ' months (missing ' + shown + ')';
+      }
+    }
+    return out;
+  }
+  // stats over the period, only when every month is there; otherwise every figure is null and why.all says what is missing
+  function periodStats(input, period, opts) {
+    const cov = periodCoverage(input, period);
+    let out;
+    if (cov.complete) out = stats(window(series(input), period.from, period.to).months, opts);
+    else { out = stats([], opts); out.why.all = cov.why; }
+    out.period = period ? period.key : null; out.from = period ? period.from : null; out.to = period ? period.to : null;
+    out.coverage = cov;
+    return out;
+  }
+  // how many funds have every month of the period, some of it, or none
+  function periodAvailability(seriesList, period) {
+    const out = { complete: 0, partial: 0, none: 0 };
+    for (const s of seriesList || []) { const c = periodCoverage(s, period); if (c.complete) out.complete++; else if (c.have > 0) out.partial++; else out.none++; }
+    return out;
+  }
+
+  // ---- reported figures standing in for a period ---------------------------------------------------------------------------
+  // the reported column on the peers table that genuinely covers this period ending at latest, or null
+  function reportedFor(periodKey, latest) {
+    const k = PERIOD_ALIASES[periodKey] || periodKey, nov = !!(latest && MONTH.test(latest) && latest.slice(5, 7) === '11');
+    const y = latest && MONTH.test(latest) ? latest.slice(0, 4) : '';
+    const f = (field, label, annualised, sameMonthRequired) => ({ field, label, annualised: !!annualised, sameMonthRequired: !!sameMonthRequired });
+    if (k === '1m') return nov ? f('nov', 'November ' + y + ' (reported)') : null;
+    if (k === '3m') return nov ? f('sep_nov', 'Sep to Nov ' + y + ' (reported)') : null;
+    if (k === 'ytd') return f('ytd', 'YTD (reported)', false, true);
+    if (k === '1y') return f('return_1y', '1-year return (reported)');
+    if (k === '3y') return f('ann3y', '3 years, annualised (reported)', true);
+    if (k === 'si') return f('since_inception', 'Since inception (reported)');
+    return null;
+  }
+  // one fund's reported figure for the period: { value, period, kind: 'r', note } or { value: null, why }
+  function reportedValue(p, periodKey, latest) {
+    const rf = reportedFor(periodKey, latest);
+    if (!rf) return { value: null, why: 'No reported figure covers this period.' };
+    const v = p ? p[rf.field] : null;
+    if (!isNum(v)) return { value: null, why: 'Not reported.' };
+    let period;
+    if (rf.sameMonthRequired) {
+      period = figurePeriod(p, 'ytd');
+      if (!period) return { value: null, why: 'YTD month unknown' };
+      if (period !== latest) return { value: null, why: 'YTD to ' + monthLabel(period) + ', not ' + monthLabel(latest) };
+    } else if (rf.field === 'nov' || rf.field === 'sep_nov') period = latest;
+    else period = figurePeriod(p, rf.field);
+    return { value: Number(v), period: period || null, kind: 'r', note: rf.label + (period ? ', to ' + monthLabel(period) : '') + (rf.annualised ? '; annualised' : '') };
   }
 
   // ---- returns and risk ----------------------------------------------------------------------------------------------------
@@ -118,6 +208,17 @@
   }
 
   // ---- distributions -------------------------------------------------------------------------------------------------------
+  // the peer median path (16 Dec 2026): for each month, the median of the cumulative values of the funds that have that month.
+  // A month with fewer than minN funds (default 3) is left out, never filled; n says how many funds each point uses.
+  function medianPath(paths, periods, minN) {
+    const need = isNum(minN) ? Number(minN) : 3, out = [];
+    const maps = (paths || []).map(p => new Map((p || []).filter(x => x && isNum(x.value)).map(x => [x.period, Number(x.value)])));
+    for (const per of periods || []) {
+      const vals = maps.filter(m => m.has(per)).map(m => m.get(per)).sort((a, b) => a - b);
+      if (vals.length >= need) out.push({ period: per, value: percentile(vals, 0.5), n: vals.length });
+    }
+    return out;
+  }
   function percentile(sorted, p) { if (!sorted.length) return null; const k = (sorted.length - 1) * p, a = Math.floor(k), b = Math.ceil(k); return sorted[a] + (sorted[b] - sorted[a]) * (k - a); }
   function summary(values) {
     const s = values.filter(isNum).map(Number).sort((a, b) => a - b);
@@ -153,5 +254,6 @@
   }
 
   return { MIN_ANN, MIN_VOL, isNum, monthIndex, addMonths, monthsBetween, series, window, latestRun, commonWindow, presets, compound, cumulative, stdev,
-    drawdowns, stats, calendarYears, percentile, summary, standing, toMonth, figurePeriod };
+    drawdowns, stats, calendarYears, percentile, medianPath, summary, standing, toMonth, figurePeriod,
+    monthLabel, resolvePeriod, customPeriod, periodCoverage, periodStats, periodAvailability, reportedFor, reportedValue };
 });

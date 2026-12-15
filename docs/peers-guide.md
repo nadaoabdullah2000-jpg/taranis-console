@@ -184,18 +184,29 @@ Taranis next to up to six funds you choose.
 The choice of funds is kept in the page address, so a comparison can be shared.
 
 **Analytics**
-Six sections with shared filters (bucket, strategy, AUM, period, selected funds only):
+Taranis against a peer universe you choose, over a period you choose.
+
+- **Peer universe** (top of the tab): combine High, Medium, Low and Not classified (or All peers), each with its count.
+  "Choose funds" lists every fund in those categories: search, tick or untick single funds, or select and deselect all
+  that are shown. The line below says exactly what is analysed, for example "High + Medium: 270 funds (2 left out by you)".
+  Taranis is the benchmark and is never counted as a peer.
+- **Measurement period** (top of each section): 1 month, 3 months, 6 months, YTD, 1 year, 2 years, 3 years, 5 years,
+  since the first stored month, or a custom period. One choice for the whole tab: changing it recalculates every chart,
+  ranking, percentile and comparison. The box under it says how many funds have every month of the period.
+- For each fund and period: calculated from its monthly returns when it has every month (C); otherwise a reported figure
+  only if it covers exactly that period (R): November for 1 month and Sep–Nov for 3 months when the period ends in
+  November, YTD to the same month as Taranis, a 1-year or 3-year figure to the same month. Otherwise N/A with the reason.
+  A 3-year annualised figure is never used as a 3-year total.
 
 | Section | What it shows |
 |---|---|
-| Distribution | For each measure, the spread of the peers (5th, 25th, median, 75th, 95th percentile) and where Taranis falls; a percentiles table and a ranking. |
-| Risk & return | Volatility against return over the same months; a reported view (3-year return against max drawdown) when monthly returns are missing. |
-| Drawdowns | Drawdown curves and a table of depth, peak to low, duration, recovery and current drawdown. |
-| Monthly returns | A heatmap: one row per fund, one column per month, the value in each cell, calendar-year totals. |
-| Leaderboard | A sortable ranking by YTD, 1 year, 2025, 3 years, since inception, volatility, max drawdown, Sharpe or AUM, with Taranis's rank. "+ Compare" adds a fund to the comparison. |
-| Peer universe | Size bands, AUM against Taranis, AUM against performance, the mix by bucket, strategy and vehicle, and what data is stored. |
-
-A box at the top says what is stored and opens **How figures are calculated**.
+| Taranis vs peers | Cumulative return lines for Taranis, the chosen funds and the peer median (funds with every month only); a table of reported and calculated figures with the difference to Taranis in points (only for the same period); a bar chart of reported returns. Add or remove funds here. |
+| Distribution | For the chosen period and for the reported fixed-period figures: the 5th, 25th, median, 75th and 95th percentiles, how many funds count and how many are left out, Taranis's percentile and quartile, and a plain summary. |
+| Risk & return | Annualised volatility against return over the period, one dot per fund, Taranis as a larger amber mark; hover for the fund, bucket, return, volatility and drawdown, click to open it. Falls back to the reported 3-year return against reported maximum drawdown when there are not enough months. |
+| Drawdowns | Drawdown paths over the period (from monthly returns only) and a table of maximum and current drawdown, duration and recovery. |
+| Monthly returns | A heatmap: one row per fund, one column per month, missing months hatched. Choose the period or a calendar year, search a fund, sort by the return over the months shown. |
+| Leaderboard | Return, annualised return, volatility, maximum drawdown and Sharpe over the chosen period, AUM, and reported YTD, 1 year, 3 years and since inception. Ranks are given only among figures for the same period; the others are listed after them without a rank. |
+| Peer universe | AUM distribution (count per band, average, median), AUM against return, and counts by bucket, style, strategy, vehicle and geography. AUM has no stored history, so the period does not change the size charts. |
 
 **Data quality**
 Problems grouped by type: no AUM, AUM without its date, no performance date, a broken link, a bucket to check, a

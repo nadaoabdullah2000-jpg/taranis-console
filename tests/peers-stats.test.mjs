@@ -70,8 +70,9 @@ test('windows and the common period: a missing month is never read as 0', () => 
   const c = S.series({ '2025-06': 0.01, '2026-02': 0.01, '2026-03': 0.01 });
   assert.deepEqual(S.commonWindow([a, c]), { from: '2026-02', to: '2026-03', months: 2 });
   assert.equal(S.commonWindow([a, []]), null);
-  assert.deepEqual(S.presets('2026-11').map(p => [p.key, p.from, p.to]), [['ytd', '2026-01', '2026-11'], ['3m', '2026-09', '2026-11'],
-    ['6m', '2026-06', '2026-11'], ['12m', '2025-12', '2026-11'], ['36m', '2023-12', '2026-11']]);
+  assert.deepEqual(S.presets('2026-11').map(p => [p.key, p.from, p.to]), [['1m', '2026-11', '2026-11'], ['3m', '2026-09', '2026-11'],
+    ['6m', '2026-06', '2026-11'], ['ytd', '2026-01', '2026-11'], ['1y', '2025-12', '2026-11'], ['2y', '2024-12', '2026-11'],
+    ['3y', '2023-12', '2026-11'], ['5y', '2021-12', '2026-11']]);
   assert.deepEqual(S.series({ '2026-13': 0.1, 'x': 0.1, '2026-01': null, '2026-02': '' }), []);
 });
 
@@ -99,4 +100,107 @@ test('calendar years: compounded when complete, flagged partial otherwise; repor
   assert.equal(S.figurePeriod({ ytd_as_of: 'September 2026', as_of: '2026-11-30' }, 'ytd'), '2026-09');
   assert.equal(S.figurePeriod({ as_of: '2026-10-31' }, 'ytd'), '2026-10');
   assert.equal(S.figurePeriod({}, 'ytd'), null);
+});
+
+test('medianPath: median of the funds that have each month; thin months left out (16 Dec 2026)', () => {
+
+  const a = [{ period: '2026-01', value: 0.01 }, { period: '2026-02', value: 0.03 }];
+  const b = [{ period: '2026-01', value: 0.02 }, { period: '2026-02', value: 0.05 }];
+  const c = [{ period: '2026-01', value: 0.06 }];
+  const m = S.medianPath([a, b, c], ['2026-01', '2026-02'], 3);
+  assert.deepStrictEqual(m.map(x => x.period), ['2026-01']);
+  assert.ok(Math.abs(m[0].value - 0.02) < 1e-12); assert.strictEqual(m[0].n, 3);
+  const m2 = S.medianPath([a, b, c], ['2026-01', '2026-02'], 2);
+  assert.ok(Math.abs(m2[1].value - 0.04) < 1e-12); assert.strictEqual(m2[1].n, 2);
+});
+
+test('periods (17 Dec 2026): presets, old keys, custom periods', () => {
+  const ps = S.presets('2026-11', '2019-04');
+  assert.deepEqual(ps.map(p => p.key), ['1m', '3m', '6m', 'ytd', '1y', '2y', '3y', '5y', 'si']);
+  const by = Object.fromEntries(ps.map(p => [p.key, p]));
+  assert.deepEqual(by['1m'], { key: '1m', label: '1 month', from: '2026-11', to: '2026-11', months: 1 });
+  assert.deepEqual([by['3m'].from, by['3m'].months], ['2026-09', 3]);
+  assert.deepEqual([by.ytd.label, by.ytd.from, by.ytd.months], ['YTD 2026', '2026-01', 11]);
+  assert.deepEqual([by['1y'].from, by['1y'].months], ['2025-12', 12]);
+  assert.deepEqual([by['3y'].from, by['3y'].months], ['2023-12', 36]);
+  assert.deepEqual([by['5y'].from, by['5y'].months], ['2021-12', 60]);
+  assert.deepEqual([by.si.label, by.si.from, by.si.to], ['Since inception', '2019-04', '2026-11']);
+  assert.equal(S.presets('2026-11').some(p => p.key === 'si'), false);
+  assert.equal(S.presets('2026-11', '2027-01').some(p => p.key === 'si'), false);
+  assert.equal(S.presets('2026-11', '2026-11').find(p => p.key === 'si').months, 1);
+  assert.deepEqual(S.presets('nope'), []);
+  // old keys still resolve
+  assert.equal(S.resolvePeriod('12m', '2026-11').key, '1y');
+  assert.equal(S.resolvePeriod('36m', '2026-11').from, '2023-12');
+  assert.equal(S.resolvePeriod('all', '2026-11', '2020-01').key, 'si');
+  assert.equal(S.resolvePeriod('all', '2026-11'), null);
+  assert.equal(S.resolvePeriod('ytd', '2026-11').from, '2026-01');
+  assert.equal(S.resolvePeriod('9y', '2026-11'), null);
+  // custom periods: validated, to clamped to latest
+  const c = S.resolvePeriod('custom', '2026-11', null, { from: '2026-03', to: '2026-06' });
+  assert.deepEqual([c.key, c.from, c.to, c.months, c.clamped, c.label], ['custom', '2026-03', '2026-06', 4, false, 'Mar 2026 to Jun 2026']);
+  const cl = S.resolvePeriod('custom', '2026-11', null, { from: '2026-03', to: '2027-02' });
+  assert.deepEqual([cl.to, cl.months, cl.clamped], ['2026-11', 9, true]);
+  assert.equal(S.resolvePeriod('custom', '2026-11', null, { from: '2026-3', to: '2026-06' }), null);
+  assert.equal(S.resolvePeriod('custom', '2026-11', null, { from: '2026-06', to: '2026-03' }), null);
+  assert.equal(S.resolvePeriod('custom', '2026-11', null, { from: '2027-01', to: '2027-03' }), null);
+  assert.equal(S.resolvePeriod('custom', '2026-11'), null);
+  assert.match(S.customPeriod({ from: 'x', to: '2026-01' }, '2026-11').why, /YYYY-MM/);
+  assert.match(S.customPeriod({ from: '2026-06', to: '2026-03' }, '2026-11').why, /after the end/);
+});
+
+test('period coverage and statistics: gaps are reported, never filled (17 Dec 2026)', () => {
+  const y1 = S.resolvePeriod('1y', '2026-11');
+  const gap = [{ period: '2026-08', value: 0.01 }, { period: '2026-09', value: 0.01 }, { period: '2026-10', value: 0.01 }, { period: '2026-11', value: 0.01 }];
+  const cov = S.periodCoverage(gap, y1);
+  assert.equal(cov.complete, false); assert.equal(cov.have, 4); assert.equal(cov.need, 12);
+  assert.deepEqual(cov.missing, ['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07']);
+  assert.deepEqual([cov.first, cov.last], ['2026-08', '2026-11']);
+  assert.equal(cov.why, 'Has 4 of 12 months (missing Dec 2025, Jan 2026, Feb 2026\u2026)');
+  assert.equal(S.periodCoverage([], y1).why, 'No monthly returns stored.');
+  // a gap in the middle of a short window
+  const m3 = S.resolvePeriod('3m', '2026-11');
+  const hole = S.periodCoverage([{ period: '2026-09', value: 0.1 }, { period: '2026-11', value: 0.1 }], m3);
+  assert.deepEqual(hole.missing, ['2026-10']); assert.equal(hole.why, 'Has 2 of 3 months (missing Oct 2026)');
+  // incomplete: every figure null, with the reason
+  const st = S.periodStats(gap, y1);
+  assert.equal(st.total, null); assert.equal(st.annReturn, null); assert.equal(st.vol, null); assert.equal(st.sharpe, null); assert.equal(st.maxDD, null);
+  assert.match(st.why.all, /Has 4 of 12 months/);
+  assert.deepEqual([st.period, st.from, st.to], ['1y', '2025-12', '2026-11']);
+  // complete: compounded, not added (+10% then -10% = -1%)
+  const p2 = S.resolvePeriod('custom', '2026-11', null, { from: '2026-10', to: '2026-11' });
+  const ok = S.periodStats([{ period: '2026-09', value: 0.5 }, { period: '2026-10', value: 0.1 }, { period: '2026-11', value: -0.1 }], p2);
+  near(ok.total, -0.01); assert.equal(ok.annReturn, null); assert.equal(ok.vol, null); assert.equal(ok.why.all, undefined);
+  assert.deepEqual([ok.period, ok.from, ok.to, ok.months], ['custom', '2026-10', '2026-11', 2]);
+  // a full year: annualised and volatility available
+  const full = S.monthsBetween('2025-12', '2026-11').map(p => ({ period: p, value: 0.01 }));
+  const fy = S.periodStats(full, y1);
+  near(fy.total, Math.pow(1.01, 12) - 1); near(fy.annReturn, Math.pow(1.01, 12) - 1); near(fy.vol, 0);
+  // availability across funds
+  assert.deepEqual(S.periodAvailability([full, gap, [], [{ period: '2020-01', value: 0.1 }]], y1), { complete: 1, partial: 1, none: 2 });
+});
+
+test('reported figures stand in only where they cover the same period (17 Dec 2026)', () => {
+  assert.deepEqual(S.reportedFor('1m', '2026-11'), { field: 'nov', label: 'November 2026 (reported)', annualised: false, sameMonthRequired: false });
+  assert.equal(S.reportedFor('1m', '2026-10'), null);
+  assert.equal(S.reportedFor('3m', '2026-11').field, 'sep_nov');
+  assert.equal(S.reportedFor('3m', '2026-12'), null);
+  assert.deepEqual(S.reportedFor('ytd', '2026-11'), { field: 'ytd', label: 'YTD (reported)', annualised: false, sameMonthRequired: true });
+  assert.equal(S.reportedFor('1y', '2026-11').field, 'return_1y');
+  assert.equal(S.reportedFor('12m', '2026-11').field, 'return_1y');
+  assert.deepEqual([S.reportedFor('3y', '2026-11').field, S.reportedFor('3y', '2026-11').annualised], ['ann3y', true]);
+  assert.equal(S.reportedFor('si', '2026-11').field, 'since_inception');
+  for (const k of ['6m', '2y', '5y', 'custom']) assert.equal(S.reportedFor(k, '2026-11'), null);
+  // YTD counts only when the fund's own YTD month is the latest month
+  const fund = { ytd: 0.12, ytd_as_of: 'Nov 2026', nov: 0.02, sep_nov: 0.05, return_1y: 0.2, as_of: '2026-11-30' };
+  const r = S.reportedValue(fund, 'ytd', '2026-11');
+  assert.deepEqual([r.value, r.period, r.kind], [0.12, '2026-11', 'r']); assert.ok(r.note);
+  assert.deepEqual(S.reportedValue({ ytd: 0.1, ytd_as_of: 'September 2026' }, 'ytd', '2026-11'), { value: null, why: 'YTD to Sep 2026, not Nov 2026' });
+  assert.deepEqual(S.reportedValue({ ytd: 0.1 }, 'ytd', '2026-11'), { value: null, why: 'YTD month unknown' });
+  assert.deepEqual([S.reportedValue(fund, '1m', '2026-11').value, S.reportedValue(fund, '1m', '2026-11').period], [0.02, '2026-11']);
+  assert.equal(S.reportedValue(fund, '1m', '2026-12').value, null);
+  assert.equal(S.reportedValue(fund, '3m', '2026-11').value, 0.05);
+  assert.deepEqual([S.reportedValue(fund, '1y', '2026-11').value, S.reportedValue(fund, '1y', '2026-11').period], [0.2, '2026-11']);
+  assert.deepEqual(S.reportedValue(fund, 'si', '2026-11'), { value: null, why: 'Not reported.' });
+  assert.equal(S.reportedValue(fund, '6m', '2026-11').value, null);
 });

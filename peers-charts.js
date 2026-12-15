@@ -88,8 +88,8 @@
   function scatter(o) {
     const ok = (r) => isNum(r[o.xKey]) && isNum(r[o.yKey]) && (!o.logX || Number(r[o.xKey]) > 0);
     const rows = o.rows.filter(ok), dropped = o.rows.length - rows.length, h = 420;
-    const pts = rows.map(r => ({ id: r[o.idKey], label: r[o.labelKey], x: Number(r[o.xKey]), y: Number(r[o.yKey]), c: o.colorKey ? r[o.colorKey] : null }));
-    if (o.taranis && isNum(o.taranis.x) && isNum(o.taranis.y) && (!o.logX || o.taranis.x > 0)) pts.push({ id: 'taranis', label: o.taranis.label || 'Taranis', x: Number(o.taranis.x), y: Number(o.taranis.y), taranis: true });
+    const pts = rows.map(r => ({ id: r[o.idKey], label: r[o.labelKey], x: Number(r[o.xKey]), y: Number(r[o.yKey]), c: o.colorKey ? r[o.colorKey] : null, tip: o.tipKey ? r[o.tipKey] : null }));
+    if (o.taranis && isNum(o.taranis.x) && isNum(o.taranis.y) && (!o.logX || o.taranis.x > 0)) pts.push({ id: 'taranis', label: o.taranis.label || 'Taranis', x: Number(o.taranis.x), y: Number(o.taranis.y), taranis: true, tip: o.taranis.tip });
     if (!pts.length) return { svg: frame(PAD.t + PAD.b + 40, o.title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 20) + '" font-size="12">No figures to plot</text>'), plotted: 0, dropped };
     const fx = o.logX ? (v) => Math.log10(v) : (v) => v;
     const [xl, xh] = niceRange(pts.map(p => fx(p.x)), !o.logX), [yl, yh] = niceRange(pts.map(p => p.y), true);
@@ -100,11 +100,35 @@
     for (const p of pts) {
       const fill = p.taranis ? 'var(--pc-taranis, #D97706)' : (BUCKET_COLOURS[p.c] || 'var(--chart-0, #475569)');
       body += '<g class="pc-mark' + (p.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + X(fx(p.x)) + '" cy="' + Y(p.y) + '" r="' + (p.taranis ? 7 : 4.5) + '" fill="' + fill + '" fill-opacity="' + (p.taranis ? 1 : 0.8) + '"' + (p.taranis ? ' stroke="var(--ink, #10233A)" stroke-width="1.5"' : '') + '/>'
-        + '<title>' + esc(p.label + (p.c ? ' (' + p.c + ')' : '')) + '</title></g>';
+        + '<title>' + esc(p.tip || (p.label + (p.c ? ' (' + p.c + ')' : ''))) + '</title></g>';
     }
     if (o.colorKey) { let lx = PAD.l; for (const [k, c] of Object.entries(BUCKET_COLOURS)) { body += '<circle cx="' + lx + '" cy="' + (h - 22) + '" r="4" fill="' + c + '"/><text x="' + (lx + 8) + '" y="' + (h - 18) + '" font-size="10" fill="var(--ink-2, #334155)">' + k + '</text>'; lx += 70; } }
     const note = dropped ? '<text x="' + (W - PAD.r) + '" y="34" font-size="10" text-anchor="end" fill="var(--ink-3, #6B7280)">' + dropped + ' without both figures not shown</text>' : '';
     return { svg: frame(h, o.title, o.asOf, body + note, o.xLabel, o.yLabel), plotted: pts.length, dropped };
+  }
+
+  // Count bars (16 Dec 2026): one block per characteristic (size band, bucket, style, strategy, geography), one bar per value,
+  // with the count at the end of the bar and the share in the tooltip. 'n/a' (not stored) is drawn hatched, never left out.
+  function countBars(o) {
+    const groups = (o.groups || []).filter(g => g.items && g.items.length);
+    const rowH = 20, gapG = 24, nBars = groups.reduce((a, g) => a + g.items.length, 0);
+    if (!nBars) return { svg: frame(PAD.t + PAD.b + 40, o.title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 20) + '" font-size="12">No funds to count</text>'), plotted: 0, dropped: 0 };
+    const h = PAD.t + groups.length * gapG + nBars * rowH + 36, L = 200, R = W - PAD.r - 70;
+    const max = Math.max(1, ...groups.flatMap(g => g.items.map(i => i[1])));
+    let y = PAD.t, body = '<defs><pattern id="pc-hatch-c" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--ink-3, #6B7280)" stroke-width="1.2"/></pattern></defs>';
+    for (const g of groups) {
+      body += '<text x="16" y="' + (y + 15) + '" font-size="11.5" font-weight="700" fill="var(--ink, #10233A)">' + esc(g.label) + (g.note ? '<tspan font-weight="400" fill="var(--ink-3, #6B7280)"> · ' + esc(g.note) + '</tspan>' : '') + '</text>';
+      y += gapG;
+      for (const [k, c] of g.items) {
+        const w = Math.max(2, (R - L) * c / max), na = k === 'n/a' || k === 'Not stored', share = g.total ? Math.round(c / g.total * 100) : null;
+        body += '<g class="pc-bar"><text x="' + (L - 8) + '" y="' + (y + 11) + '" font-size="10.5" text-anchor="end" fill="var(--ink-2, #334155)">' + esc(String(k).length > 30 ? String(k).slice(0, 29) + '…' : k) + '</text>'
+          + '<rect x="' + L + '" y="' + y + '" width="' + w.toFixed(1) + '" height="' + (rowH - 6) + '" rx="2" fill="' + (na ? 'url(#pc-hatch-c)' : 'var(--chart-1, #0E7490)') + '"' + (na ? ' stroke="var(--rule, #CBD5E1)"' : ' fill-opacity="0.85"') + '/>'
+          + '<text x="' + (L + w + 6).toFixed(1) + '" y="' + (y + 11) + '" font-size="10.5" font-weight="600" fill="var(--ink, #10233A)">' + c + (share !== null ? '<tspan font-weight="400" fill="var(--ink-3, #6B7280)"> (' + share + '%)</tspan>' : '') + '</text>'
+          + '<title>' + esc(g.label + ': ' + k + ', ' + c + ' fund' + (c === 1 ? '' : 's') + (share !== null ? ' (' + share + '% of ' + g.total + ')' : '')) + '</title></g>';
+        y += rowH;
+      }
+    }
+    return { svg: frame(h, o.title, o.asOf, body, 'Funds (count)'), plotted: nBars, dropped: 0 };
   }
 
   // 4. Histogram of returns with Taranis' position marked.
@@ -365,7 +389,7 @@
         const tx = X(Number(r.taranis)), st = r.standing;
         body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 9) + ' L' + (tx + 8) + ' ' + y + ' L' + tx + ' ' + (y + 9) + ' L' + (tx - 8) + ' ' + y + ' Z" fill="' + TARANIS + '" stroke="var(--card, #fff)" stroke-width="1.3"/><title>' + esc('Taranis: ' + f(Number(r.taranis))) + '</title></g>'
           + '<text x="' + (R + 12) + '" y="' + (y - 2) + '" font-size="11" font-weight="700" fill="' + TARANIS + '">Taranis ' + f(Number(r.taranis)) + '</text>'
-          + (st ? '<text x="' + (R + 12) + '" y="' + (y + 12) + '" font-size="9.5" fill="var(--ink-2, #334155)">' + st.percentile + 'th percentile · ' + ['top', '2nd', '3rd', 'bottom'][st.quartile - 1] + ' quartile</text>' : '');
+          + (st ? '<text x="' + (R + 12) + '" y="' + (y + 12) + '" font-size="9.5" fill="var(--ink-2, #334155)">' + st.percentile + (st.percentile % 100 >= 11 && st.percentile % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[st.percentile % 10] || 'th') + ' percentile · ' + ['top', '2nd', '3rd', 'bottom'][st.quartile - 1] + ' quartile</text>' : '');
       } else body += '<text x="' + (R + 12) + '" y="' + (y + 3) + '" font-size="10" font-style="italic" fill="var(--ink-3, #6B7280)">' + esc(r.taranisNote || 'Taranis: no figure') + '</text>';
     });
     const ly = h - 12;
@@ -429,5 +453,5 @@
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(resolved);
   }
 
-  return { niceTicks, lines, boxWhisker, heatmap, rankedBars, scatter, histogram, composition, coverage, overTime, monthlyBars, compareBars, standing, SERIES, downloadPng };
+  return { niceTicks, countBars, lines, boxWhisker, heatmap, rankedBars, scatter, histogram, composition, coverage, overTime, monthlyBars, compareBars, standing, SERIES, downloadPng };
 });
