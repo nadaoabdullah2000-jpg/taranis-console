@@ -284,6 +284,8 @@ revoke all on function public.peers_bucket_decide(text, text, text, text, bigint
   public.peers_classify_todo(int), public.peers_classify_answer(jsonb) from public, anon;
 grant execute on function public.peers_bucket_decide(text, text, text, text, bigint, boolean, text), public.peers_bucket_undo(bigint),
   public.peers_classify_request(text[], text), public.peers_classify_withdraw(bigint), public.peers_console_import(jsonb, boolean, text) to authenticated;
+-- Grok Bot's side is for the Edge Function (service_role) only, not for signed-in users (Supabase grants new functions to authenticated by default)
+revoke all on function public.peers_classify_todo(int), public.peers_classify_answer(jsonb) from authenticated;
 grant execute on function public.peers_classify_todo(int), public.peers_classify_answer(jsonb) to service_role;
 
 commit;
