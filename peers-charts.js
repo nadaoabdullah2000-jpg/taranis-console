@@ -19,13 +19,14 @@
   // to it: Medium was #C2620E (orange) and the fourth series colour was the same orange (a fund chosen fourth, e.g. "GIM",
   // looked like Taranis); both are blue now. The CSS variables are set in peers.js for light and dark themes.
   const TARANIS_HEX = '#D97706';
-  const BUCKET_COLOURS = { High: 'var(--chart-1, #0E7490)', Medium: 'var(--chart-2, #2563EB)', Low: 'var(--chart-3, #6B7280)' };
+  // 16 Dec 2026: one bucket palette for every Peers chart, the hues of the Classification chips (green, blue, slate)
+  const BUCKET_COLOURS = { High: 'var(--bk-high, #047857)', Medium: 'var(--bk-medium, #0369A1)', Low: 'var(--bk-low, #64748B)' };
   const NOBUCKET = 'var(--chart-0, #475569)';
   // the chosen funds' colours, in order: teal, violet, green, blue, magenta, slate (no orange, no amber)
   const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #2563EB)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
   // the light-theme values used when a chart leaves the page (PNG export: white background, no page CSS)
   const LIGHT = { '--pc-taranis': TARANIS_HEX, '--chart-0': '#475569', '--chart-1': '#0E7490', '--chart-2': '#2563EB', '--chart-3': '#6B7280',
-    '--chart-4': '#1E8A4C', '--chart-5': '#7C3AED', '--chart-6': '#BE185D', '--ink': '#10233A', '--ink-2': '#334155', '--ink-3': '#4E6F78', '--card': '#ffffff' };
+    '--chart-4': '#1E8A4C', '--chart-5': '#7C3AED', '--chart-6': '#BE185D', '--bk-high': '#047857', '--bk-medium': '#0369A1', '--bk-low': '#64748B', '--ink': '#10233A', '--ink-2': '#334155', '--ink-3': '#4E6F78', '--card': '#ffffff' };
   // Box and whiskers (and percentiles) only from this many peers up; below it each peer is a labelled dot and Taranis gets a rank.
   const MIN_BOX = 10;
 

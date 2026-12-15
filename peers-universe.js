@@ -32,7 +32,7 @@
   const OTHER_FILL = 'var(--pu-other, #A8B4C4)';
   const ON = 'var(--pu-on, #ffffff)', ON_OTHER = 'var(--pu-on-o, #10233A)', INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)';
   const TARANIS = 'var(--pc-taranis, #D97706)';
-  const BUCKET_FILL = { High: 'var(--pu-high, #047857)', Medium: 'var(--pu-medium, #0369A1)', Low: 'var(--pu-low, #64748B)' };   // the hues of the app's bucket chips (green, blue, slate)
+  const BUCKET_FILL = { High: 'var(--bk-high, #047857)', Medium: 'var(--bk-medium, #0369A1)', Low: 'var(--bk-low, #64748B)' };   // the hues of the app's bucket chips (green, blue, slate)
   function fillOf(s, i) {
     if (s.key === NA_KEY) return { fill: null, on: INK, na: true };
     if (s.key === OTHER_KEY) return { fill: OTHER_FILL, on: ON_OTHER };
@@ -99,7 +99,11 @@
     for (const [region, vals] of Object.entries(map || GEO_MAP)) for (const v of vals || []) ix.set(normGeo(v), region);
     return ix;
   }
-  const splitGeo = (s) => (blank(s) ? [] : String(s).split(/\s*[,;]\s*/).map(x => x.trim()).filter(x => !blank(x)));
+  // 16 Dec 2026: commas inside brackets do not split, so "Greater China (China, Hong Kong, Macau, and Taiwan)" stays one value
+  const splitGeo = (s) => { if (blank(s)) return []; const out = []; let cur = '', depth = 0;
+    for (const ch of String(s)) { if (ch === '(') depth++; if (ch === ')') depth = Math.max(0, depth - 1);
+      if ((ch === ',' || ch === ';') && !depth) { out.push(cur); cur = ''; } else cur += ch; }
+    out.push(cur); return out.map(x => x.trim()).filter(x => !blank(x)); };
   /* one fund's geo text -> { group, values, regions, unmapped }. Each fund counts ONCE:
      'Global' among its values -> Global; two or more mapped regions -> Multi-region; one region and nothing unmapped -> that
      region; an unmapped value that leaves the region uncertain -> Other (until GEO_MAP assigns it); blank -> Not available. */
@@ -365,7 +369,7 @@
   const ST = { mix: 'donut', veh: 'donut', strat: 'donut', geo: 'donut', size: 'columns', aum: 'dots' };
   const CSS = '.pu-root{display:flex;flex-direction:column;gap:12px;min-width:0;'
     + '--pu-c1:#0E7490;--pu-c2:#4F46E5;--pu-c3:#15803D;--pu-c4:#9333EA;--pu-c5:#1E3A8A;--pu-c6:#BE185D;--pu-c7:#475569;--pu-other:#A8B4C4;--pu-low:#6B7280;--pu-on:#ffffff;--pu-on-o:#10233A;'
-    + '--chart-1:var(--pu-c1);--chart-2:var(--pu-c2);--chart-3:var(--pu-low);'
+    + ''
     + '--pa2-b1:#E9E6F7;--pa2-b2:#C9C2EC;--pa2-b3:#9D90D8;--pa2-b4:#6F5FC2;--pa2-b5:#45379A;--pa2-t1:#10233A;--pa2-t2:#10233A;--pa2-t3:#10233A;--pa2-t4:#ffffff;--pa2-t5:#ffffff}'
     + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pu-root{--pu-c1:#38B2CC;--pu-c2:#8B87F5;--pu-c3:#4ADE80;--pu-c4:#C084FC;--pu-c5:#93C5FD;--pu-c6:#F472B6;--pu-c7:#94A3B8;--pu-other:#475569;--pu-low:#9CA3AF;--pu-on:#0B1A2C;--pu-on-o:#E6F2F4;'
     + '--pa2-b1:#2B2752;--pa2-b2:#3F387C;--pa2-b3:#5C50AC;--pa2-b4:#8778D8;--pa2-b5:#B9AEF2;--pa2-t1:#E6F2F4;--pa2-t2:#E6F2F4;--pa2-t3:#ffffff;--pa2-t4:#0B1A2C;--pa2-t5:#0B1A2C}}'

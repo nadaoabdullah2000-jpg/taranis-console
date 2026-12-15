@@ -13,7 +13,7 @@
    (the HTML, the script, the icons).
    ========================================================================= */
 
-const VERSION = 'taranis-v33';
+const VERSION = 'taranis-v34';
 const SHELL = [
   './',
   './index.html',

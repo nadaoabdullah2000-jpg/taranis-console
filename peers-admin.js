@@ -403,7 +403,7 @@
   }
   function outcomeBar(s) {
     const parts = [['New funds', s.new, 'var(--good,#00657B)'], ['Existing: changes', s.existing - s.unchanged, '#2F80A8'], ['Existing: no change', s.unchanged, '#9DB7BF'],
-      ['To review', s.review, 'var(--signal,#946500)'], ['Duplicates', s.duplicates, '#C2620E'], ['Not imported', s.skipped, 'var(--bad,#A6402E)'], ['Taranis row', s.taranisMonths ? 1 : 0, '#D97706']].filter(p => p[1] > 0);
+      ['To review', s.review, 'var(--signal,#946500)'], ['Duplicates', s.duplicates, '#7C3AED'], ['Not imported', s.skipped, 'var(--bad,#A6402E)'], ['Taranis row', s.taranisMonths ? 1 : 0, '#D97706']].filter(p => p[1] > 0);
     const total = parts.reduce((a, p) => a + p[1], 0) || 1;
     return el('figure', { class: 'pz-obar', 'aria-label': 'What happens to the ' + s.rows + ' rows' },
       el('figcaption', null, el('b', null, 'What happens to the ' + s.rows + ' rows'), el('span', { class: 'pz-muted' }, ' · before the database check; nothing is written yet')),

@@ -569,7 +569,18 @@
     holder.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const g = e.target.closest('[data-peer]'); if (g && DATA.byId.has(g.getAttribute('data-peer'))) openDrawer(g.getAttribute('data-peer')); } });
     const lines = C.footLines(f, { taranisNote: TARANIS_FEE_NOTE, peerNote: PEER_FEE_NOTE });
     const fileName = String(title || 'chart').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() + '.png';
-    box.append(holder, el('figcaption', { class: 'pz-figfoot' },
+    // 16 Dec 2026: on a narrow screen the chart keeps its minimum width and scrolls; a fade and "Swipe for more →" show
+    // while part of it is off-screen to the right (and "← more" once scrolled), like the tables
+    const hintR = el('span', { class: 'pz-scroll-hint pz-chart-hint', 'aria-hidden': 'true' }, 'Swipe for more →');
+    const hintL = el('span', { class: 'pz-scroll-hintl', 'aria-hidden': 'true' }, '← more');
+    const swrap = el('div', { class: 'pz-scrollx pz-chartx' }, holder, hintR, hintL);
+    const upd = () => { const over = holder.scrollWidth - holder.clientWidth;
+      swrap.classList.toggle('pz-more', over - holder.scrollLeft > 4); swrap.classList.toggle('pz-less', over > 4 && holder.scrollLeft > 4);
+      if (over > 4) holder.setAttribute('aria-label', title + ': wider than the screen, scroll sideways to see all of it'); else holder.removeAttribute('aria-label'); };
+    holder.addEventListener('scroll', upd, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(upd).observe(holder); else window.addEventListener('resize', upd);
+    requestAnimationFrame(upd); setTimeout(upd, 250);
+    box.append(swrap, el('figcaption', { class: 'pz-figfoot' },
       el('button', { class: 'btn btn-sm btn-quiet pz-png', type: 'button', onclick: () => C.downloadPng(holder.querySelector('svg'), fileName, { title, lines }) }, 'Download PNG'),
       footnote(f)));
     return box;
@@ -1144,15 +1155,15 @@
       + '.pz-cmp th[scope=row]{white-space:nowrap;color:var(--ink-2,#334155);font-weight:500}.pz-cmp thead th{white-space:normal;min-width:130px;vertical-align:bottom}.pz-cmp .pz-col-t,.pz-cmp td:nth-child(2){background:rgba(217,119,6,.07)}'
       + '.pz-cmp .pz-sec th{background:var(--paper,#F2F8F9);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b)}.pz-diff{font-size:10.5px;font-weight:400}.pz-cmp-wrap{margin-bottom:10px}'
       // 17 Dec 2026: the chart palette (one reserved orange for Taranis; no peer colour near it), the footnote block, wide tables
-      + ':root{--pc-taranis:#D97706;--chart-0:#475569;--chart-1:#0E7490;--chart-2:#2563EB;--chart-3:#6B7280;--chart-4:#1E8A4C;--chart-5:#7C3AED;--chart-6:#BE185D}'
-      + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}}'
-      + ':root[data-theme="dark"]{--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}'
+      + ':root{--pc-taranis:#D97706;--bk-high:#047857;--bk-medium:#0369A1;--bk-low:#64748B;--chart-0:#475569;--chart-1:#0E7490;--chart-2:#2563EB;--chart-3:#6B7280;--chart-4:#1E8A4C;--chart-5:#7C3AED;--chart-6:#BE185D}'
+      + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bk-high:#34D399;--bk-medium:#38BDF8;--bk-low:#94A3B8;--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}}'
+      + ':root[data-theme="dark"]{--bk-high:#34D399;--bk-medium:#38BDF8;--bk-low:#94A3B8;--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}'
       + '.pz-figfoot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 16px;margin-top:6px}.pz-figfoot .pz-png{flex:none}'
       + '.pz-foot{flex:1 1 260px;min-width:0;margin-left:auto;text-align:right;font-size:11.5px;line-height:1.45;font-style:italic;color:var(--ink-3,#4E6F78);overflow-wrap:anywhere;white-space:normal}'
       + '.pz-foot-l{max-width:100%}.pz-card-foot{display:flex;justify-content:flex-end;margin-top:6px}'
       + '.pz-scrollx{position:relative}.pz-scrollx .pz-scroll{max-width:100%;overflow:auto}'
       + '.pz-scroll-hint{display:none;position:absolute;right:1px;top:1px;bottom:1px;width:72px;align-items:flex-start;justify-content:flex-end;padding:9px 8px 0 0;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;border-radius:0 10px 10px 0;background:linear-gradient(to right,color-mix(in srgb,var(--card,#fff) 0%,transparent),var(--card,#fff) 70%);z-index:3}'
-      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}'
+      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}.pz-chart-hint{width:110px;align-items:center;padding:0 8px 0 0;border-radius:0}.pz-scroll-hintl{display:none;position:absolute;left:0;top:0;bottom:0;width:60px;align-items:center;padding-left:6px;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;background:linear-gradient(to left,transparent,var(--card,#fff) 70%);z-index:3}.pz-scrollx.pz-less .pz-scroll-hintl{display:flex}'
       + '.pz-sticky1 tr>:first-child{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--rule,#e2e8f0)}.pz-sticky1 thead tr>:first-child{z-index:4}'
       + '.pz-sticky1 tr>td:first-child{background:var(--card,#fff)}.pz-sticky1 tbody tr:nth-child(even)>td:first-child{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}'
       + '.pz-sticky1 tr>th:first-child{background:color-mix(in srgb,var(--ink-2) 11%,var(--card,#fff))}.pz-sticky1 .pa-row-t>:first-child{background:color-mix(in srgb,var(--pc-taranis) 9%,var(--card))}'

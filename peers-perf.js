@@ -241,7 +241,7 @@
   // ---- SVG -------------------------------------------------------------------------------------------------------------
   const W = 720, PAD = { l: 64, r: 16, t: 40, b: 48 };
   const TARANIS = 'var(--pc-taranis, #D97706)';
-  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #C2620E)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
+  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #2563EB)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
   const INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)';
   const GOOD = 'var(--good, #1E8A4C)', BAD = 'var(--bad, #B91C1C)';
   function frame(h, title, asOf, body, yLabel) {

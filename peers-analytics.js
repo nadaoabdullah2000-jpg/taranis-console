@@ -76,6 +76,10 @@
     const st = statsOver(id, win, AV.rf);
     if (!win) return { v: null, st, why: 'No period chosen.' };
     const cv = what === 'ann' ? st.annReturn : st.total;
+    // 16 Dec 2026: for YTD to its own month, Taranis's figure is the official YTD (R), as in Compare with Taranis; the
+    // compounded months (C) are given in the hover text and never adjusted
+    if (id === 'taranis' && what === 'total' && win.key === 'ytd') { const o = official(), ref = S.toMonth(o.period);
+      if (win.to === ref && S.isNum(o.ytd)) return { v: Number(o.ytd), kind: 'r', st, title: 'Official YTD to ' + monthName(ref) + (S.isNum(cv) ? '; compounded from the ' + st.months + ' monthly returns: ' + fp(cv) + ' (C)' : '') }; }
     if (S.isNum(cv)) return { v: cv, kind: 'c', st, title: 'Calculated from ' + st.months + ' months, ' + spanOf(win) };
     const annWin = win.months >= 12, why0 = st.why.all || (what === 'ann' ? st.why.annReturn : null) || 'Not enough months.';
     if (what === 'ann' && !annWin) return { v: null, st, why: 'Shorter than 12 months: not annualised.' };
@@ -884,7 +888,7 @@
     + '.pa-r{color:var(--ink-3,#64748b)}.pa-c{color:var(--accent,#0e7490)}.pa-na{color:var(--ink-3,#64748b);font-style:italic;cursor:help;border-bottom:1px dotted currentColor}'
     + '.pa-table td,.pa-table th{white-space:nowrap}.pa-table .pa-t{font-weight:700;color:var(--pc-taranis,#B45309)}.pa-row-t{background:rgba(217,119,6,.09)}.pa-row-t th,.pa-row-t td{font-weight:600}'
     + '.pa-sort{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}.pa-sort.on{color:var(--accent,#0e7490)}'
-    + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:13px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--warn,#B45309)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
+    + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:13px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--bad,#B91C1C)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
     + '.pa-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}'
     + '.pa-v.neg{color:var(--bad,#b91c1c)}.pa-v.pos{color:var(--good,#15803d)}'
     + '.pa-filters{padding:12px 14px;margin:8px 0 10px;display:flex;flex-direction:column;align-items:stretch;gap:10px}.pa-filters>*{text-align:left}.pa-main th[scope=row],.pa-main td{vertical-align:top}.pa-main th[scope=row]{white-space:nowrap;width:1%}.pa-fhead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.pa-frow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}'
