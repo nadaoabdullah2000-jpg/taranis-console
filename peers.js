@@ -14,9 +14,11 @@
   let DATA = null, POLL = null, LAST_RUN = null;
   // 15 Dec 2026: the main tabs first (what is done every day), the records after them in a quieter row. peers-admin.js adds
   // Overview, Classification, Data quality and Import through PeersPage.registerTab.
-  const TABS = [['table', 'Funds'], ['compare', 'Compare with Taranis'], ['charts', 'Analytics'], ['profiles', 'Profiles'],
-    ['review', 'Review queue', 2], ['links', 'Link check', 2], ['runs', 'Import history', 2], ['excluded', 'Excluded / rejected', 2],
-    ['shortlist', 'iConnections shortlist', 2], ['sources', 'Sources', 2], ['tms', 'TMS strategy', 2]];
+  // 16 Dec 2026: seven main tabs; the records and tools in a "More" menu, each with what it holds. Import history lives inside
+  // Import (#peers?tab=runs still opens it there).
+  const TABS = [['table', 'Funds'], ['compare', 'Compare with Taranis'], ['charts', 'Analytics'],
+    ['profiles', 'Research profiles', 2], ['review', 'Match review', 2], ['links', 'Link check', 2], ['excluded', 'Left out', 2],
+    ['shortlist', 'Seed shortlist', 2], ['sources', 'Sources', 2], ['tms', 'TMS strategy', 2]];
   const EXTRA_TABS = [];   // [key, label, draw, { row, before, count }]
 
   // Filters live in the URL (#peers?…), so a filtered view can be shared or bookmarked.
@@ -24,7 +26,7 @@
     const h = location.hash || '';
     const f = P.queryToFilters(h.startsWith('#peers?') ? h.slice(7) : '');
     if (!h.startsWith('#peers?')) f.status = ['active'];          // default view: active peers
-    if (f.tab) PV.tab = f.tab;
+    if (f.tab) PV.tab = f.tab === 'runs' ? 'import' : f.tab;
     return f;
   }
   let FIL = readUrl();
@@ -205,8 +207,10 @@
     const { key, dir } = PV.sort;
     return rows.slice().sort((a, b) => {
       const x = sortVal(a, key), y = sortVal(b, key);
-      if (NUM_COLS.has(key)) { const nx = P.isNum(x), ny = P.isNum(y); if (!nx && !ny) return 0; if (!nx) return 1; if (!ny) return -1; return (Number(x) - Number(y)) * dir; }
-      return String(x ?? '').localeCompare(String(y ?? '')) * dir;
+      if (NUM_COLS.has(key)) { const nx = P.isNum(x), ny = P.isNum(y); if (!nx && !ny) return String(a.name).localeCompare(String(b.name)); if (!nx) return 1; if (!ny) return -1; return ((Number(x) - Number(y)) * dir) || String(a.name).localeCompare(String(b.name)); }
+      const bx = x === null || x === undefined || String(x).trim() === '', by = y === null || y === undefined || String(y).trim() === '';
+      if (bx || by) return bx && by ? String(a.name).localeCompare(String(b.name)) : bx ? 1 : -1;     // blanks last, either direction
+      return (String(x).localeCompare(String(y), undefined, { sensitivity: 'base', numeric: true }) * dir) || String(a.name).localeCompare(String(b.name));
     });
   }
   function cell(p, k) {
@@ -337,7 +341,7 @@
       }
       const tb = el('tbody');
       for (const p of rows) tb.appendChild(el('tr', null, cols.map(([k]) => cell(p, k))));
-      out.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, head), tb)));
+      out.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pz-funds' }, el('thead', null, head), tb)));
     }
     paint();
   }
@@ -407,32 +411,60 @@
   }
 
   // ---------------------------------------------------------------------------------------------------- profiles
+  // Research profiles (16 Dec 2026): identity, figures, facts, strategy and watch points, each in its own block; nothing invented.
+  function profileFlags(f) {
+    const linked = f.peer_id && DATA.byId.get(f.peer_id), cands = (f.peer_candidates || []).map(id => DATA.byId.get(id)).filter(Boolean);
+    const hasRet = [f.ytd, f.y2023, f.y2024, f.y2025, f.cum_3y].some(P.isNum), text = [f.perf_notes, f.ytd_basis, f.aum_basis].join(' ');
+    const out = [];
+    if (!linked) out.push(['warn', cands.length ? 'Not linked to a fund record' : 'No matching fund record', cands.length ? cands.length + ' possible fund records: see below.' : 'No stored fund matches this profile.']);
+    if (!hasRet) out.push(['na', 'No return figures', 'The profile gives no YTD, calendar-year or 3-year figure.']);
+    if (/gross/i.test(text)) out.push(['info', 'Gross figures', 'At least one figure is stated gross of fees.']);
+    if (/unverified|estimate|not confirmed|unaudited|indicative/i.test(text)) out.push(['warn', 'Unverified figures', 'The notes call a figure an estimate or unverified.']);
+    if (/stale|old|as of 20(1\d|2[0-4])/i.test(text)) out.push(['na', 'Possibly stale', 'The notes date a figure to an earlier year.']);
+    return out;
+  }
   function profileCard(f, inDrawer) {
-    const card = el('article', { class: 'hf-card pz-prof' });
+    const card = el('article', { class: 'pz-pcard' });
     const linked = f.peer_id && DATA.byId.get(f.peer_id);
-    card.appendChild(el('h3', { class: 'hf-name' }, linked && !inDrawer ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(f.peer_id) }, f.name) : f.name));
-    if (f.manager_origin) card.appendChild(el('div', { class: 'hf-unnamed' }, f.manager_origin));
-    const dl = el('dl', { class: 'cbox-lines' });
-    const line = (k, v) => dl.append(el('dt', null, k), el('dd', null, v === null || v === undefined || v === '' ? 'n/a' : v));
-    line('Style', f.style); line('Universe', f.universe); line('Exposure', f.exposure);
-    line('AUM', P.isNum(f.aum_m) ? P.fmtAumM(f.aum_m) + (f.aum_basis ? ' (' + f.aum_basis + ')' : '') : 'n/a');
-    line('YTD 2026', pct(f.ytd) + (f.ytd_basis ? ' · ' + f.ytd_basis : '')); line('2023 / 2024 / 2025', [f.y2023, f.y2024, f.y2025].map(pct).join(' / '));
-    line('3Y cumulative', pct(f.cum_3y)); line('Worst known loss', f.worst_loss);
-    card.appendChild(dl);
-    if (f.strategy) card.appendChild(el('p', null, el('b', null, 'Strategy. '), f.strategy));
-    if (f.watch_points) card.appendChild(el('p', null, el('b', null, 'Watch points. '), f.watch_points));
-    if (f.perf_notes) card.appendChild(el('p', { class: 'pz-muted' }, f.perf_notes));
+    card.appendChild(el('header', { class: 'pz-pc-head' },
+      el('div', { class: 'pz-pc-id' }, el('h3', { class: 'pz-pc-name' }, linked && !inDrawer ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(f.peer_id) }, f.name) : f.name),
+        el('div', { class: 'pz-pc-mgr' }, f.manager_origin || el('span', { class: 'pz-muted' }, 'Manager not stated'))),
+      f.style ? el('span', { class: 'pz-pc-style' }, f.style) : null));
+    const flags = profileFlags(f);
+    if (flags.length) card.appendChild(el('div', { class: 'pz-pc-flags' }, flags.map(([k, t, why]) => el('span', { class: 'pz-flag pz-flag-' + k, title: why }, t))));
+    const metric = (k, v, money) => el('div', { class: 'pz-pc-m' + (!P.isNum(v) ? ' na' : money ? '' : Number(v) < 0 ? ' neg' : ' pos') },
+      el('span', { class: 'pz-pc-mk' }, k), el('span', { class: 'pz-pc-mv' }, !P.isNum(v) ? 'n/a' : money ? P.fmtAumM(v) : P.fmtPct(v, 1)));
+    card.appendChild(el('div', { class: 'pz-pc-sec' }, el('div', { class: 'pz-pc-lab' }, 'Performance and size'),
+      el('div', { class: 'pz-pc-metrics' }, metric('YTD 2026', f.ytd), metric('2025', f.y2025), metric('2024', f.y2024), metric('2023', f.y2023), metric('3Y cumulative', f.cum_3y), metric('AUM', f.aum_m, true)),
+      f.ytd_basis || f.aum_basis ? el('div', { class: 'pz-pc-basis' }, [f.ytd_basis ? 'YTD: ' + f.ytd_basis : null, f.aum_basis ? 'AUM: ' + f.aum_basis : null].filter(Boolean).join(' · ')) : null));
+    const facts = [['Universe', f.universe], ['Exposure', f.exposure], ['Worst known loss', f.worst_loss]].filter(([, v]) => v);
+    if (facts.length) card.appendChild(el('div', { class: 'pz-pc-sec' }, el('div', { class: 'pz-pc-lab' }, 'Exposure and universe'),
+      el('dl', { class: 'pz-pc-dl' }, facts.map(([k, v]) => [el('dt', null, k), el('dd', null, v)]).flat())));
+    if (f.strategy) {
+      const long = String(f.strategy).length > 200;
+      const p = el('p', { class: 'pz-pc-text' + (long ? ' clamp' : '') }, f.strategy);
+      const sec = el('div', { class: 'pz-pc-sec' }, el('div', { class: 'pz-pc-lab' }, 'Strategy'), p);
+      if (long) { const t = el('button', { class: 'pz-linkbtn', type: 'button', 'aria-expanded': 'false' }, 'Show all');
+        t.addEventListener('click', () => { const on = p.classList.toggle('clamp'); t.setAttribute('aria-expanded', String(!on)); t.textContent = on ? 'Show all' : 'Show less'; }); sec.appendChild(t); }
+      card.appendChild(sec);
+    }
+    if (f.watch_points) card.appendChild(el('div', { class: 'pz-pc-watch' }, el('div', { class: 'pz-pc-lab' }, 'Watch points'), el('p', { class: 'pz-pc-text' }, f.watch_points)));
+    const more = [];
+    if (f.perf_notes) more.push(el('div', null, el('div', { class: 'pz-pc-lab' }, 'Notes on the figures'), el('p', { class: 'pz-pc-text pz-muted' }, f.perf_notes)));
     if (!linked) {
       const cands = (f.peer_candidates || []).map(id => DATA.byId.get(id)).filter(Boolean);
-      card.appendChild(el('p', { class: 'pz-muted' }, cands.length ? 'Not linked yet. Possible peers: ' : 'Not linked to a peer.',
-        cands.map((c, i) => [i ? ', ' : '', el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(c.id) }, c.name)]).flat()));
+      more.push(el('div', null, el('div', { class: 'pz-pc-lab' }, 'Fund record'), el('p', { class: 'pz-pc-text pz-muted' }, cands.length ? 'Not linked yet. Possible fund records: ' : 'No stored fund matches this profile.',
+        cands.map((c, i) => [i ? ', ' : '', el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(c.id) }, c.name)]).flat())));
     }
-    const srcs = DATA.sources.filter(s => String(s.subject || '').toLowerCase().startsWith(String(f.name).toLowerCase().split(' ')[0]));
-    if (srcs.length) card.appendChild(el('div', { class: 'pz-links' }, srcs.map(s => s.url ? ext(s.url, s.subject) : el('span', null, s.subject))));
+    const srcs = DATA.sources.filter(x => String(x.subject || '').toLowerCase().startsWith(String(f.name).toLowerCase().split(' ')[0]));
+    if (srcs.length) more.push(el('div', null, el('div', { class: 'pz-pc-lab' }, 'Sources'), el('div', { class: 'pz-links' }, srcs.map(x => x.url ? ext(x.url, x.subject) : el('span', null, x.subject)))));
+    if (more.length) card.appendChild(el('details', { class: 'pz-pc-more' }, el('summary', null, 'More details'), ...more));
     return card;
   }
   function drawProfiles(host) {
-    const v = PV.prof;
+    const v = PV.prof, nLinked = DATA.profiles.filter(f => f.peer_id && DATA.byId.has(f.peer_id)).length;
+    host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, DATA.profiles.length + ' research profiles'), ': written notes on flagship funds (strategy, exposure, figures, watch points) from the seed file. They are separate from the '
+      + DATA.peers.length + ' fund records: ' + nLinked + ' of ' + DATA.profiles.length + ' are linked to a fund record' + (nLinked < DATA.profiles.length ? '; the others list possible matches.' : '.')));
     const panel = el('div', { class: 'card pz-filters' });
     const q = el('input', { class: 'search', type: 'search', placeholder: 'Strategy, watch points, universe, manager origin', value: v.q });
     q.addEventListener('input', () => { v.q = q.value; paint(); });
@@ -458,9 +490,9 @@
         if (v.q) { const t = [f.name, f.strategy, f.watch_points, f.universe, f.manager_origin, f.style].join(' ').toLowerCase(); if (!t.includes(v.q.toLowerCase())) return false; }
         return true;
       });
-      out.appendChild(el('p', { class: 'find-count' }, rows.length + ' of ' + DATA.profiles.length + ' profiles'));
+      out.appendChild(el('p', { class: 'find-count' }, rows.length + ' of ' + DATA.profiles.length + ' research profiles'));
       if (!rows.length) return out.appendChild(empty('No profile matches', 'Change the filters.'));
-      const g = el('div', { class: 'hf-grid' }); rows.forEach(f => g.appendChild(profileCard(f))); out.appendChild(g);
+      const g = el('div', { class: 'pz-pgrid' }); rows.forEach(f => g.appendChild(profileCard(f))); out.appendChild(g);
     }
     paint();
   }
@@ -730,7 +762,8 @@
   }
   function drawExcluded(host) {
     const inactive = DATA.peers.filter(p => ['inactive', 'excluded_by_decision'].includes(String(p.status)));
-    if (!DATA.excluded.length && !inactive.length) return host.appendChild(empty('Nothing excluded', 'Funds left out of the peer set appear here, with the reason.'));
+    host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, 'Left out of the peer set by a person'), ' (in the source workbooks, with the reason) or set inactive. Nothing is left out or rejected automatically: Grok Bot and the bucket definitions only propose, and a fund with too little information stays in the set as "Not classified" for a person to decide.'));
+    if (!DATA.excluded.length && !inactive.length) return host.appendChild(empty('Nothing left out', 'Funds a person leaves out of the peer set appear here, with the reason.'));
     const t = el('tbody');
     for (const e of DATA.excluded) t.appendChild(el('tr', null, el('td', null, e.url ? ext(e.url, e.name || 'n/a') : P.text(e.name)), el('td', null, P.text(e.manager)),
       el('td', null, e.reason), el('td', null, P.text(e.detail || e.status)), el('td', null, P.text(e.source))));
@@ -738,15 +771,22 @@
       el('td', null, P.text(p.manager)), el('td', null, 'Status: ' + p.status), el('td', null, P.text(p.notes)), el('td', null, srcLabel(p.src))));
     host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Fund', 'Manager', 'Why', 'Detail', 'Source'].map(h => el('th', { scope: 'col' }, h)))), t)));
   }
+  // The seed file's list named "iconnections_shortlist_ids" (16 Dec 2026). No iConnections integration exists for funds: the column
+  // shows a link only where one is stored, so the list is not presented as an iConnections feature.
   function drawShortlist(host) {
     const ids = DATA.set.iconnections_shortlist_ids || [];
-    if (!ids.length) return host.appendChild(empty('No shortlist stored', 'The iConnections shortlist comes with the seed file or a later import.'));
+    const withIconn = ids.filter(id => (DATA.byId.get(id) || {}).iconn_url).length;
+    host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, ids.length + ' funds'), ' saved as a shortlist in the seed file (where it is named "iConnections shortlist"). It is a saved list only: there is no iConnections connection for funds, and '
+      + (withIconn ? withIconn + ' of them have' : 'none of them has') + ' an iConnections link stored. The console\'s iConnections import covers investors, not funds. A link appears in the iConnections column once one is stored.'));
+    if (!ids.length) return host.appendChild(empty('No shortlist stored', 'A shortlist comes with the seed file or a later import.'));
     const t = el('tbody');
     ids.forEach((id, i) => { const p = DATA.byId.get(id);
-      t.appendChild(el('tr', null, el('td', { class: 'num' }, String(i + 1)), el('td', null, p ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, p.name) : id),
-        el('td', null, p ? P.text(p.manager) : 'n/a'), el('td', null, p ? 'Group ' + P.text(p.wi_grp) : 'n/a'), el('td', { class: 'num' }, p ? pct(p.nov) : 'n/a'),
+      t.appendChild(el('tr', null, el('td', { class: 'num' }, String(i + 1)), el('td', { class: 'pz-name' }, p ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, p.name) : id),
+        el('td', null, p ? P.text(p.manager) : 'n/a'), el('td', null, p ? bucketChip(p.bucket) : 'n/a'), el('td', null, p && p.wi_grp ? 'Group ' + p.wi_grp : 'n/a'),
+        el('td', { class: 'num' }, p ? pct(p.nov) : 'n/a'), el('td', { class: 'num' }, p ? pct(p.ytd) : 'n/a'),
+        el('td', null, p && p.iconn_url ? ext(p.iconn_url, 'iConnections profile') : el('span', { class: 'pz-muted' }, 'Not linked')),
         el('td', { class: 'pz-links' }, p ? linkNodes(p) : null))); });
-    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['#', 'Fund', 'Manager', 'WI group', 'Nov', 'Links'].map(h => el('th', { scope: 'col' }, h)))), t)));
+    host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['#', 'Fund', 'Manager', 'Bucket', 'WI group', 'Nov', 'YTD', 'iConnections', 'Links'].map((h, i) => el('th', { scope: 'col', class: [0, 5, 6].includes(i) ? 'num' : null }, h)))), t)));
   }
   function drawRuns(host) {
     if (!DATA.runs.length) return host.appendChild(empty('No imports yet', 'Every seed, Excel import and n8n run is listed here.'));
@@ -890,6 +930,13 @@
       el('p', null, 'Hedge funds that compete with Taranis appear here once they are loaded from a file or sent by the peers workflow. No sample or placeholder funds are shown.'),
       why ? el('p', { class: 'peer-why' }, why) : null));
   }
+  function linkSummary(d) {
+    const urls = new Set();
+    for (const p of d.peers) if (/^https?:\/\//i.test(String(p.url || '').trim())) urls.add(String(p.url).trim());
+    for (const x of d.sources) if (/^https?:\/\//i.test(String(x.url || '').trim())) urls.add(String(x.url).trim());
+    const pub = [...urls].filter(u => !IS_WI.test(u)), checks = pub.map(u => d.links.get(u)).filter(Boolean);
+    return { total: pub.length, checked: checks.length, broken: checks.filter(c => c.status === 'broken').length };
+  }
   RENDER.peers = function (body) {
     clear(body); ensureCss();
     fill(body, loadAll, (d) => {
@@ -900,7 +947,18 @@
       const tabs = el('div', { class: 'pz-tabbar' });
       const pane = el('div', { class: 'pz-pane', role: 'tabpanel' });
       const counts = { compare: (FIL.cmp || []).filter(id => d.byId.has(id)).length, review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length,
-        links: [...d.links.values()].filter(c => c.status === 'broken').length };
+        shortlist: (d.set.iconnections_shortlist_ids || []).length, sources: d.sources.length };
+      // what each tool in the "More" menu holds, in words; Link check says when nothing has been checked rather than showing 0
+      const lk = linkSummary(d);
+      const MORE = {
+        profiles: () => { const nl = d.profiles.filter(f => f.peer_id && d.byId.has(f.peer_id)).length; return { n: d.profiles.length, text: d.profiles.length + ' written notes on flagship funds (not the ' + d.peers.length + ' fund records); ' + nl + ' linked to a fund record' }; },
+        review: () => ({ n: counts.review, text: counts.review ? counts.review + ' imported rows that may be a stored fund: a person merges or keeps them apart' : 'No imported row waiting: rows that may be a stored fund come here' }),
+        links: () => lk.checked ? { n: lk.broken, warn: lk.broken > 0, text: lk.broken + ' broken of ' + lk.checked + ' checked · ' + (lk.total - lk.checked) + ' not checked yet' } : { tag: 'Not run', text: 'None of the ' + lk.total + ' public links has been checked yet' },
+        excluded: () => ({ n: d.excluded.length, text: 'Funds a person left out, with the reason. Nothing is left out automatically' }),
+        shortlist: () => ({ n: counts.shortlist, text: 'A saved list from the seed file; no iConnections link stored for these funds' }),
+        sources: () => ({ n: d.sources.length, text: 'Documents and pages the figures come from' }),
+        tms: () => ({ text: 'Taranis\'s own strategy profile and the analysis prompt' })
+      };
       const DRAW = { table: drawTable, profiles: drawProfiles, compare: drawCompare, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, links: drawLinks, tms: drawTms };
       const all = TABS.map(t => ({ key: t[0], label: t[1], row: t[2] || 1 }));
       for (const [key, label, draw, o] of EXTRA_TABS) {
@@ -908,24 +966,39 @@
         const t = { key, label, row: (o && o.row) || 1, count: o && o.count }; if (at >= 0) all.splice(at, 0, t); else all.push(t);
       }
       if (!DRAW[PV.tab]) PV.tab = all[0].key;
+      tabs.setAttribute('role', 'navigation'); tabs.setAttribute('aria-label', 'Peers sections');
       const show = (focusTab) => {
         clear(tabs);
-        for (const row of [1, 2]) {
-          const list = el('div', { class: 'chips pz-tabs' + (row === 2 ? ' pz-tabs-2' : ''), role: 'tablist', 'aria-label': row === 1 ? 'Peers views' : 'Peers records' });
-          for (const t of all.filter(x => x.row === row)) {
-            const n = t.count ? t.count(d) : counts[t.key];
-            const b = el('button', { class: 'chip' + (PV.tab === t.key ? ' on' : ''), role: 'tab', 'aria-selected': String(PV.tab === t.key), type: 'button', 'data-tab': t.key,
-              tabindex: PV.tab === t.key ? '0' : '-1', onclick: () => { PV.tab = t.key; writeUrl(); show(true); } }, t.label + (n ? ' · ' + n : ''));
-            list.appendChild(b);
-          }
-          // arrow keys move between the tabs of a row
-          list.addEventListener('keydown', (e) => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return; const bs = [...list.querySelectorAll('[role=tab]')];
-            const i = bs.indexOf(document.activeElement); if (i < 0) return; const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nb.focus(); e.preventDefault(); });
-          tabs.appendChild(list);
+        const open = (key) => { PV.tab = key; writeUrl(); show(true); };
+        const list = el('div', { class: 'pz-nav-main', role: 'tablist', 'aria-label': 'Peers views' });
+        for (const t of all.filter(x => x.row === 1)) {
+          const n = t.count ? t.count(d) : counts[t.key], on = PV.tab === t.key;
+          list.appendChild(el('button', { class: 'pz-navtab' + (on ? ' on' : ''), role: 'tab', 'aria-selected': String(on), type: 'button', 'data-tab': t.key,
+            tabindex: on ? '0' : '-1', onclick: () => open(t.key) }, t.label, n ? el('span', { class: 'pz-n' }, String(n)) : null));
         }
+        list.addEventListener('keydown', (e) => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return; const bs = [...list.querySelectorAll('[role=tab]')];
+          const i = bs.indexOf(document.activeElement); if (i < 0) return; const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nb.focus(); e.preventDefault(); });
+        // the "More" menu: records and tools, each with what it holds
+        const sec = all.filter(x => x.row === 2), cur = sec.find(x => x.key === PV.tab);
+        const menu = el('div', { class: 'pz-menu', role: 'menu', hidden: '' });
+        const btn = el('button', { class: 'pz-morebtn' + (cur ? ' on' : ''), type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, cur ? 'More: ' + cur.label : 'More', el('span', { 'aria-hidden': 'true', class: 'pz-caret' }, '▾'));
+        const close = (refocus) => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); if (refocus) btn.focus(); };
+        const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(false); };
+        for (const t of sec) {
+          const info = MORE[t.key] ? MORE[t.key]() : {};
+          menu.appendChild(el('button', { class: 'pz-mi' + (PV.tab === t.key ? ' on' : ''), role: 'menuitem', type: 'button', 'data-tab': t.key, onclick: () => { close(false); open(t.key); } },
+            el('span', { class: 'pz-mi-top' }, el('span', { class: 'pz-mi-l' }, t.label), info.n ? el('span', { class: 'pz-n' + (info.warn ? ' warn' : '') }, String(info.n)) : null, info.tag ? el('span', { class: 'pz-n tag' }, info.tag) : null),
+            info.text ? el('span', { class: 'pz-mi-d' }, info.text) : null));
+        }
+        btn.addEventListener('click', () => { const opening = menu.hidden; if (!opening) return close(false); menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+          document.addEventListener('click', outside, true); const f = menu.querySelector('.pz-mi.on') || menu.querySelector('.pz-mi'); if (f) f.focus(); });
+        menu.addEventListener('keydown', (e) => { const items = [...menu.querySelectorAll('.pz-mi')], i = items.indexOf(document.activeElement);
+          if (e.key === 'Escape') { e.preventDefault(); close(true); }
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); } });
+        tabs.append(list, el('div', { class: 'pz-more-wrap' }, btn, menu));
         clear(pane);
         DRAW[PV.tab](pane);
-        if (focusTab) { const b = tabs.querySelector('[data-tab="' + PV.tab + '"]'); if (b) b.focus(); }
+        if (focusTab) { const b = tabs.querySelector('.pz-nav-main [data-tab="' + PV.tab + '"]') || btn; b.focus(); }
       };
       body.append(tabs, pane); show(); writeUrl();
       startPoll();
@@ -987,14 +1060,16 @@
       + '.pz-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;flex:none}'
       + '.pz-cmp th[scope=row]{white-space:nowrap;color:var(--ink-2,#334155);font-weight:500}.pz-cmp thead th{white-space:normal;min-width:130px;vertical-align:bottom}.pz-cmp .pz-col-t,.pz-cmp td:nth-child(2){background:rgba(217,119,6,.07)}'
       + '.pz-cmp .pz-sec th{background:var(--paper,#F2F8F9);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b)}.pz-diff{font-size:10.5px;font-weight:400}.pz-cmp-wrap{margin-bottom:10px}'
-      + '@media (max-width:640px){.pz-svg-holder svg{min-width:640px}.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}.pz-mon{min-width:40px}.pz-cmp thead th{min-width:110px}}'));
+      + '@media (max-width:640px){.pz-svg-holder svg{min-width:640px}.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}.pz-mon{min-width:40px}.pz-cmp thead th{min-width:110px}}'
+      // 16 Dec 2026: readability (solid surfaces, zebra rows, header band, contrast), the navigation and the research profiles
+      + '.pz-tabbar,.pz-pane,.pz-strip,.pz-scroll,.pz-chart,.pz-pane .card,.pz-intro,.pz-pcard,.pz-pane details.card{background-color:var(--card)}.pz-pane{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin-bottom:16px}.pz-intro{border:1px solid var(--rule);border-left:3px solid var(--ink-2);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--ink)}.pz-tabbar{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:12px;padding:5px;margin:0 0 12px;position:relative}.pz-nav-main{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;flex:1 1 auto;min-width:0}.pz-navtab{border:0;background:transparent;padding:8px 12px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:500;color:var(--ink-2);white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.pz-navtab:hover{background:color-mix(in srgb,var(--ink-2) 8%,var(--card));color:var(--ink)}.pz-navtab.on{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--ink-2)}.pz-navtab:focus-visible,.pz-morebtn:focus-visible,.pz-mi:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pz-n{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;text-align:center;background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink)}.pz-n.warn{background:color-mix(in srgb,var(--bad,#A6402E) 16%,var(--card));color:var(--bad,#A6402E)}.pz-n.tag{font-weight:500;color:var(--ink-3)}.pz-more-wrap{position:relative;flex:none}.pz-morebtn{border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}.pz-morebtn.on{border-color:var(--ink-2);font-weight:600}.pz-caret{font-size:10px;color:var(--ink-3)}.pz-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--rule);border-radius:10px;box-shadow:0 10px 30px rgba(5,42,51,.18);padding:6px;display:flex;flex-direction:column;gap:2px}.pz-menu[hidden]{display:none}.pz-mi{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}.pz-mi:hover,.pz-mi.on{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}.pz-mi-top{display:flex;align-items:center;gap:8px}.pz-mi-l{font-weight:600;font-size:13.5px}.pz-mi-d{font-size:12px;color:var(--ink-3);line-height:1.35}.pz-scroll{border:1px solid var(--rule);border-radius:10px;overflow:auto}.pz-table{background:var(--card);color:var(--ink);font-size:13px}.pz-table th{background:color-mix(in srgb,var(--ink-2) 11%,var(--card));color:var(--ink);font-weight:650;font-size:12px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card));vertical-align:bottom}.pz-table td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));color:var(--ink)}.pz-table tbody tr:nth-child(even)>td{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}.pz-table tbody tr:hover>td{background:color-mix(in srgb,var(--ink-2) 8%,var(--card))}.pz-table tbody tr:last-child>td{border-bottom:0}.pz-funds td{vertical-align:middle}.pz-funds .pz-name .pz-open,.pz-table .pz-name>.pz-open{font-weight:600;color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent)}.pz-table .num{color:var(--ink);font-weight:500}.pz-table .neg{color:var(--bad,#A6402E)}.pz-table .pos{color:var(--good,#00657B)}.pz-table .pz-sort{color:var(--ink);font-weight:650}.pz-funds .pz-name{min-width:230px}.pz-funds td:nth-child(2){min-width:170px}.pz-funds td:nth-child(8){min-width:140px}.pz-funds td{line-height:1.35}.pz-funds .pz-name .pz-badge{margin-top:4px}.pz-badge{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));color:var(--ink-2);border:1px solid color-mix(in srgb,var(--ink-2) 22%,var(--card));font-weight:500;line-height:15px}.pz-b-buckettocheck{color:var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 9%,var(--card));border-color:color-mix(in srgb,var(--signal,#946500) 32%,var(--card))}.pz-b-stale{color:var(--ink-3);border-style:dashed}.pz-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.pz-pcard{border:1px solid var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--ink);box-shadow:0 1px 2px rgba(5,42,51,.05)}.pz-pc-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.pz-pc-name{margin:0;font-size:16px;line-height:1.3;font-weight:650}.pz-pc-name .pz-open{font-weight:650}.pz-pc-mgr{font-size:12.5px;color:var(--ink-2);margin-top:2px}.pz-pc-style{flex:none;font-size:11.5px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--ink-2) 10%,var(--card));color:var(--ink);white-space:nowrap}.pz-pc-flags{display:flex;flex-wrap:wrap;gap:6px}.pz-flag{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid;cursor:help}.pz-flag-warn{color:var(--signal,#946500);border-color:color-mix(in srgb,var(--signal,#946500) 40%,var(--card));background:color-mix(in srgb,var(--signal,#946500) 8%,var(--card))}.pz-flag-na{color:var(--ink-3);border-color:var(--rule);border-style:dashed}.pz-flag-info{color:var(--ink-2);border-color:color-mix(in srgb,var(--ink-2) 30%,var(--card))}.pz-pc-sec{display:flex;flex-direction:column;gap:6px}.pz-pc-lab{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}.pz-pc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pz-pc-m{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card));border:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}.pz-pc-mk{font-size:11px;color:var(--ink-3)}.pz-pc-mv{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}.pz-pc-m.neg .pz-pc-mv{color:var(--bad,#A6402E)}.pz-pc-m.pos .pz-pc-mv{color:var(--good,#00657B)}.pz-pc-m.na .pz-pc-mv{color:var(--ink-3);font-weight:500;font-style:italic;font-size:13px}.pz-pc-basis{font-size:11.5px;color:var(--ink-3)}.pz-pc-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}.pz-pc-dl dt{color:var(--ink-3)}.pz-pc-dl dd{margin:0;color:var(--ink)}.pz-pc-text{margin:0;font-size:13px;line-height:1.5}.pz-pc-text.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pz-pc-watch{border-left:3px solid var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 7%,var(--card));padding:8px 10px;border-radius:0 8px 8px 0;display:flex;flex-direction:column;gap:4px}.pz-pc-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}.pz-pc-more>div{margin-top:8px}.pz-linkbtn{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--accent,#00657B);text-decoration:underline;cursor:pointer}@media (max-width:640px){.pz-pane{padding:8px;border-radius:10px}.pz-tabbar{padding:4px}.pz-navtab{padding:7px 9px;font-size:13px}.pz-morebtn{padding:7px 9px}.pz-pgrid{grid-template-columns:1fr}.pz-pc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pz-table{font-size:12.5px}}'));
   }
   // test hook: the pure parts the tests reach without a browser session
   window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS, openDrawer: (id) => openDrawer(id),
     // for peers-admin.js (15 Dec 2026): the page's data and helpers, so the new tabs look and behave like the others
     registerTab: (key, label, draw, o) => { if (!EXTRA_TABS.some(t => t[0] === key)) EXTRA_TABS.push([key, label, draw, o || {}]); },
     api: { data: () => DATA, filters: () => FIL, setFilter: (k, v) => { FIL[k] = v; writeUrl(); }, writeUrl: () => writeUrl(), openDrawer: (id) => openDrawer(id), closeDrawer: () => closeDrawer(),
-      openTab: (k, patch) => { if (patch) Object.assign(FIL, patch); PV.tab = k; writeUrl(); go('peers', { keepScroll: true }); },
+      openTab: (k, patch) => { if (patch) Object.assign(FIL, patch); PV.tab = k === 'runs' ? 'import' : k; writeUrl(); go('peers', { keepScroll: true }); },
       reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
-      canWrite, fmtVal, label, profileCard, chartBox, passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
+      canWrite, fmtVal, label, profileCard, chartBox, drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
 })();

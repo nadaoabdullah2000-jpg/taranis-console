@@ -185,7 +185,7 @@
     const byId = new Map(peers.map(p => [p.id, p])), index = P.buildIndex(peers);
     const byName = new Map();
     for (const p of peers) { const k = P.normName(p.name); if (!k) continue; if (!byName.has(k)) byName.set(k, []); byName.get(k).push(p); }
-    const seen = new Map(), records = [];
+    const seen = new Map(), seenName = new Map(), targeted = new Map(), records = [];
     data.forEach((r, i) => {
       const rowNo = headerIndex + 2 + i, rec = { row: rowNo, data: {}, monthly: [], problems: [], notes: [] };
       for (const m of mapping) {
@@ -224,10 +224,17 @@
       rec.taranis = /^taranis\b/i.test(String(rec.data.name || '').trim());
       if (rec.taranis) { rec.match = { action: 'taranis' }; records.push(rec); return; }
       if (blank(rec.data.name)) { rec.problems.push({ field: 'name', reason: 'No fund name: row not imported.' }); rec.match = { action: 'skip' }; records.push(rec); return; }
-      // duplicates inside the file
-      const dupKey = rec.data.wi_id ? 'wi:' + rec.data.wi_id : rec.data.id ? 'id:' + rec.data.id : 'n:' + P.normName(rec.data.name) + '|' + P.normName(rec.data.manager);
-      if (seen.has(dupKey)) { rec.duplicateOf = seen.get(dupKey); rec.match = { action: 'duplicate' }; records.push(rec); return; }
-      seen.set(dupKey, rowNo);
+      // duplicates inside the file (16 Dec 2026): the same WI id, id or identifier, or the same fund name with the same manager
+      // (a row without a manager matches the name with any manager). The first row is kept; the others are listed, not imported.
+      const nn = P.normName(rec.data.name), nm = P.normName(rec.data.manager);
+      const keys = [rec.data.wi_id && 'wi:' + String(rec.data.wi_id).trim(), rec.data.id && 'id:' + String(rec.data.id).trim(),
+        rec.data.identifier && 'ident:' + String(rec.data.identifier).replace(/\s+/g, '').toUpperCase()].filter(Boolean);
+      let dupOf = null, dupWhy = null;
+      for (const k of keys) if (seen.has(k)) { dupOf = seen.get(k); dupWhy = k.startsWith('ident') ? 'same identifier' : 'same With Intelligence id'; break; }
+      if (!dupOf && nn) { const hit = (seenName.get(nn) || []).find(x => !nm || !x.m || x.m === nm); if (hit) { dupOf = hit.row; dupWhy = 'same fund name' + (nm && hit.m ? ' and manager' : ''); } }
+      if (dupOf) { rec.duplicateOf = dupOf; rec.match = { action: 'duplicate', reason: 'Same fund as row ' + dupOf + ' (' + dupWhy + '): not imported.' }; records.push(rec); return; }
+      for (const k of keys) seen.set(k, rowNo);
+      if (nn) { if (!seenName.has(nn)) seenName.set(nn, []); seenName.get(nn).push({ m: nm, row: rowNo }); }
       // matching: id, then the server's rules (wi_id, identifier), then the exact fund name
       let match = null;
       if (rec.data.id && byId.has(rec.data.id)) match = { action: 'update', by: 'id', peerId: rec.data.id };
@@ -238,6 +245,11 @@
         else if (same.length > 1) match = { action: 'review', by: 'fund name', reason: same.length + ' stored funds have this name.', candidates: same.map(p => p.id) };
       }
       if (!match) { const m = P.matchPeer(rec.data, index); match = m.action === 'review' ? m : { action: 'insert' }; }
+      // two rows of the file that land on the same stored fund: the first updates it, the next is a duplicate
+      if (match.action === 'update' && match.peerId) {
+        if (targeted.has(match.peerId)) { rec.duplicateOf = targeted.get(match.peerId); rec.match = { action: 'duplicate', reason: 'Matches the same stored fund as row ' + rec.duplicateOf + ': not imported.' }; records.push(rec); return; }
+        targeted.set(match.peerId, rowNo);
+      }
       rec.match = match;
       if (match.action === 'update') {
         const cur = byId.get(match.peerId) || {};

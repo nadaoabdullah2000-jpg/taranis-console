@@ -109,3 +109,26 @@ test('a column mixing decimals and whole percents is not guessed: held back unti
   const chosen = O.importPlan(rows, 0, STORED, { scale: { 1: 'percent' } });
   assert.deepEqual(chosen.errors, []); assert.equal(chosen.records[0].data.ytd, 0.0012); assert.equal(chosen.records[1].data.ytd, 0.05);
 });
+
+test('duplicates inside a file (16 Dec 2026): by WI id, identifier, name with or without manager, and the same stored fund twice', () => {
+  const rows = [['Fund', 'Manager', 'WI ID', 'ISIN', 'YTD'],
+    ['Delta Fund', 'Delta AM', '77', null, 0.01],            // row 2: new
+    ['Delta Fund', null, null, null, 0.02],                   // row 3: same name, no manager -> duplicate of row 2
+    ['Other Name', null, '77', null, 0.03],                   // row 4: same WI id -> duplicate of row 2
+    ['Epsilon Fund', 'Eps AM', null, 'LU0000000001', 0.04],   // row 5: new
+    ['Epsilon Fund Ltd', 'Other AM', null, 'lu 0000000001', 0.05], // row 6: same identifier -> duplicate of row 5
+    ['Delta Fund', 'Someone Else', null, null, 0.06],         // row 7: same name, other manager -> not a duplicate of row 2
+    ['Alpha Tech Long/Short Fund', 'Alpha Capital', null, null, 0.11], // row 8: updates wi-1 by name
+    ['Alpha Master Class', null, '1', null, 0.12]];  // row 9: wi-1 again by WI id -> duplicate of row 8
+  const plan = O.importPlan(rows, 0, STORED);
+  const by = Object.fromEntries(plan.records.map(r => [r.row, r]));
+  assert.equal(by[2].match.action, 'insert');
+  assert.equal(by[3].match.action, 'duplicate'); assert.equal(by[3].duplicateOf, 2);
+  assert.equal(by[4].match.action, 'duplicate'); assert.equal(by[4].duplicateOf, 2);
+  assert.equal(by[6].match.action, 'duplicate'); assert.equal(by[6].duplicateOf, 5);
+  assert.notEqual(by[7].match.action, 'duplicate', 'same name, a different manager is another fund');
+  assert.equal(by[8].match.action, 'update'); assert.equal(by[8].match.peerId, 'wi-1');
+  assert.equal(by[9].match.action, 'duplicate'); assert.equal(by[9].duplicateOf, 8);
+  assert.match(by[9].match.reason, /same stored fund as row 8/);
+  assert.equal(plan.summary.duplicates, 4);
+});

@@ -222,6 +222,7 @@
       el('dl', { class: 'pz-kv' }, BUCKETS.map(b => [el('dt', null, A.bucketChip(b)), el('dd', null, A.bucketDef(b))]).flat(),
         el('dt', null, A.bucketChip(null)), el('dd', null, 'No bucket yet. Grok Bot can suggest one; a person decides.')),
       el('p', { class: 'pz-muted' }, '"To check" lists funds whose bucket contradicts their own style or strategy text. Nothing is reclassified automatically: every change is previewed, needs a reason, is logged and can be undone.')));
+    host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, 'Only a person decides. '), 'Grok Bot answers and the bucket definitions are suggestions: they never change, reject or remove a fund. When the information is not enough, the fund stays "Not classified" or the suggestion is marked uncertain, and it stays here for a person. Buckets a person set are kept as they are.'));
     const bar = el('div', { class: 'chips pz-cls-views', role: 'group', 'aria-label': 'Classification view' });
     for (const [k, l] of CLS_VIEWS) {
       const n = clsRows(k).length;
@@ -263,8 +264,10 @@
           if (on) { const r = detail.querySelector('input[type=radio]:checked') || detail.querySelector('input,textarea,button'); if (r) r.focus(); } });
         tb.append(el('tr', null, grokOk ? el('td', null, cb) : null,
           el('td', { class: 'pz-name' }, fundBtn(p), el('div', { class: 'pz-muted' }, p.manager || '')),
-          el('td', null, A.bucketChip(p.bucket)),
-          el('td', null, pr ? (pr.bucket ? A.bucketChip(pr.bucket) : el('span', { class: 'pz-muted' }, 'A person decides')) : el('span', { class: 'pz-muted' }, '—'), pr ? el('div', { class: 'pz-muted' }, 'by ' + pr.from) : null),
+          el('td', null, A.bucketChip(p.bucket), el('div', { class: 'pz-prov ' + (p.field_sources && p.field_sources.bucket && p.field_sources.bucket.decided_by ? 'human' : 'src') },
+            p.field_sources && p.field_sources.bucket && p.field_sources.bucket.decided_by ? 'Decided by a person' : p.bucket ? 'From the source list' : 'Not decided yet')),
+          el('td', null, pr ? (pr.bucket ? A.bucketChip(pr.bucket) : el('span', { class: 'pz-muted' }, 'A person decides')) : el('span', { class: 'pz-muted' }, '—'),
+            pr ? el('div', { class: 'pz-prov sys' }, 'Suggestion by ' + pr.from + ', not applied') : null),
           el('td', { class: 'pz-why' }, evidenceNodes(p)),
           el('td', null, open)), detail);
       }
@@ -380,18 +383,62 @@
   }
   function simpleHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); }
   const OUTCOME = { insert: 'New fund', update: 'Existing fund', review: 'To review (possible match)', duplicate: 'Duplicate in the file', skip: 'Not imported', taranis: 'Taranis (monthly returns only)' };
+  // 16 Dec 2026: a step indicator, what a file needs, the outcome as a chart, what needs attention, and the import history here.
+  function requirements(open) {
+    const row = (k, v) => el('tr', null, el('th', { scope: 'row' }, k), el('td', null, v));
+    return el('details', { class: 'pz-req', open: open ? '' : null }, el('summary', null, 'What the file needs, and how duplicates are handled'),
+      el('div', { class: 'pz-req-grid' },
+        el('div', null, el('div', { class: 'pz-pc-lab' }, 'Columns'), el('table', { class: 'pz-table pz-mini' }, el('tbody', null,
+          row('Required', 'Fund name: a header such as "Fund", "Fund name" or "Name". One row per fund.'),
+          row('Recommended', 'Manager; WI ID or Identifier (ISIN, CRD). They make matching exact.'),
+          row('Figures', 'Nov, Sep–Nov, YTD, 2025, 3Y annualised, Max drawdown, 1 year, Since inception: decimals (0.041) or percents (4.1 or 4.1%). Blank or "n/a" stays missing, never 0.'),
+          row('Size', 'AUM in millions (a header with "bn" is read as billions); "AUM as of".'),
+          row('Monthly returns', 'One column per month, named "2026-11" or "Nov 2026". A row named "Taranis" carries Taranis\'s own months.'),
+          row('Other', 'TMS bucket, Style, Vehicle, Geography, Liquidity, Website, LinkedIn, iConnections link, Source, Notes, As of.')))),
+        el('div', null, el('div', { class: 'pz-pc-lab' }, 'Files'), el('p', { class: 'pz-pc-text' }, 'Excel (.xlsx; the sheet with a fund-name column is chosen, another can be picked) or CSV (comma or semicolon). The header row is found in the first 10 rows.'),
+          el('div', { class: 'pz-pc-lab' }, 'Duplicates and matching'), el('ul', { class: 'pz-req-ul' },
+            el('li', null, 'The same fund twice in the file (same WI id, identifier, or fund name and manager): the first row is used, the others are listed and not imported.'),
+            el('li', null, 'Two rows that match the same stored fund: only the first updates it.'),
+            el('li', null, 'Stored funds are matched by WI id, identifier, then the exact fund name. An uncertain match goes to Match review for a person: never merged automatically.'),
+            el('li', null, 'A stored figure is never silently replaced: a different value is a conflict (the newer dated figure wins, the other goes to history); a stored month is never replaced. A bucket already set is not changed by an import (a blank one can be filled).')))));
+  }
+  function outcomeBar(s) {
+    const parts = [['New funds', s.new, 'var(--good,#00657B)'], ['Existing: changes', s.existing - s.unchanged, '#2F80A8'], ['Existing: no change', s.unchanged, '#9DB7BF'],
+      ['To review', s.review, 'var(--signal,#946500)'], ['Duplicates', s.duplicates, '#C2620E'], ['Not imported', s.skipped, 'var(--bad,#A6402E)'], ['Taranis row', s.taranisMonths ? 1 : 0, '#D97706']].filter(p => p[1] > 0);
+    const total = parts.reduce((a, p) => a + p[1], 0) || 1;
+    return el('figure', { class: 'pz-obar', 'aria-label': 'What happens to the ' + s.rows + ' rows' },
+      el('figcaption', null, el('b', null, 'What happens to the ' + s.rows + ' rows'), el('span', { class: 'pz-muted' }, ' · before the database check; nothing is written yet')),
+      el('div', { class: 'pz-obar-track' }, parts.map(([l, n, c]) => el('span', { class: 'pz-obar-seg', style: 'width:' + (n / total * 100).toFixed(2) + '%;background:' + c, title: l + ': ' + n + ' rows (' + Math.round(n / total * 100) + '%)' }))),
+      el('ul', { class: 'pz-obar-key' }, parts.map(([l, n, c]) => el('li', null, el('i', { style: 'background:' + c }), l + ' ', el('b', null, String(n))))));
+  }
+  function attention(plan) {
+    const s = plan.summary, items = [];
+    if (plan.errors.length) items.push(['neg', plan.errors.length + ' column ' + (plan.errors.length === 1 ? 'question' : 'questions') + ' to answer before importing (see Column mapping).', 'problems']);
+    if (s.duplicates) items.push(['warn', s.duplicates + ' duplicate ' + (s.duplicates === 1 ? 'row' : 'rows') + ' in the file: not imported. Check that the kept row is the right one.', 'duplicate']);
+    if (s.review) items.push(['warn', s.review + (s.review === 1 ? ' row looks' : ' rows look') + ' like a stored fund but not certainly: it goes to Match review for a person.', 'review']);
+    if (s.withProblems) items.push(['neg', s.withProblems + (s.withProblems === 1 ? ' row has' : ' rows have') + ' values that cannot be read: those values are left out, the rest of the row is kept.', 'problems']);
+    if (s.changed) items.push(['warn', s.changed + (s.changed === 1 ? ' stored fund gets' : ' stored funds get') + ' a different value: listed as conflicts, the newer dated figure wins.', 'changes']);
+    if (s.classificationChanges) items.push(['warn', s.classificationChanges + (s.classificationChanges === 1 ? ' row would change' : ' rows would change') + ' a bucket: not applied by the import; decide in Classification.', 'classification']);
+    return items;
+  }
   function drawImport(host) {
-    const head = el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Import a peer list or monthly returns'),
-      el('ol', { class: 'pz-steps' }, el('li', null, 'Choose an Excel (.xlsx) or CSV file: one row per fund, a header row with column names; monthly returns as columns named like "2026-11" or "Nov 2026". A row named "Taranis" carries Taranis\'s own months.'),
-        el('li', null, 'Check the preview: new funds, changes to stored funds, duplicates, problems. Nothing is written yet.'),
-        el('li', null, 'Check with the database, then confirm. A stored figure is never silently replaced: a different value is listed as a conflict (the newer dated figure is kept, the other goes to history); a stored month is never replaced.')));
+    const STEP = !IMP.plan ? 1 : IMP.result ? 4 : IMP.server ? 3 : 2;
+    const head = el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Import funds or monthly returns'),
+      el('ol', { class: 'pz-stepper', 'aria-label': 'Import steps' }, ['Choose a file', 'Review the preview', 'Check with the database', 'Confirm'].map((t, i) =>
+        el('li', { class: i + 1 < STEP ? 'done' : i + 1 === STEP ? 'on' : null, 'aria-current': i + 1 === STEP ? 'step' : null }, el('span', { class: 'pz-step-n' }, i + 1 < STEP ? '✓' : String(i + 1)), el('span', null, t)))),
+      el('p', { class: 'pz-muted' }, 'Nothing is written until the last step. Then a stored figure is never silently replaced, and a bucket already set is never changed by an import.'));
     host.appendChild(head);
     const input = el('input', { type: 'file', accept: '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', id: 'pz-imp-file', class: 'pz-file' });
     const asOf = el('input', { type: 'date', class: 'search', id: 'pz-imp-asof', value: IMP.asOf || '' });
     asOf.addEventListener('change', () => { IMP.asOf = asOf.value; if (IMP.plan) { IMP.server = null; IMP.result = null; paint(); } });
-    const drop = el('label', { class: 'pz-drop', for: 'pz-imp-file' }, el('b', null, IMP.file ? IMP.file.name : 'Choose a file'), el('span', { class: 'pz-muted' }, IMP.file ? ' · choose another to replace it' : ' or drop it here (.xlsx or .csv)'));
+    const drop = el('label', { class: 'pz-drop', for: 'pz-imp-file' }, el('span', { class: 'pz-drop-ic', 'aria-hidden': 'true' }, '⇪'),
+      el('span', { class: 'pz-drop-t' }, el('b', null, IMP.file ? IMP.file.name : 'Choose an Excel or CSV file'), el('span', { class: 'pz-muted' }, IMP.file ? 'Choose or drop another file to replace it' : 'or drop it here · .xlsx or .csv')));
     head.append(el('div', { class: 'pz-imp-pick' }, drop, input, el('label', { class: 'field', for: 'pz-imp-asof' }, el('span', { class: 'find-lab' }, 'Figures as of (optional)'), asOf)),
-      el('p', { class: 'pz-muted' }, '"Figures as of" decides which value wins when a stored figure differs: the newer date. Leave empty if the file has an "As of" column or you are unsure.'));
+      el('p', { class: 'pz-muted' }, '"Figures as of" decides which value wins when a stored figure differs: the newer date. Leave empty if the file has an "As of" column or you are unsure.'),
+      requirements(!IMP.plan));
+    const hist = el('section', { class: 'card pz-sec', id: 'pz-imp-history' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Import history'),
+      el('p', { class: 'pz-muted' }, 'Every seed, Excel import and workflow run, newest first.'));
+    A.drawRuns(hist);
     const area = el('div', { 'aria-live': 'polite' });
     host.appendChild(area);
     const take = async (file) => {
@@ -412,7 +459,7 @@
       clear(area);
       if (IMP.busy) { area.appendChild(el('p', { class: 'pz-muted', role: 'status' }, 'Reading the file…')); return; }
       if (IMP.error) { area.appendChild(alertBox('Could not read the file: ' + IMP.error)); return; }
-      if (!IMP.plan) { area.appendChild(empty('No file chosen', 'The preview appears here. Recent imports are listed under "Import history".')); return; }
+      if (!IMP.plan) { area.appendChild(empty('No file chosen', 'The preview appears here. Earlier imports are listed below, under Import history.')); return; }
       const sh = IMP.sheets[IMP.sheet], plan = IMP.plan, s = plan.summary;
       // sheet and header row
       const shSel = el('select', { class: 'search', 'aria-label': 'Sheet' }, IMP.sheets.map((x, i) => el('option', { value: String(i), selected: i === IMP.sheet ? '' : null }, x.name + ' (' + x.rows.length + ' rows)')));
@@ -434,10 +481,15 @@
         }
         mt.appendChild(el('tr', null, el('td', null, String(m.header)), el('td', null, how), cell));
       }
-      area.appendChild(el('details', { class: 'card pz-sec', open: plan.errors.length ? '' : null }, el('summary', null, el('b', null, 'Columns read'), ' · ' + plan.mapping.filter(m => m.kind === 'field').length + ' fields, ' + plan.mapping.filter(m => m.kind === 'month').length + ' month columns, ' + plan.mapping.filter(m => m.kind === 'ignored').length + ' not imported'),
-        el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Column', 'Read as', 'Note'].map(h => el('th', { scope: 'col' }, h)))), mt))));
+      area.appendChild(el('details', { class: 'card pz-sec', open: '' }, el('summary', null, el('b', null, 'Column mapping'), ' · ' + plan.mapping.filter(m => m.kind === 'field').length + ' fields, ' + plan.mapping.filter(m => m.kind === 'month').length + ' month columns, ' + plan.mapping.filter(m => m.kind === 'ignored').length + ' not imported'),
+        el('div', { class: 'pz-scroll pz-map' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Column in the file', 'Imported as', 'Note'].map(h => el('th', { scope: 'col' }, h)))), mt))));
       // summary
       const setView = (v) => () => { IMP.view = v; paint(); };
+      area.appendChild(outcomeBar(s));
+      const att = attention(plan);
+      area.appendChild(att.length ? el('div', { class: 'pz-attn', role: 'region', 'aria-label': 'Needs attention' }, el('div', { class: 'pz-pc-lab' }, 'Needs attention'),
+        el('ul', null, att.map(([k, t, v]) => el('li', { class: 'pz-attn-' + k }, t, ' ', el('button', { class: 'pz-linkbtn', type: 'button', onclick: setView(v) }, 'Show rows')))))
+        : el('div', { class: 'pz-attn pz-attn-ok' }, 'Nothing needs attention: every row is either new, an update of one stored fund, or unchanged.'));
       area.appendChild(el('div', { class: 'pz-tiles pz-kpis' },
         tile('Rows', String(s.rows), { onclick: setView('all') }), tile('New funds', String(s.new), { onclick: setView('insert') }),
         tile('Changes to stored funds', String(s.changed + s.filled), { sub: s.filled + ' blanks filled · ' + s.changed + ' with a different value', onclick: setView('changes') }),
@@ -447,7 +499,6 @@
         tile('Classification changes', String(s.classificationChanges), { cls: s.classificationChanges ? 'warn' : '', onclick: setView('classification') }),
         tile('Monthly returns', String(s.months), { sub: 'of stored funds', onclick: setView('months') }),
         tile('Taranis months', String(s.taranisMonths), { onclick: setView('taranis') })));
-      if (s.classificationChanges) area.appendChild(el('p', { class: 'pz-warn' }, s.classificationChanges + ' rows would change a fund\'s High / Medium / Low bucket. They are listed as conflicts; the Classification tab is the place for bucket decisions with a reason.'));
       // rows
       const pick = { all: () => true, insert: r => r.match.action === 'insert', changes: r => (r.changes || []).length > 0, unchanged: r => r.match.action === 'update' && !(r.changes || []).length,
         review: r => r.match.action === 'review', duplicate: r => r.match.action === 'duplicate', problems: r => r.problems.length > 0, classification: r => (r.changes || []).some(c => c.kind === 'classification'),
@@ -463,7 +514,7 @@
         const tr = rb.appendChild(el('tr', null, el('td', { 'data-label': 'Row' }, String(r.row)),
           el('td', { class: 'pz-name', 'data-label': 'Fund' }, stored ? fundBtn(stored) : (r.data.name || el('span', { class: 'pz-muted' }, 'No name')), r.data.manager ? el('div', { class: 'pz-muted' }, r.data.manager) : null),
           el('td', { 'data-label': 'Outcome' }, OUTCOME[r.match.action] || r.match.action, r.match.by ? el('div', { class: 'pz-muted' }, 'matched by ' + r.match.by) : null,
-            r.duplicateOf ? el('div', { class: 'pz-muted' }, 'same fund as row ' + r.duplicateOf) : null, r.match.reason ? el('div', { class: 'pz-muted' }, r.match.reason) : null),
+            r.duplicateOf && !r.match.reason ? el('div', { class: 'pz-muted' }, 'same fund as row ' + r.duplicateOf) : null, r.match.reason ? el('div', { class: 'pz-muted' }, r.match.reason) : null),
           el('td', { 'data-label': 'What changes' }, ch.length ? ch : el('span', { class: 'pz-muted' }, r.match.action === 'update' ? 'No change' : r.match.action === 'insert' ? Object.keys(r.data).length + ' fields' : '—'), r.notes.map(n => el('div', { class: 'pz-muted' }, n))),
           el('td', { 'data-label': 'Problems' }, r.problems.length ? r.problems.map(x => el('div', { class: 'pz-warn' }, (x.field ? A.label(x.field) + ': ' : '') + x.reason)) : el('span', { class: 'pz-muted' }, '—'))));
         // one block per cell, so the phone layout (label | content) keeps every line in the content column
@@ -485,12 +536,14 @@
       const showServer = () => {
         clear(out); const sv = IMP.server, su = (sv.ingest && sv.ingest.summary) || {}, mo = sv.monthly || {}, tm = sv.taranis_months || {};
         out.appendChild(el('div', { class: 'pz-tiles pz-kpis' }, tile('Funds added', String(su.inserted || 0)), tile('Funds updated', String(su.updated || 0)), tile('Unchanged', String(su.unchanged || 0)),
-          tile('To review queue', String(su.queued || 0)), tile('Conflicts', String(su.conflicts || 0), { cls: su.conflicts ? 'warn' : '' }), tile('Fields refused', String(su.rejected || 0), { cls: su.rejected ? 'neg' : '' }),
+          tile('To Match review', String(su.queued || 0)), tile('Conflicts', String(su.conflicts || 0), { cls: su.conflicts ? 'warn' : '' }), tile('Values not accepted', String(su.rejected || 0), { cls: su.rejected ? 'neg' : '', title: 'Values that fail the field rules (for example a percent above 1000%); the rest of the row is imported' }),
           tile('Months added', String(mo.add || 0)), tile('Months kept (differ)', String((mo.conflicts || []).length), { cls: (mo.conflicts || []).length ? 'warn' : '' }),
           tile('Taranis months added', String(tm.add || 0)), tile('Taranis months kept (differ)', String((tm.conflicts || []).length))));
         const confl = (sv.ingest && sv.ingest.conflicts) || [], rej = ((sv.ingest && sv.ingest.rejected) || []).concat(mo.rejected || []);
         if (confl.length) out.appendChild(el('details', null, el('summary', null, 'Conflicts (' + confl.length + '): which value is kept'), el('ul', null, confl.slice(0, 200).map(c => el('li', null, (D().byId.get(c.peer) || {}).name || c.peer, ': ', A.label(c.field), ' stored ', A.fmtVal(c.field, c.old), ', file ', A.fmtVal(c.field, c.new), ' → keeps the ', c.kept === 'new' ? 'file value (newer); the stored one goes to history' : 'stored value (newer)')))));
-        if (rej.length) out.appendChild(el('details', null, el('summary', null, 'Refused (' + rej.length + ')'), el('ul', null, rej.slice(0, 200).map(r => el('li', null, [r.peer_id || r.id, r.period, r.field].filter(Boolean).join(' · ') + ': ' + r.reason)))));
+        if (rej.length) out.appendChild(el('details', null, el('summary', null, 'Values not accepted (' + rej.length + ')'), el('ul', null, rej.slice(0, 200).map(r => el('li', null, [r.peer_id || r.id, r.period, r.field].filter(Boolean).join(' · ') + ': ' + r.reason)))));
+        out.appendChild(el('p', { class: 'pz-confirm' }, el('b', null, 'Confirm: '), (su.inserted || 0) + ' added, ' + (su.updated || 0) + ' updated, ' + (su.unchanged || 0) + ' unchanged, ' + (su.queued || 0) + ' to Match review, '
+          + s.duplicates + ' duplicates and ' + s.skipped + ' rows skipped; ' + ((mo.add || 0) + (tm.add || 0)) + ' monthly returns added.'));
         const go = el('button', { class: 'btn', type: 'button' }, 'Import ' + ((su.inserted || 0) + (su.updated || 0)) + ' funds and ' + ((mo.add || 0) + (tm.add || 0)) + ' months');
         const cancel = el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { IMP.server = null; paint(); } }, 'Cancel');
         out.append(el('div', { class: 'pz-rv-actions' }, go, cancel));
@@ -512,13 +565,14 @@
         const r = IMP.result, su = (r.ingest && r.ingest.summary) || {}, mo = r.monthly || {}, tm = r.taranis_months || {};
         clear(act);
         act.append(el('h3', { class: 'pz-h3 pz-h3-0' }, r.ingest && r.ingest.repeat ? 'Already imported' : 'Imported'),
-          okBox(r.ingest && r.ingest.repeat ? 'This exact file was imported before; nothing changed.' : cnt(su.inserted || 0, 'fund') + ' added, ' + (su.updated || 0) + ' updated, ' + (su.queued || 0) + ' sent to the review queue, ' + cnt(su.conflicts || 0, 'conflict') + ' recorded, ' + cnt(mo.added || 0, 'monthly return') + ' and ' + cnt(tm.added || 0, 'Taranis month') + ' stored.'),
-          el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { Object.assign(IMP, { file: null, sheets: null, plan: null, result: null }); A.openTab('runs'); } }, 'Open Import history'),
-            su.queued ? el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('review') }, 'Open the review queue') : null,
+          okBox(r.ingest && r.ingest.repeat ? 'This exact file was imported before; nothing changed.' : cnt(su.inserted || 0, 'fund') + ' added, ' + (su.updated || 0) + ' updated, ' + (su.queued || 0) + ' sent to Match review, ' + cnt(su.conflicts || 0, 'conflict') + ' recorded, ' + cnt(mo.added || 0, 'monthly return') + ' and ' + cnt(tm.added || 0, 'Taranis month') + ' stored.'),
+          el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const h = document.getElementById('pz-imp-history'); if (h) h.scrollIntoView({ behavior: 'smooth' }); } }, 'Show Import history'),
+            su.queued ? el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('review') }, 'Open Match review') : null,
             el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { Object.assign(IMP, { file: null, sheets: null, plan: null, result: null }); A.reload(); } }, 'Import another file')));
       }
     }
     paint();
+    host.appendChild(hist);
   }
 
   // ================================================================================================ fund profile (side panel)
@@ -653,5 +707,6 @@
     + '.pz-srccell{font-size:11.5px;max-width:200px;overflow-wrap:anywhere}.pz-more summary{cursor:pointer;font-size:13px;margin:6px 0}.pz-tabs-2 .chip{font-size:12px;padding:3px 10px;opacity:.9}.pz-tabbar{margin:0 0 10px}.pz-tabbar .pz-tabs{margin:0 0 6px}'
     + '.pz-defs summary{cursor:pointer}.pz-defs{padding:10px 14px}'
     + '@media (max-width:640px){.pz-two{grid-template-columns:1fr}.pz-barrow{grid-template-columns:110px 1fr 40px}.pz-why{min-width:200px}.pz-tile{min-width:calc(50% - 4px)}}';
+  css.textContent += ".pz-stepper{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;padding:0;margin:8px 0 6px}.pz-stepper li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-3)}.pz-step-n{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--rule);font-size:12px;font-weight:600;background:var(--card)}.pz-stepper li.on{color:var(--ink);font-weight:600}.pz-stepper li.on .pz-step-n{background:var(--ink-2);color:var(--card);border-color:var(--ink-2)}.pz-stepper li.done{color:var(--ink-2)}.pz-stepper li.done .pz-step-n{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));border-color:transparent;color:var(--ink)}.pz-drop{padding:20px;gap:14px;flex:1 1 420px;flex-wrap:nowrap;background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}.pz-drop-ic{font-size:26px;color:var(--ink-2);line-height:1}.pz-drop-t{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.pz-req{margin-top:10px;border-top:1px solid var(--rule);padding-top:8px}.pz-req>summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-2)}.pz-req-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;margin-top:10px}.pz-req-ul{margin:4px 0 8px;padding-left:18px;font-size:13px;line-height:1.5}.pz-req .pz-table th[scope=row]{background:color-mix(in srgb,var(--ink-2) 6%,var(--card));width:110px;font-size:12px}.pz-obar{margin:0 0 12px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--card)}.pz-obar figcaption{font-size:13px;margin-bottom:8px}.pz-obar-track{display:flex;height:18px;border-radius:6px;overflow:hidden;background:var(--paper)}.pz-obar-seg{display:block;height:100%;min-width:3px}.pz-obar-key{display:flex;flex-wrap:wrap;gap:6px 16px;list-style:none;padding:0;margin:8px 0 0;font-size:12.5px}.pz-obar-key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}.pz-attn{border:1px solid color-mix(in srgb,var(--signal,#946500) 35%,var(--card));background:color-mix(in srgb,var(--signal,#946500) 6%,var(--card));border-radius:10px;padding:10px 14px;margin:0 0 12px;color:var(--ink)}.pz-attn ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6}.pz-attn-neg{color:var(--bad,#A6402E)}.pz-attn-ok{border-color:var(--rule);background:var(--card);font-size:13px}.pz-confirm{font-size:13px;margin:10px 0 6px}.pz-map{max-height:340px}.pz-prov{font-size:11px;margin-top:3px;color:var(--ink-3);white-space:nowrap}.pz-prov.human{color:var(--good,#00657B);font-weight:600}.pz-prov.sys{color:var(--signal,#946500)}@media (max-width:640px){.pz-req-grid{grid-template-columns:1fr}.pz-drop{flex-basis:100%}}";   // 16 Dec 2026: Import steps, file needs, outcome chart, attention list; classification provenance
   document.head.appendChild(css);
 })();
