@@ -230,13 +230,25 @@
       }
       case 'ytd': return el('td', { class: 'num ' + tone(p.ytd), title: p.ytd_basis ? 'Basis: ' + p.ytd_basis : 'No basis stated' }, pct(p.ytd));
       case 'nov': case 'sep_nov': case 'r2025': case 'ann3y': case 'max_dd': return el('td', { class: 'num ' + tone(p[k]) }, pct(p[k]));
-      case 'links': return el('td', { class: 'pz-links' }, iconOnly(linkNodes(p)));
+      case 'links': return el('td', { class: 'pz-links' }, linkIconsCell(p));
       case 'geo': { // a long country list: the first three, the rest on hover
         const all = String(p.geo || '').split(/\s*,\s*/).filter(Boolean);
         return el('td', all.length > 3 ? { title: all.join(', ') } : null, all.length > 3 ? all.slice(0, 3).join(', ') + ' +' + (all.length - 3) + ' more' : P.text(p.geo));
       }
       default: return el('td', null, P.text(p[k]));
     }
+  }
+  // The Funds table's Links cell (16 Dec 2026): one local icon per stored link (P.linkIcons), a tooltip and accessible name
+  // "Type · domain", a badge when the Link check found the link broken, moved or not answering; "—" when there is none.
+  function linkIconsCell(p) {
+    const items = P.linkIcons(p, DATA && DATA.links);
+    if (!items.length) return el('span', { class: 'pz-lk-none', title: 'No stored links', 'aria-label': 'No stored links' }, '—');
+    return el('div', { class: 'pz-lk' }, items.map(l => {
+      const ic = typeof sourceIcon === 'function' ? sourceIcon(l.icon, { decorative: true }) : null;
+      return el('a', { class: 'pz-lk-a pz-lk-' + l.kind + (l.warn ? ' pz-lk-warn' : ''), href: l.href, target: '_blank', rel: 'noopener noreferrer', title: l.tip, 'aria-label': l.tip },
+        ic || el('span', { 'aria-hidden': 'true' }, l.label.charAt(0)),
+        l.warn ? el('span', { class: 'pz-lk-badge pz-lk-b-' + l.warn, 'aria-hidden': 'true' }, l.warn === 'redirected' ? '↪' : '!') : null);
+    }));
   }
   // In a table row only the icons show; the label stays as the link's accessible name and its hover title.
   function iconOnly(nodes) {
@@ -1138,6 +1150,7 @@
       + '.pz-b-conflict,.pz-b-check{background:#fde8e8;color:#9b1c1c}.pz-b-stale,.pz-b-pressest{background:#fef3c7;color:#92400e}'
       + '.pz-src{font-size:11px;padding:1px 6px;border-radius:6px;background:var(--paper,#F2F8F9)}.pz-src-wi{background:#e0f2fe;color:#075985}.pz-src-tms{background:#ede9fe;color:#5b21b6}.pz-src-both{background:#dcfce7;color:#166534}'
       + '.pz-links{display:flex;flex-wrap:wrap;gap:6px}.pz-link{color:var(--accent,#0e7490)}.pz-copy{font-size:11.5px;border:1px solid var(--rule,#e2e8f0);border-radius:6px;background:none;cursor:pointer;color:inherit}'
+      + '/* Funds table Links cell (16 Dec 2026): the cell stays a table cell (full row height, the row background and divider), icons centred */.pz-table.pz-funds td.pz-links{display:table-cell;vertical-align:middle;white-space:normal;min-width:116px;width:116px}.pz-table.pz-funds th.pz-th-links{vertical-align:middle}.pz-lk{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:108px}.pz-lk-a{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:var(--ink);text-decoration:none;flex:none}.pz-lk-a:hover{background:color-mix(in srgb,var(--ink-2) 12%,transparent)}.pz-lk-a:focus-visible{outline:2px solid var(--accent,#0e7490);outline-offset:1px}.pz-lk-a .src-ic{margin:0}.pz-lk-badge{position:absolute;top:-3px;right:-3px;min-width:12px;height:12px;border-radius:6px;font-size:9px;line-height:12px;font-weight:700;text-align:center;color:#fff;background:var(--bad,#b91c1c);box-shadow:0 0 0 1.5px var(--card,#fff)}.pz-lk-b-redirected{background:var(--bk-medium,#0369A1)}.pz-lk-none{color:var(--ink-3,#64748b)}'
       + '.pz-shade{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60}.pz-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--card,#fff);z-index:61;overflow:auto;padding:16px 18px;box-shadow:-8px 0 24px rgba(0,0,0,.18)}'
       + '.pz-dr-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pz-dr-head h2{margin:0;font-size:18px}.pz-dr-links,.pz-dr-badges{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}'
       + '.pz-dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;font-size:12.5px}.pz-dl dt{color:var(--ink-3,#64748b)}.pz-dl dd{margin:0;overflow-wrap:anywhere}'

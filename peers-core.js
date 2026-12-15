@@ -166,6 +166,39 @@
     return out;
   }
 
+  // ---- the Funds table's Links cell (16 Dec 2026) ----------------------------------------------------------------------------
+  // One fixed local icon per stored link field, always in this order: WI profile, Website, LinkedIn, iConnections, Source.
+  // Only stored http(s) URLs: an empty field shows nothing, a WI URL is never built from an ID, an iConnections comment or an
+  // External Allocators list link is not a profile link. checks: Map url -> { status, note, checked_at } from the Link check.
+  const LINK_TYPES = [
+    { kind: 'wi', field: 'wi_url', label: 'WI profile', icon: 'wi' },
+    { kind: 'website', field: 'website_url', label: 'Website', icon: 'web' },
+    { kind: 'linkedin', field: 'linkedin_url', label: 'LinkedIn', icon: 'linkedin' },
+    { kind: 'iconnections', field: 'iconn_url', label: 'iConnections', icon: 'iconn' },
+    { kind: 'source', field: 'url', label: 'Source', icon: 'doc' }];
+  const LINK_WARN = { broken: 'Broken link', redirected: 'Link moved', error: 'Link not answering' };
+  function linkDomain(href, max) {
+    let x; try { x = new URL(href); } catch (_) { return ''; }
+    const s = x.hostname.replace(/^www\./i, '') + x.pathname.replace(/\/$/, '');
+    const m = max || 56;
+    return s.length > m ? s.slice(0, m - 1) + '…' : s;
+  }
+  function linkIcons(p, checks) {
+    const out = [];
+    for (const t of LINK_TYPES) {
+      const href = p && p[t.field] ? safeHttp(String(p[t.field]).trim()) : null;
+      if (!href) continue;
+      if (t.kind === 'iconnections' && /\/list\/external\b/i.test(href)) continue;
+      const c = checks && typeof checks.get === 'function' ? checks.get(String(p[t.field]).trim()) || checks.get(href) : null;
+      const warn = c && LINK_WARN[c.status] ? c.status : null;
+      let tip = t.label + ' · ' + linkDomain(href);
+      if (warn) tip += ' · ' + LINK_WARN[warn] + (c.note ? ': ' + c.note : '');
+      else if (c && c.status === 'blocked') tip += ' · not checkable automatically';
+      out.push({ kind: t.kind, field: t.field, icon: t.icon, label: t.label, href, domain: linkDomain(href), tip, warn });
+    }
+    return out;
+  }
+
   // ---- exposure type, from the profile's exposure text (English and French) ----------------------------------------------
   function exposureTypes(s) {
     const t = String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
@@ -431,6 +464,6 @@
   }
 
   return { F, isNum, num, fmtPct, fmtAumM, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
-    badges, links, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
+    badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles };
 });

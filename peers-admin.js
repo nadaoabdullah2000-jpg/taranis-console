@@ -63,7 +63,9 @@
         el('dd', null, n + ' (' + Math.round(n / total * 100) + '%)' + (k !== 'Not classified' ? ' · ' + A.bucketDef(k) : ' · no bucket yet'))]).flat()),
       el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('classify', { cls: ['check'] }) }, 'Review classifications')));
 
-    // Taranis among the peers
+    // Taranis among the peers (17 Dec 2026: drawn by peers-among.js from the same values; the table below is the fallback)
+    if (window.PeersAmong) { const box = el('section', { class: 'card pz-sec pz-am-card' }); grid.appendChild(box); window.PeersAmong.renderAmongCard(box, A, peers); }
+    else {
     const tv = T.values, ranks = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['max_dd', 'Max drawdown']].map(([k, l]) => {
       const r = P.rankAmong(tv[k], peers.map(p => p[k])), med = P.median(peers.map(p => p[k]));
       return el('tr', null, el('th', { scope: 'row' }, l), el('td', { class: 'num' }, pctOr(tv[k])), el('td', { class: 'num' }, pctOr(med)),
@@ -74,6 +76,7 @@
       el('p', { class: 'pz-muted' }, 'Rank 1 is the best return (for drawdown, the smallest fall). Funds without a figure are left out of the rank. Taranis\'s YTD is the stated figure; its drawdown comes from the monthly returns.'),
       el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
         el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts'))));
+    }
 
     // YTD ranking (16 Dec 2026): peers-ytd.js draws the card and the YTD heatmap
     if (window.PeersYtd) { const box = el('section', { class: 'card pz-sec pz-ytd-card' }); grid.appendChild(box); window.PeersYtd.renderYtdCard(box, A); }
