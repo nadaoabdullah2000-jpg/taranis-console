@@ -65,7 +65,9 @@
     }
     const bh = 14, h = PAD.t + PAD.b + Math.max(items.length, 1) * (bh + 4);
     if (!items.length) return { svg: frame(PAD.t + PAD.b + 40, o.title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 20) + '" font-size="12">No figures to plot</text>'), plotted: 0, dropped };
-    const [lo, hi] = niceRange(items.filter(i => !i.gap).map(i => i.v), true), x = scale(lo, hi, PAD.l + 120, W - PAD.r - 46), x0 = x(0);
+    let [lo, hi] = niceRange(items.filter(i => !i.gap).map(i => i.v), true);
+    if (items.every(i => i.gap || i.v >= 0)) lo = 0; if (items.every(i => i.gap || i.v <= 0)) hi = 0;     // no axis past 0 that no value reaches
+    const x = scale(lo, hi, PAD.l + 120, W - PAD.r - 46), x0 = x(0);
     let body = '';
     items.forEach((it, i) => {
       const y = PAD.t + i * (bh + 4), x1 = x(it.v);
@@ -113,7 +115,8 @@
     const groups = (o.groups || []).filter(g => g.items && g.items.length);
     const rowH = 20, gapG = 24, nBars = groups.reduce((a, g) => a + g.items.length, 0);
     if (!nBars) return { svg: frame(PAD.t + PAD.b + 40, o.title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 20) + '" font-size="12">No funds to count</text>'), plotted: 0, dropped: 0 };
-    const h = PAD.t + groups.length * gapG + nBars * rowH + 36, L = 200, R = W - PAD.r - 70;
+    // o.width (16 Dec 2026): a narrower drawing for small multiples, so the text keeps its size when two sit side by side
+    const WW = o.width || W, h = PAD.t + groups.length * gapG + nBars * rowH + 36, L = o.width ? 150 : 200, R = WW - PAD.r - 70;
     const max = Math.max(1, ...groups.flatMap(g => g.items.map(i => i[1])));
     let y = PAD.t, body = '<defs><pattern id="pc-hatch-c" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--ink-3, #6B7280)" stroke-width="1.2"/></pattern></defs>';
     for (const g of groups) {
@@ -128,7 +131,9 @@
         y += rowH;
       }
     }
-    return { svg: frame(h, o.title, o.asOf, body, 'Funds (count)'), plotted: nBars, dropped: 0 };
+    let svg = frame(h, o.title, o.asOf, body, 'Funds (count)');
+    if (o.width) svg = svg.replace('viewBox="0 0 ' + W + ' ', 'viewBox="0 0 ' + WW + ' ').replace('<text x="' + ((W + PAD.l - PAD.r) / 2) + '"', '<text x="' + ((WW + PAD.l - PAD.r) / 2) + '"');
+    return { svg, plotted: nBars, dropped: 0 };
   }
 
   // 4. Histogram of returns with Taranis' position marked.
@@ -321,7 +326,8 @@
     const vals = series.flatMap(s => s.points.map(p => p.value)).filter(isNum).map(Number);
     if (!vals.length || !periods.length) return empty(o, o.emptyText || 'No monthly returns for this period');
     const legendRows = Math.ceil(series.length / 3), h = 330 + legendRows * 16;
-    const [lo0, hi0] = niceRange(vals, true), tk = niceTicks(lo0, hi0, 5), lo = tk[0], hi = tk[tk.length - 1];
+    let [lo0, hi0] = niceRange(vals, true); if (o.cap0) hi0 = 0;          // a drawdown is never above 0
+    const tk = niceTicks(lo0, hi0, 5), lo = tk[0], hi = tk[tk.length - 1];
     const L = PAD.l, R = W - PAD.r - 58, X = (i) => L + (periods.length === 1 ? (R - L) / 2 : (i / (periods.length - 1)) * (R - L)), Y = scale(lo, hi, 330 - PAD.b, PAD.t + 6);
     let body = '';
     for (const t of tk) body += '<line x1="' + L + '" x2="' + R + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--rule, #E2E8F0)" stroke-width="' + (t === 0 ? 1.2 : 0.6) + '"' + (t === 0 ? '' : '') + '/>'

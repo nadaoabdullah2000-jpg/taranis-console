@@ -249,7 +249,9 @@
         el('li', null, 'Same period: funds are compared over the same months. Reported YTD figures run to different months; "Same reporting month as Taranis" keeps only those to the same month. Reported drawdowns and 3-year figures cover each fund\'s own period: compare them with care.'),
         el('li', null, 'Taranis\'s official YTD (' + fp(o.ytd, 2) + ') is the stated figure. The monthly returns are shown as given and are never adjusted to match it; their compounded total can differ by rounding.'),
         el('li', null, 'Gross / net of fees: not stored for the peers (the "Gross / net" field describes exposure). Treat reported returns as the source states them.')));
-    return el('section', { class: 'card pa-meta' }, cover, how);
+    // 16 Dec 2026: collapsed by default; the one-line summary says what is stored
+    return el('details', { class: 'card pa-meta pa-meta-fold' }, el('summary', null, el('b', null, 'Data coverage and method'),
+      el('span', { class: 'pz-muted' }, ' · Taranis ' + cnt(Tm.length, 'month') + ', peers with monthly returns ' + wm.length + ' of ' + all.length + ', YTD ' + n('ytd') + ' of ' + all.length)), cover, how);
   }
 
   // ---- 0. Taranis vs the selected peers (16 Dec 2026) --------------------------------------------------------------------
@@ -461,7 +463,15 @@
       el('li', null, 'A path is drawn only from actual monthly returns. A single reported maximum drawdown is shown in the table, never turned into a path.'))));
     host.appendChild(el('p', { class: 'pz-muted' }, chosen.length ? 'Taranis and the ' + cnt(chosen.length, 'fund') + ' in the comparison.' : 'Taranis and up to six filtered peers with monthly returns for the period. Choose funds for the comparison to see those instead.'));
     const periods = win ? S.monthsBetween(win.from, win.to) : [];
-    host.appendChild(A.chartBox('Drawdowns', C.lines({ periods, area: true, series: st.filter(f => f.s.ddPath).map(f => ({ id: f.id, label: f.name, taranis: f.taranis, points: f.s.ddPath })),
+    // 16 Dec 2026: every universe fund with every month of the period, ranked by its maximum drawdown (calculated, same months)
+    const uni = universe().map(p => ({ id: p.id, name: p.name, md: statsOver(p.id, win).maxDD })).filter(r => S.isNum(r.md)), tMd = statsOver('taranis', win).maxDD;
+    const mdMed = uni.length >= 3 ? S.summary(uni.map(r => r.md)).p50 : null;
+    host.appendChild(A.chartBox('Maximum drawdown', C.rankedBars({ rows: uni, valueKey: 'md', labelKey: 'name', idKey: 'id', limit: 10, median: mdMed,
+      taranis: S.isNum(tMd) ? { label: 'Taranis', value: tMd } : null, xLabel: 'Maximum drawdown (%)',
+      title: 'Maximum drawdown, ' + (win ? monthName(win.from) + ' to ' + monthName(win.to) : '') + ': smallest fall at the top' }),
+      uni.length + ' of ' + universe().length + ' universe funds have every month of the period, so the same months are compared. ' + (S.isNum(mdMed) ? 'Dashed line: their median. ' : '')
+      + 'A reported maximum drawdown covers each fund\'s own period and is not mixed in (see the table).'));
+    host.appendChild(A.chartBox('Drawdowns', C.lines({ periods, area: true, cap0: true, series: st.filter(f => f.s.ddPath).map(f => ({ id: f.id, label: f.name, taranis: f.taranis, points: f.s.ddPath })),
       title: 'Drawdown from the previous high, ' + (win ? monthName(win.from) + ' to ' + monthName(win.to) : ''), yLabel: 'Drawdown (%)',
       emptyText: 'No fund has every month of this period stored' }), 'Calculated from monthly returns: the compounded value\'s fall from its highest point so far in the period. 0% = at a new high.'));
     const tb = el('tbody');
@@ -473,13 +483,13 @@
         el('td', { class: 'num' }, S.isNum(s.maxDD) ? val(fp(s.maxDD), 'c', null, 'neg') : val(NA, null, why)),
         el('td', null, s.ddTrough ? monthName(s.ddPeak) + ' → ' + monthName(s.ddTrough) : (S.isNum(s.maxDD) ? 'No fall' : NA)),
         el('td', { class: 'num' }, S.isNum(s.ddDuration) ? cnt(s.ddDuration, 'month') : NA),
-        el('td', { class: 'num' }, s.ddRecovered ? cnt(s.ddRecovery, 'month') + ' (' + monthName(s.ddRecovered) + ')' : s.ddTrough ? el('span', { class: 'pa-warn' }, 'Not recovered (' + cnt(s.ddUnderwater, 'month') + ' under water)') : NA),
+        el('td', { class: 'num' }, s.ddRecovered ? cnt(s.ddRecovery, 'month') + ' (' + monthName(s.ddRecovered) + ')' : s.ddTrough ? el('span', { class: 'pa-warn', title: 'Still below its previous peak at the end of the period' }, 'No · ' + cnt(s.ddUnderwater, 'month') + ' under water') : NA),
         el('td', { class: 'num ' + toneOf(s.currentDD) }, S.isNum(s.currentDD) ? fp(s.currentDD) : NA),
         el('td', { class: 'num' }, rep),
         el('td', { class: 'num' }, s.months ? String(s.months) : (s.partial ? s.partial + ' (gaps)' : '0'))));
     }
     host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pa-table' }, el('thead', null, el('tr', null,
-      ['Fund', 'Max drawdown', 'Peak → low', 'Duration', 'Recovery', 'Current', 'Reported max DD', 'Months'].map((h, i) => el('th', { scope: 'col', class: i && i !== 2 ? 'num' : null }, h)))), tb)));
+      ['Fund', 'Max drawdown', 'Peak → low', 'Duration', 'Recovered', 'Current', 'Reported max DD', 'Months'].map((h, i) => el('th', { scope: 'col', class: i && i !== 2 ? 'num' : null }, h)))), tb)));
   }
 
   // ---- 4. Monthly heatmap ------------------------------------------------------------------------------------------------
@@ -501,9 +511,18 @@
     for (const m of monthsOf('taranis')) stored.add(m.period.slice(0, 4));
     for (const p of universe()) for (const m of monthsOf(p.id)) stored.add(m.period.slice(0, 4));
     const years = [...stored].sort().reverse(), yr = years.includes(AV.heatYear) ? AV.heatYear : '';
-    const pwin = periodOf('per', '1y');
+    const pwin = periodOf('per', 'ytd');
     const win = yr ? { key: 'year', from: yr + '-01', to: latest && latest.slice(0, 4) === yr ? latest : yr + '-12' } : pwin;
-    host.appendChild(periodControl('1y'));
+    host.appendChild(periodControl('ytd'));
+    // 16 Dec 2026: "Growth and monthly returns" first (peers-perf.js), then the funds x months heatmap
+    if (window.PeersPerf) {
+      const win0 = periodOf('per', 'ytd'), uIds = universe().map(p => p.id), chosen0 = (F().cmp || []).slice(0, 6);
+      const ids0 = chosen0.length ? chosen0 : uIds.filter(id => monthsOf(id).length).slice(0, 6);
+      const g = el('section', { class: 'pa-growth' }); host.appendChild(g);
+      try { window.PeersPerf.renderGrowth(g, { api: A, ids: ids0, win: win0 ? { from: win0.from, to: win0.to, label: spanOf(win0) } : null, showMedian: true, universeIds: uIds, rescale: false, onChange: () => {} }); }
+      catch (e) { g.appendChild(el('p', { class: 'pz-muted' }, 'The growth view could not be drawn: ' + e.message)); }
+      host.appendChild(el('h3', { class: 'pa-h3' }, 'Every fund, month by month'));
+    }
     const q = el('input', { class: 'search', type: 'search', id: 'pa-heat-q', placeholder: 'Search a fund', 'aria-label': 'Search a fund in the heatmap' }); q.value = AV.heatQ || '';
     let tmr = null; q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => { AV.heatQ = q.value; redraw(); }, 300); });
     host.appendChild(el('div', { class: 'pa-ctl' },
@@ -606,13 +625,13 @@
     const sortBtn = (c) => { const on = c.k === col.k;
       return el('th', { scope: 'col', class: 'num', 'aria-sort': on ? (dir === 'desc' ? 'descending' : 'ascending') : 'none' },
         el('button', { type: 'button', class: 'pa-sort' + (on ? ' on' : ''), title: (c.grp === 'Chosen period' ? 'Over ' + perLabel(winKey(win)) + '. ' : '') + 'Sort by ' + c.label.toLowerCase(), onclick: () => { AV.sort = { k: c.k, dir: on && dir === 'desc' ? 'asc' : 'desc' }; redraw(); } }, c.label, on ? (dir === 'desc' ? ' ▼' : ' ▲') : '')); };
-    const groups = el('tr', { class: 'pa-grp' }, el('th', { colspan: '4' }, ''), el('th', { class: 'num' }, 'Size'), el('th', { colspan: '5', class: 'pa-grp-c' }, 'Chosen period: ' + perLabel(winKey(win))), el('th', { colspan: '4', class: 'pa-grp-c' }, 'Reported, each to its own date'), el('th', { colspan: '2' }, ''));
-    const head = el('tr', null, el('th', { scope: 'col', class: 'num' }, '#'), el('th', { scope: 'col' }, 'Fund'), el('th', { scope: 'col' }, 'Manager'), el('th', { scope: 'col' }, 'TMS bucket'),
+    const groups = el('tr', { class: 'pa-grp' }, el('th', { colspan: '3' }, ''), el('th', { class: 'num' }, 'Size'), el('th', { colspan: '5', class: 'pa-grp-c' }, 'Chosen period: ' + perLabel(winKey(win))), el('th', { colspan: '4', class: 'pa-grp-c' }, 'Reported, each to its own date'), el('th', { colspan: '2' }, ''));
+    const head = el('tr', null, el('th', { scope: 'col', class: 'num' }, '#'), el('th', { scope: 'col' }, 'Fund and manager'), el('th', { scope: 'col' }, 'TMS bucket'),
       LCOLS.map(sortBtn), el('th', { scope: 'col' }, 'As of (' + col.label + ')'), el('th', { scope: 'col' }, ''));
     const tb = el('tbody'), inCmp = new Set(F().cmp || []);
     let divided = false;
     for (const r of shown) {
-      if (!divided && ref && !rankOf.has(r) && S.isNum(key(r))) { divided = true; tb.appendChild(el('tr', { class: 'pa-band' }, el('th', { colspan: String(LCOLS.length + 6) }, 'Not ranked: ' + col.label.toLowerCase() + ' for another or unknown period'))); }
+      if (!divided && ref && !rankOf.has(r) && S.isNum(key(r))) { divided = true; tb.appendChild(el('tr', { class: 'pa-band' }, el('th', { colspan: String(LCOLS.length + 5) }, 'Not ranked: ' + col.label.toLowerCase() + ' for another or unknown period'))); }
       const cells = LCOLS.map(c => { const v = r.v[c.k];
         if (!v) return el('td', { class: 'num' }, val(NA, null, (r.v._why || {})[c.k] || 'Not reported'));
         const text = c.money ? P.fmtAumM(v.v) : c.ratio ? fr(v.v) : c.u ? fu(v.v) : fp(v.v);
@@ -620,8 +639,8 @@
       const xv = x(r);
       tb.appendChild(el('tr', { class: r.taranis ? 'pa-row-t' : null },
         el('td', { class: 'num' }, rankOf.has(r) ? String(rankOf.get(r)) : el('span', { class: 'pz-muted', title: S.isNum(key(r)) ? 'Another or unknown period: not ranked' : 'No figure' }, '–')),
-        el('th', { scope: 'row' }, r.taranis ? el('b', null, 'Taranis (benchmark)') : el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name)),
-        el('td', { class: 'pa-mgr' }, r.taranis ? 'Taranis' : (r.p.manager || '—')),
+        el('th', { scope: 'row', class: 'pa-fundcell' }, r.taranis ? el('b', null, 'Taranis (benchmark)') : el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name),
+          r.taranis ? null : el('span', { class: 'pa-mgr', title: r.p.manager || '' }, r.p.manager || 'Manager not stored')),
         el('td', null, r.taranis ? '—' : A.bucketChip(r.p.bucket)), cells,
         el('td', { class: 'pz-muted' }, xv ? (col.k === 'aum' ? (r.v._asof || {}).aum || NA : perLabel(xv.per)) : '—'),
         el('td', null, r.taranis ? null : inCmp.has(r.p.id) ? el('span', { class: 'pz-muted' }, 'In comparison')
@@ -642,7 +661,7 @@
     host.appendChild(el('p', { class: 'pa-intro2' }, 'AUM is one dated figure per fund (the TMS figure where there is one, else With Intelligence). No AUM history is stored, so the measurement period does not change the size charts; it only changes the return in "AUM vs performance".'));
     host.appendChild(el('div', { class: 'pa-kpis' },
       [['Funds', String(rows.length)], ['With an AUM figure', aums.length + ' of ' + rows.length], ['Average AUM', S.isNum(mean) ? P.fmtAumM(mean) : NA], ['Median AUM', s2 ? P.fmtAumM(s2.p50) : NA],
-        ['Middle half', s2 ? P.fmtAumM(s2.p25) + ' – ' + P.fmtAumM(s2.p75) : NA], ['Taranis AUM', S.isNum(tv.aum) ? P.fmtAumM(tv.aum) + (T().b.aum_as_of ? ' (' + T().b.aum_as_of + ')' : '') : NA], ['Taranis size', st ? 'larger than ' + st.percentile + '% of peers' : NA]]
+        ['Middle half', s2 ? P.fmtAumM(s2.p25) + ' – ' + P.fmtAumM(s2.p75) : NA], ['Taranis AUM', S.isNum(tv.aum) ? P.fmtAumM(tv.aum) + (T().b.aum_as_of ? ' (' + T().b.aum_as_of + ')' : '') : NA], ['Taranis is larger than', st ? st.percentile + '% of peers' : NA]]
         .map(([k, v]) => el('div', { class: 'pz-tile' }, el('div', { class: 'pz-tile-k' }, k), el('div', { class: 'pz-tile-v' }, v)))));
     const countBy = (fn) => { const m = new Map(); for (const p of rows) { const vs = fn(p); for (const v of (Array.isArray(vs) ? vs : [vs])) { const k = v === null || v === undefined || v === '' ? 'n/a' : String(v); m.set(k, (m.get(k) || 0) + 1); } } return m; };
     const top = (m, n) => { const arr = [...m.entries()].filter(x => x[0] !== 'n/a').sort((x, y) => y[1] - x[1]), head = arr.slice(0, n || 10), other = arr.slice(n || 10).reduce((x, y) => x + y[1], 0);
@@ -654,13 +673,16 @@
         'Count of funds per AUM band; hover a bar for its share. Average ' + (S.isNum(mean) ? P.fmtAumM(mean) : NA) + ', median ' + (s2 ? P.fmtAumM(s2.p50) : NA) + ' (the average is pulled up by a few very large funds).'),
       A.chartBox('AUM: Taranis and peers', C.rankedBars({ rows: ((F().cmp || []).length ? (F().cmp || []).map(id => rows.find(p => p.id === id)).filter(Boolean) : rows.filter(p => S.isNum(p._aum)).sort((x, y) => y._aum - x._aum).slice(0, 12)), valueKey: '_aum', labelKey: 'name', idKey: 'id', fmt: 'm',
         taranis: S.isNum(tv.aum) ? { label: 'Taranis', value: tv.aum } : null, median: s2 ? s2.p50 : null, title: (F().cmp || []).length ? 'AUM: Taranis and the funds in the comparison' : 'AUM: Taranis and the 12 largest funds', xLabel: 'AUM (USD m)' }), 'Dashed line: median AUM of the universe.')));
-    host.appendChild(A.chartBox('Strategy and characteristics', C.countBars({ title: 'The ' + rows.length + ' funds by classification, style, strategy, vehicle and geography', groups: [
+    // 16 Dec 2026: one small chart per characteristic, two per row, instead of one long chart
+    host.appendChild(el('h3', { class: 'pa-h3' }, 'The ' + rows.length + ' funds by classification, style, strategy, vehicle and geography'));
+    host.appendChild(el('div', { class: 'pa-grid2' }, [
       { label: 'TMS bucket', items: ['High', 'Medium', 'Low', 'Not classified'].filter(k => buckets.has(k)).map(k => [k, buckets.get(k)]), total: rows.length },
       { label: 'Style', items: top(countBy(p => p.style), 8), total: rows.length },
       { label: 'Strategy (With Intelligence)', items: top(countBy(p => p.strategy_primary), 8), total: rows.length },
       { label: 'Vehicle', items: top(countBy(p => p.veh), 6), total: rows.length },
-      { label: 'Geography', items: top(countBy(p => String(p.geo || '').split(/\s*,\s*/).filter(Boolean)), 8), total: rows.length, note: 'a fund can count in several' }] }),
-      'Counts of funds; "Not stored" = the field is empty for those funds. Hover a bar for its share of the universe.'));
+      { label: 'Geography', items: top(countBy(p => String(p.geo || '').split(/\s*,\s*/).filter(Boolean)), 8), total: rows.length, note: 'a fund can count in several' }]
+      .map(g => A.chartBox(g.label, C.countBars({ title: g.label + (g.note ? ' (' + g.note + ')' : ''), width: 460, groups: [Object.assign({}, g, { label: '', note: '' })] })))));
+    host.appendChild(el('p', { class: 'pz-muted' }, 'Counts of funds; hatched "Not stored" = the field is empty for those funds. Hover a bar for its share of the universe.'));
     const k = AV.univKey === 'ptot' || ['ytd', 'ann3y', 'nov', 'r2025'].includes(AV.univKey) ? AV.univKey : 'ptot', win = periodOf('per'), o = official(), ref = S.toMonth(o.period);
     const yOf = (p) => (k === 'ptot' ? periodFigure(p.id, win, 'total').v : k === 'ytd' && ref && S.figurePeriod(p, 'ytd') !== ref ? null : p[k]);
     const label = k === 'ptot' ? 'Return, ' + spanOf(win) : { ytd: 'YTD to ' + (ref ? monthName(ref) : NA), ann3y: '3Y annualised (reported)', nov: 'November (reported)', r2025: '2025 (reported)' }[k];
@@ -703,6 +725,10 @@
 
   // ---- Compare with Taranis: the calculated part (below the reported table and charts) --------------------------------
   function compareExtras(host, chosen) {
+    // 16 Dec 2026: performance heatmap (years x months or quarters; Taranis, a fund, or Taranis minus a fund / the peer median)
+    if (window.PeersPerf) { const hm = el('section', { class: 'pa-perfheat' }); host.appendChild(hm);
+      try { window.PeersPerf.renderPerfHeatmap(hm, { api: A, chosenIds: chosen.map(p => p.id), universeIds: universe().map(p => p.id) }); }
+      catch (e) { hm.appendChild(el('p', { class: 'pz-muted' }, 'The performance heatmap could not be drawn: ' + e.message)); } }
     const latest = latestMonth(), list = S.presets(latest, earliestMonth());
     const ids = ['taranis'].concat(chosen.map(p => p.id));
     const common = S.commonWindow(ids.map(monthsOf));
@@ -761,7 +787,7 @@
   // ---- styles ------------------------------------------------------------------------------------------------------------
   if (!document.getElementById('pa-css')) document.head.appendChild(el('style', { id: 'pa-css' },
     '.pa-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.pa-head p{margin:0}'
-    + '.pa-meta{padding:10px 14px;margin-bottom:10px;font-size:12.5px}.pa-cover{display:grid;gap:3px}.pa-how summary{cursor:pointer;margin-top:6px;font-weight:600}.pa-how ul{margin:6px 0 0;padding-left:18px}.pa-how li{margin:3px 0}'
+    + '.pa-meta{padding:10px 14px;margin-bottom:10px;font-size:12.5px}.pa-meta-fold>summary{cursor:pointer;font-size:13px}.pa-meta-fold[open]>summary{margin-bottom:6px}.pa-cover{display:grid;gap:3px}.pa-how summary{cursor:pointer;margin-top:6px;font-weight:600}.pa-how ul{margin:6px 0 0;padding-left:18px}.pa-how li{margin:3px 0}'
     + '.pa-filters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:6px 0}.pa-fgroup{display:flex;flex-direction:column;gap:4px}.pa-chips{display:flex;gap:4px;flex-wrap:wrap}'
     + '.pa-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;min-height:32px}.pa-count{margin-left:auto;font-size:12.5px;color:var(--ink-3,#64748b);display:flex;gap:8px;align-items:center}'
     + '.pa-selection{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px;font-size:12.5px}'
@@ -780,8 +806,8 @@
     + '.pa-pick-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(90px,auto);gap:8px;align-items:center;padding:5px 4px;font-size:12.5px;cursor:pointer}.pa-pick-n small{display:block;color:var(--ink-3);font-size:11px}.pa-pick-h{font-size:11px;color:var(--ink-3);text-align:right}'
     + '.pa-period{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 12px;margin:0 0 10px;border:1px solid color-mix(in srgb,var(--ink-2) 30%,var(--card));border-radius:10px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card))}.pa-pcov{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--ink)}'
     + '.pa-band th{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2);text-align:left}.pa-small{font-size:11px}.pa-main td{vertical-align:top}'
-    + '.pa-grp th{font-size:11px;color:var(--ink-3);font-weight:600;border-bottom:0}.pa-grp-c{text-align:center;border-left:1px solid var(--rule)}.pa-sorted{background:color-mix(in srgb,var(--ink-2) 6%,var(--card))}.pa-mgr{font-size:12px;color:var(--ink-2);max-width:200px;white-space:normal!important}'
-    + '.pa-read{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}.pa-lead-sum{margin:0 0 4px;font-size:13.5px}.pa-intro2{font-size:12.5px;color:var(--ink-2);margin:0 0 8px}.pa-cov2{padding:8px 12px;margin:8px 0;font-size:12.5px}'
+    + '.pa-grp th{font-size:11px;color:var(--ink-3);font-weight:600;border-bottom:0}.pa-grp-c{text-align:center;border-left:1px solid var(--rule)}.pa-sorted{background:color-mix(in srgb,var(--ink-2) 6%,var(--card))}.pa-mgr{font-size:12px;color:var(--ink-2);max-width:200px}'
+    + '.pa-read{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}.pa-lead-sum{margin:0 0 4px;font-size:13.5px}.pa-lead td,.pa-lead th,.pa-lead tbody th.pa-fundcell{vertical-align:top!important}.pa-fundcell .pz-open{display:block;text-align:left}.pa-lead .pa-fundcell .pa-mgr{display:block;white-space:nowrap!important;font-size:11.5px;font-weight:400;color:var(--ink-3,#64748b);max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-lead{font-size:12.5px}.pa-lead td,.pa-lead th{padding:6px 7px}.pa-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}.pa-h3{font-size:15px;margin:18px 0 8px}.pa-table td:last-child{max-width:240px;white-space:normal}.pa-intro2{font-size:12.5px;color:var(--ink-2);margin:0 0 8px}.pa-cov2{padding:8px 12px;margin:8px 0;font-size:12.5px}'
     + '@media (max-width:640px){.pa-count{margin-left:0}.pa-head .btn{width:100%}.pa-pick-list label{grid-template-columns:auto minmax(0,1fr) auto}.pa-pick-h{display:none}}'));
 
   window.PeersAnalytics = { draw, compareExtras, latestMonth };

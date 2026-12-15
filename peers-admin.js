@@ -75,39 +75,11 @@
       el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
         el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts'))));
 
-    const el0 = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
-    // rankings: YTD best and worst
-    const ytd = peers.filter(p => P.isNum(p.ytd)).sort((a, b) => b.ytd - a.ytd);
-    const SS = window.PeersStats, refM = SS && D().bench && SS.toMonth(D().bench.period), ytdM = (p) => (SS ? SS.figurePeriod(p, 'ytd') : null);
-    const mName = (m) => (m ? new Date(m + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'month unknown');
-    const rankList = (list) => el('ol', { class: 'pz-rank' }, list.map(p => el('li', null, el('span', { class: 'pz-rank-row' }, fundBtn(p),
-      el('span', { class: 'num ' + (p.ytd < 0 ? 'neg' : 'pos'), title: 'YTD to ' + mName(ytdM(p)) }, P.fmtPct(p.ytd, 1), el('small', { class: 'pz-muted' }, ' ' + mName(ytdM(p))))))));
-    grid.appendChild(section('YTD ranking',
-      ytd.length ? el('div', { class: 'pz-two' }, el('div', null, el('b', null, 'Best 5'), rankList(ytd.slice(0, 5))), el('div', null, el('b', null, 'Worst 5'), rankList(ytd.slice(-5).reverse())))
-        : el('p', { class: 'pz-muted' }, 'No YTD figures stored yet.'),
-      (() => {
-        // Where Taranis's YTD stands (16 Dec 2026), said plainly: against every reported YTD, then only against YTDs to the same month
-        if (!P.isNum(tv.ytd)) return el('p', { class: 'pz-muted' }, ytd.length + ' of ' + peers.length + ' funds report a YTD figure. Taranis has no YTD figure stored.');
-        const all = P.rankAmong(tv.ytd, ytd.map(p => p.ytd)), same = refM ? ytd.filter(p => ytdM(p) === refM) : [], rs = same.length ? P.rankAmong(tv.ytd, same.map(p => p.ytd)) : null;
-        return el('div', { class: 'pz-ytd-read' },
-          el('p', null, 'Taranis\'s YTD is ', el('b', null, P.fmtPct(tv.ytd, 2)), refM ? ' (to ' + mName(refM) + ').' : '.'),
-          el('p', null, el('b', null, 'Against all ' + ytd.length + ' funds that report a YTD: '), (all.rank - 1) + ' did better, so Taranis would be ' + el0(all.rank) + ' of ' + (ytd.length + 1) + ' (1st = best). '
-            + 'But these figures run to different months, so this is only indicative.'),
-          rs ? el('p', null, el('b', null, 'Like for like, YTD to ' + mName(refM) + ' only (' + same.length + ' funds): '), (rs.rank - 1) + ' did better, so Taranis is ' + el0(rs.rank) + ' of ' + (same.length + 1) + '. '
-            + 'The other ' + (ytd.length - same.length) + ' funds report YTD to an earlier or unknown month and are left out of this rank.') : null,
-          el('p', { class: 'pz-muted' }, 'Only ' + ytd.length + ' of the ' + peers.length + ' funds report a YTD figure at all; the month is shown next to each figure above.'));
-      })()));
+    // YTD ranking (16 Dec 2026): peers-ytd.js draws the card and the YTD heatmap
+    if (window.PeersYtd) { const box = el('section', { class: 'card pz-sec pz-ytd-card' }); grid.appendChild(box); window.PeersYtd.renderYtdCard(box, A); }
 
-    // AuM
-    const aums = peers.map(A.aumOf).filter(P.isNum);
-    const bands = [['Under 100m', 0, 100], ['100m to 500m', 100, 500], ['500m to 1bn', 500, 1000], ['1bn to 5bn', 1000, 5000], ['5bn and more', 5000, Infinity]];
-    const maxBand = Math.max(1, ...bands.map(([, lo, hi]) => aums.filter(a => a >= lo && a < hi).length));
-    grid.appendChild(section('AuM',
-      el('p', null, el('b', null, aums.length + ' of ' + peers.length), ' funds have an AuM figure; median ', el('b', null, aumOr(P.median(aums))), '. Taranis: ', el('b', null, aumOr(tv.aum)), '.'),
-      el('div', { class: 'pz-bars' }, bands.map(([l, lo, hi]) => { const n = aums.filter(a => a >= lo && a < hi).length;
-        return el('div', { class: 'pz-barrow' }, el('span', { class: 'pz-barlab' }, l), el('span', { class: 'pz-bartrack' }, el('span', { class: 'pz-barfill', style: 'width:' + (n / maxBand * 100) + '%' })), el('span', { class: 'num' }, String(n))); }),
-        el('div', { class: 'pz-barrow pz-muted' }, el('span', { class: 'pz-barlab' }, 'Not available'), el('span', { class: 'pz-bartrack' }), el('span', { class: 'num' }, String(peers.length - aums.length)))),
-      el('p', { class: 'pz-muted' }, 'The TMS figure where there is one, else With Intelligence\'s. In millions of USD.')));
+    // AuM (16 Dec 2026): band card + per-fund AUM heatmap, drawn by peers-aum.js on the shared tile component
+    if (window.PeersAum) { const box = el('section', { class: 'card pz-sec pz-aum-card' }); grid.appendChild(box); window.PeersAum.renderAumCard(box, A); }
 
     // coverage
     const cov = O.coverage(peers);
@@ -134,8 +106,10 @@
   }
 
   // ================================================================================================ Classification
-  const CLS_VIEWS = [['check', 'To check'], ['unclassified', 'Not classified'], ['grok', 'Grok Bot suggestions'], ['waiting', 'Waiting for Grok Bot'],
-    ['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['all', 'All funds']];
+  // 16 Dec 2026: buckets first (in their colours), then the review lists, then Grok Bot's two lists grouped under its icon
+  const CLS_VIEWS = [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['check', 'To check'], ['unclassified', 'Not classified'], ['all', 'All funds'],
+    ['grok', 'Suggestions'], ['waiting', 'Waiting']];
+  const CLS_GROK = new Set(['grok', 'waiting']);
   function clsRows(view) {
     const ps = D().peers;
     switch (view) {
@@ -238,12 +212,17 @@
         el('dt', null, A.bucketChip(null)), el('dd', null, 'No bucket yet. Grok Bot can suggest one; a person decides.')),
       el('p', { class: 'pz-muted' }, '"To check" lists funds whose bucket contradicts their own style or strategy text. Nothing is reclassified automatically: every change is previewed, needs a reason, is logged and can be undone.')));
     host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, 'Only a person decides. '), 'Grok Bot answers and the bucket definitions are suggestions: they never change, reject or remove a fund. When the information is not enough, the fund stays "Not classified" or the suggestion is marked uncertain, and it stays here for a person. Buckets a person set are kept as they are.'));
-    const bar = el('div', { class: 'chips pz-cls-views', role: 'group', 'aria-label': 'Classification view' });
+    const bar = el('div', { class: 'pz-cls-views', role: 'group', 'aria-label': 'Classification view' });
+    const main = el('div', { class: 'pz-cls-main' }), grok = el('div', { class: 'pz-cls-grok', role: 'group', 'aria-label': 'Grok Bot' },
+      el('span', { class: 'pz-cls-grok-h' }, el('img', { src: './assets/src-grok.svg', alt: '', width: 16, height: 16 }), 'Grok Bot'));
     for (const [k, l] of CLS_VIEWS) {
-      const n = clsRows(k).length;
-      bar.appendChild(el('button', { class: 'chip' + (view === k ? ' on' : ''), type: 'button', 'aria-pressed': String(view === k),
-        onclick: () => { A.setFilter('cls', [k]); clear(host); drawClassify(host); host.querySelector('.pz-cls-views .on').focus(); } }, l + ' · ' + n));
+      const n = clsRows(k).length, tone = BUCKETS.includes(k) ? ' pz-clsv-' + k.toLowerCase() : '';
+      (CLS_GROK.has(k) ? grok : main).appendChild(el('button', { class: 'pz-clsv' + tone + (view === k ? ' on' : ''), type: 'button', 'aria-pressed': String(view === k),
+        'aria-label': (CLS_GROK.has(k) ? 'Grok Bot ' + l.toLowerCase() : l) + ', ' + n + ' funds',
+        onclick: () => { A.setFilter('cls', [k]); clear(host); drawClassify(host); const o = host.querySelector('.pz-clsv.on'); if (o) o.focus(); } },
+        el('span', null, l), el('b', { class: 'pz-clsv-n' }, String(n))));
     }
+    bar.append(main, grok);
     host.appendChild(bar);
     const q = el('input', { class: 'search', type: 'search', placeholder: 'Find a fund or manager', 'aria-label': 'Find a fund in this view' });
     const status = el('p', { class: 'pz-muted', role: 'status', 'aria-live': 'polite' });
@@ -333,6 +312,11 @@
       tile('Working links', String(linkCount('ok')), { sub: lastLink ? 'checked ' + fmtDate(lastLink) : 'not checked yet', onclick: () => A.openTab('links') }),
       tile('Broken links', String(linkCount('broken')), { cls: linkCount('broken') ? 'neg' : '', onclick: () => A.openTab('links') }),
       tile('Moved links', String(linkCount('redirected')), { onclick: () => A.openTab('links') })));
+    // 16 Dec 2026: impossible monthly returns (-100% or below) are never charted; they are listed here
+    const bad = window.PeersPerf ? window.PeersPerf.invalidFromApi(A) : [];
+    if (bad.length) host.appendChild(el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Impossible monthly returns (' + bad.length + ')'),
+      el('p', { class: 'pz-muted' }, 'A fund cannot lose 100% or more in a month. These figures are left out of every chart and calculation until they are corrected in the source and re-imported.'),
+      el('ul', null, bad.map(b => el('li', null, b.id === 'taranis' ? el('b', null, 'Taranis') : el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(b.id) }, b.name || b.id), ': ' + b.period + ', ' + (b.value * 100).toFixed(1) + '%. ' + b.why)))));
     const groups = [...new Set(O.ISSUES.map(i => i.group))];
     const grid = el('div', { class: 'pz-dq-grid' });
     for (const g of groups) {
@@ -710,7 +694,13 @@
     + '.pz-mix dd{font-size:12.5px}.pz-mini{font-size:12.5px}.pz-mini th[scope=row]{font-weight:500;white-space:normal;min-width:110px}.pz-mini th[scope=col]{white-space:normal}.pz-mini th[scope=row] .pz-srccell *{white-space:normal}.pz-mini th[scope=row] .pz-srccell{font-weight:400;color:var(--ink-3,#64748b);margin-top:2px}.pz-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pz-rank{margin:4px 0;padding-left:20px;font-size:12.5px}.pz-rank li{margin:2px 0}.pz-rank-row{display:inline-flex;width:100%;justify-content:space-between;align-items:flex-start;gap:8px;vertical-align:top}.pz-rank-row button{text-align:left}'
     + '.pz-bars{display:flex;flex-direction:column;gap:4px;margin:6px 0}.pz-barrow{display:grid;grid-template-columns:minmax(110px,34%) 1fr 44px;gap:8px;align-items:center;font-size:12.5px}'
     + '.pz-bartrack{display:block;height:9px;border-radius:5px;background:var(--paper,#F2F8F9);overflow:hidden}.pz-barfill{display:block;height:100%;background:var(--accent,#0e7490)}.pz-barfill.low{background:#d97706}'
-    + '.pz-cls-views{margin:10px 0}.pz-why{min-width:260px;max-width:520px}.pz-ev{margin:0 0 4px}.pz-q{display:block;font-style:italic;color:var(--ink-2,#334155);margin:2px 0}'
+    + '.pz-ytd-card{grid-column:1/-1}.pz-cls-views{margin:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}.pz-cls-main,.pz-cls-grok{display:flex;flex-wrap:wrap;gap:6px;align-items:center}'
+    + '.pz-cls-grok{border:1px solid var(--rule,#e2e8f0);border-radius:12px;padding:4px 6px 4px 10px;background:var(--paper,#F2F8F9)}.pz-cls-grok-h{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink-2,#334155);margin-right:2px}'
+    + '.pz-clsv{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--rule,#cbd5e1);background:var(--card,#fff);color:var(--ink,#0f172a);border-radius:999px;padding:5px 6px 5px 12px;font:inherit;font-size:13px;cursor:pointer}'
+    + '.pz-clsv-n{font-size:11px;min-width:22px;text-align:center;padding:1px 7px;border-radius:999px;background:var(--paper,#eef2f6)}.pz-clsv:hover{border-color:var(--ink-3,#64748b)}'
+    + '.pz-clsv.on{border-color:var(--ink,#0f172a);box-shadow:inset 0 0 0 1px var(--ink,#0f172a);font-weight:600}'
+    + '.pz-clsv-high{background:#d1fae5;color:#065f46;border-color:#a7f3d0}.pz-clsv-medium{background:#e0f2fe;color:#075985;border-color:#bae6fd}.pz-clsv-low{background:#f1f5f9;color:#475569;border-color:#cbd5e1}'
+    + '.pz-clsv-high .pz-clsv-n,.pz-clsv-medium .pz-clsv-n,.pz-clsv-low .pz-clsv-n{background:rgba(255,255,255,.7)}.pz-clsv-high.on{border-color:#065f46;box-shadow:inset 0 0 0 1px #065f46}.pz-clsv-medium.on{border-color:#075985;box-shadow:inset 0 0 0 1px #075985}.pz-clsv-low.on{border-color:#475569;box-shadow:inset 0 0 0 1px #475569}.pz-why{min-width:260px;max-width:520px}.pz-ev{margin:0 0 4px}.pz-q{display:block;font-style:italic;color:var(--ink-2,#334155);margin:2px 0}'
     + '.pz-detail td{background:var(--paper,#F2F8F9)}.pz-detail-in{padding:6px 2px}.pz-decide{display:flex;flex-direction:column;gap:6px}.pz-fs-b{border:0;padding:0;margin:0;display:flex;gap:14px;flex-wrap:wrap}.pz-fs-b legend{font-size:12px;color:var(--ink-3,#64748b);padding:0;margin-bottom:4px}'
     + '.pz-reason{width:100%;max-width:640px}.pz-alert{color:var(--bad,#b91c1c);font-size:13px;margin:6px 0}.pz-ok{color:var(--good,#15803d);font-size:13px;margin:6px 0}'
     + '.pz-issue{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-top:1px solid var(--rule,#e2e8f0);padding:7px 2px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left}'
