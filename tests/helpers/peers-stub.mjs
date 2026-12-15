@@ -1,0 +1,82 @@
+/* A stub page for the Peers browser tests (17 Dec 2026): the console's theme and the Peers scripts, with app.js's helpers
+   (el, clear, fill, …) stubbed and the tables served from invented funds. No network, no database, no real fund names.
+   openPeers(browser, { hash, width, dark, peers }) opens it and waits for the Peers page to be drawn. */
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PAGE_OPTIONS } from './browser.mjs';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+export const SCRIPTS = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-analytics.js'];
+
+// Taranis's months (the shape of a real year; the tests only check what is drawn)
+export const TARANIS_MONTHS = { '2026-01': 0.003, '2026-02': -0.019, '2026-03': -0.112, '2026-04': 0.342, '2026-05': 0.193, '2026-06': -0.064,
+  '2026-07': -0.127, '2026-08': 0.051, '2026-09': 0.064, '2026-10': -0.166, '2026-11': -0.147 };
+
+// invented funds: a High group of 14 with YTD to Nov 2026 for 12 of them, a Low group of 4 (3 with YTD to Nov 2026), and others
+export function fixturePeers() {
+  const out = [], r = (i, a) => Math.round((Math.sin(i * 12.9898 + a) * 43758.5453 % 1) * 1000) / 1000;
+  const add = (i, o) => out.push(Object.assign({ id: 'tst-' + i, name: 'Test Fund ' + i, manager: 'Test Manager ' + i, status: 'active', src: 'tms' }, o));
+  for (let i = 1; i <= 14; i++) add(i, { bucket: 'High', name: i === 3 ? 'Extraordinarily Long Named Technology Opportunities Master Fund Ltd Class A' : 'High Test Fund ' + i,
+    ytd: i <= 13 ? r(i, 1) * 0.6 : null, ytd_as_of: i <= 12 ? '2026-11-30' : '2026-10-31', nov: r(i, 2) * 0.1, sep_nov: r(i, 3) * 0.2, r2025: i <= 11 ? r(i, 4) * 0.5 : null,
+    ann3y: i <= 9 ? r(i, 5) * 0.3 : null, max_dd: i <= 12 ? -Math.abs(r(i, 6)) * 0.5 : null, aum_tms: 50 + Math.abs(r(i, 7)) * 3000, as_of: '2026-11-30' });
+  for (let i = 15; i <= 18; i++) add(i, { bucket: 'Low', name: 'Low Test Fund ' + i, ytd: i <= 17 ? r(i, 1) * 0.4 : null, ytd_as_of: '2026-11-30', max_dd: i <= 16 ? -Math.abs(r(i, 6)) * 0.4 : null,
+    aum_tms: 100 + Math.abs(r(i, 7)) * 900, as_of: '2026-11-30' });
+  for (let i = 19; i <= 30; i++) add(i, { bucket: i % 3 ? 'Medium' : null, name: 'Other Test Fund ' + i, ytd: i % 2 ? r(i, 1) * 0.5 : null, ytd_as_of: '2026-10-31',
+    nov: r(i, 2) * 0.1, aum_wi: 30 + Math.abs(r(i, 7)) * 5000, as_of: '2026-10-31' });
+  return out;
+}
+export function fixtureBench() {
+  return [{ period: '2026-11', data: { monthly: TARANIS_MONTHS, ytd: -0.0907, ytd_basis: 'Official, Jan–Nov 2026', nov: -0.147, sep_nov: -0.2425, aum_m: 140, aum_as_of: '2026-11-30' } }];
+}
+
+function stubHtml(css) {
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + css + '</style></head><body><main id="b"></main>'
+    + '<script>\n'
+    + 'window.RENDER = {}; window.DEMO = false; window.current = "peers";\n'
+    + 'function el(tag, attrs, ...kids) { const n = document.createElement(tag); if (attrs) for (const k in attrs) { if (k === "class") n.className = attrs[k]; else if (k === "onclick") n.addEventListener("click", attrs[k]); else if (k === "oninput") n.addEventListener("input", attrs[k]); else if (k === "onkeydown") n.addEventListener("keydown", attrs[k]); else if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]); }\n'
+    + '  for (const c of kids.flat()) { if (c === null || c === undefined || c === false) continue; n.appendChild(c instanceof Node ? c : document.createTextNode(String(c))); } return n; }\n'
+    + 'function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }\n'
+    + 'async function fill(body, get, draw) { const rows = await get(); clear(body); draw(rows); }\n'
+    + 'function empty(t, x) { return el("div", { class: "empty" }, el("b", null, t), " ", x || ""); }\n'
+    + 'function toast() {} function fmtDate(v) { return String(v || "").slice(0, 10); }\n'
+    + 'async function readAllRows(t) { return (window.__TABLES[t] || []).slice(); } async function readRows() { return []; }\n'
+    + 'function go() { window.__go = (window.__go || 0) + 1; clear(document.getElementById("b")); RENDER.peers(document.getElementById("b")); }\n'
+    + '</script>'
+    + '<script>window.__TABLES = window.__FIXTURE;</script>'
+    + SCRIPTS.map(s => '<script src="/' + s + '"></script>').join('')
+    + '<script>RENDER.peers(document.getElementById("b"));</script></body></html>';
+}
+
+let server = null;
+export async function serve() {
+  if (server) return server;
+  const css = (await readFile(join(root, 'index.html'), 'utf8')).match(/<style>([\s\S]*?)<\/style>/)[1];
+  server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x');
+      if (url.pathname === '/peers-stub.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(stubHtml(css)); }
+      const file = join(root, normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, ''));
+      if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }); res.end(body);
+    } catch (_) { res.writeHead(404); res.end(); }
+  });
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  return server;
+}
+export function stop() { if (server) { server.close(); server = null; } }
+
+export async function openPeers(browser, o = {}) {
+  const s = await serve();
+  const page = await browser.newPage({ ...PAGE_OPTIONS, viewport: { width: o.width || 1400, height: o.height || 1000 }, colorScheme: o.dark ? 'dark' : 'light' });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const tables = { peers: o.peers || fixturePeers(), peer_benchmark: fixtureBench() };
+  await page.addInitScript((t) => { window.__FIXTURE = t; }, tables);
+  await page.goto('http://127.0.0.1:' + s.address().port + '/peers-stub.html' + (o.hash ? '#peers?' + o.hash : ''));
+  await page.waitForSelector('.pz-pane', { timeout: 10000 });
+  page.__errors = errors;
+  return page;
+}

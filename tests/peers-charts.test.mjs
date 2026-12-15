@@ -48,3 +48,10 @@ test('over time: a missing month breaks the line instead of dropping to 0', () =
 test('an empty chart says so instead of drawing zeros', () => {
   assert.match(C.rankedBars({ rows: [{ id: 'x', name: 'X', nov: null }], valueKey: 'nov', labelKey: 'name', idKey: 'id', title: 'T' }).svg, /No figures to plot/);
 });
+
+test('17 Dec 2026: scatter legend lists only the buckets present; Taranis is a diamond in the reserved orange', () => {
+  const r = C.scatter({ rows, xKey: 'nov', yKey: 'ytd', idKey: 'id', labelKey: 'name', colorKey: 'bucket', taranis: { x: -0.147, y: -0.09 }, title: 'T' });
+  assert.match(r.svg, />High</); assert.doesNotMatch(r.svg, />Medium</); assert.doesNotMatch(r.svg, />Low</);
+  assert.match(r.svg, /pc-taranis[^>]*><path[^>]*#D97706/);
+  assert.ok(!C.SERIES.some(c => /C2620E/i.test(c)) && !/C2620E/i.test(C.BUCKET_COLOURS.Medium), 'no orange peer colour');
+});

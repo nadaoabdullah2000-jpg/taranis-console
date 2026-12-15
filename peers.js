@@ -371,7 +371,7 @@
     if (bc.status === 'check') panel.appendChild(el('p', { class: 'pz-warn' }, 'Bucket to check: ' + bc.reason + (bc.suggest ? ' The definitions point to ' + bc.suggest + '.' : '') + ' Not changed automatically.'));
     const inCmp = (FIL.cmp || []).includes(p.id);
     panel.appendChild(el('div', { class: 'pz-dr-links' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
-      FIL.cmp = [...new Set((FIL.cmp || []).concat(p.id))].slice(-CMP_MAX); PV.tab = 'compare'; writeUrl(); closeDrawer(); go('peers', { keepScroll: true }); } },
+      FIL.cmp = [...new Set((FIL.cmp || []).concat(p.id))].slice(-CMP_MAX); FIL.cview = ['detail']; PV.tab = 'compare'; writeUrl(); closeDrawer(); go('peers', { keepScroll: true }); } },
       inCmp ? 'Open in Compare with Taranis' : 'Compare with Taranis')));
     // every field, n/a where no figure
     const dl = el('dl', { class: 'pz-dl' });
@@ -526,14 +526,52 @@
     holder.addEventListener('focusin', (e) => { const g = e.target.closest && e.target.closest('[data-tip]'); if (g) { const r = g.getBoundingClientRect(); showTip(g.getAttribute('data-tip'), r.left + r.width / 2, r.top); } });
     holder.addEventListener('focusout', hideTip);
   }
-  function chartBox(title, res, note) {
+  // ---- footnotes and wide tables (17 Dec 2026) ------------------------------------------------------------------------
+  // One footnote block per card, bottom right, small italic grey, always wrapping: "As at <date>", "* <caveat>" lines,
+  // then "Source: …". foot: a string (one caveat) or { asAt, notes: [..], source, taranis }. With taranis: true the two fee
+  // notes (TARANIS_FEE_NOTE, PEER_FEE_NOTE, kept with Taranis's profile under "TMS strategy") are added.
+  // Other modules: A.footnote(foot) returns the element (for a table or a section); A.chartBox(title, chart, note, foot).
+  function footnote(foot) {
+    const lines = C.footLines(foot, { taranisNote: TARANIS_FEE_NOTE, peerNote: PEER_FEE_NOTE });
+    if (!lines.length) return null;
+    return el('div', { class: 'pz-foot', role: 'note' }, lines.map(l => el('div', { class: 'pz-foot-l' + (/^As at /.test(l) ? ' pz-foot-asat' : /^Source: /.test(l) ? ' pz-foot-src' : '') }, l)));
+  }
+  // A wide table in a scrolling box: the first column stays in place, and "Scroll →" with a fade at the right edge shows
+  // only while there is more to the right. Returns the wrapper to append; the table itself is unchanged.
+  function scrollTable(table) {
+    table.classList.add('pz-sticky1');
+    const box = el('div', { class: 'pz-scroll pz-scrollx-box' }, table), hint = el('span', { class: 'pz-scroll-hint', 'aria-hidden': 'true' }, 'Scroll →');
+    const wrap = el('div', { class: 'pz-scrollx' }, box, hint);
+    const upd = () => { const more = box.scrollWidth - box.clientWidth - box.scrollLeft > 4; wrap.classList.toggle('pz-more', more); };
+    box.addEventListener('scroll', upd, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(upd).observe(box); else window.addEventListener('resize', upd);
+    requestAnimationFrame(upd); setTimeout(upd, 250);
+    return wrap;
+  }
+  // chartBox(title, chart, note, foot): note may be a plain string (kept working: it becomes a "*" caveat line); foot as in
+  // footnote(). The "as at" date defaults to the chart's own; the Taranis fee notes are added whenever Taranis is drawn
+  // (foot.taranis = false turns them off); the source defaults to With Intelligence and TMS.
+  function footOf(res, note, foot) {
+    const f = typeof foot === 'string' ? { notes: [foot] } : Object.assign({}, foot || {});
+    f.notes = [].concat(note ? [note] : [], res && res.notes ? res.notes : [], f.notes || [], res && res.dropped ? [res.dropped + ' without a figure not shown.'] : []);
+    if (f.asAt === undefined) f.asAt = (res && res.asOf) || null;
+    if (f.taranis === undefined) f.taranis = !!(res && /pc-taranis/.test(res.svg || ''));
+    if (f.source === undefined) f.source = 'With Intelligence; TMS';
+    return f;
+  }
+  function chartBox(title, res, note, foot) {
     const box = el('figure', { class: 'card pz-chart' });
     const holder = el('div', { class: 'pz-svg-holder' }); holder.innerHTML = res.svg;          // built from escaped text in peers-charts.js
+    const f = footOf(res, note, foot);
+    if (f.asAt) { const a = holder.querySelector('svg > .pc-asof'); if (a) a.remove(); }   // the date is in the footnote now
     tipify(holder);
     holder.addEventListener('click', (e) => { const g = e.target.closest('[data-peer]'); if (g && DATA.byId.has(g.getAttribute('data-peer'))) openDrawer(g.getAttribute('data-peer')); });
     holder.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const g = e.target.closest('[data-peer]'); if (g && DATA.byId.has(g.getAttribute('data-peer'))) openDrawer(g.getAttribute('data-peer')); } });
-    box.append(holder, el('figcaption', { class: 'pz-muted' }, (note ? note + ' ' : '') + (res.dropped ? res.dropped + ' without a figure not shown. ' : ''),
-      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => C.downloadPng(holder.querySelector('svg'), title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png') }, 'Download PNG')));
+    const lines = C.footLines(f, { taranisNote: TARANIS_FEE_NOTE, peerNote: PEER_FEE_NOTE });
+    const fileName = String(title || 'chart').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() + '.png';
+    box.append(holder, el('figcaption', { class: 'pz-figfoot' },
+      el('button', { class: 'btn btn-sm btn-quiet pz-png', type: 'button', onclick: () => C.downloadPng(holder.querySelector('svg'), fileName, { title, lines }) }, 'Download PNG'),
+      footnote(f)));
     return box;
   }
   const METRICS = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['r2025', '2025'], ['ann3y', '3Y annualised'], ['max_dd', 'Max drawdown']];
@@ -545,7 +583,7 @@
         + P.fmtPct(T.ytdMonths, 2) + '. The difference comes from rounding of the monthly figures.');
     if (T.dd) note.push('Largest fall in ' + T.year + ': ' + P.fmtPct(T.dd.value, 1) + ', ' + monthName(T.dd.from) + ' to ' + monthName(T.dd.to) + '.');
     return chartBox('Taranis monthly returns', C.monthlyBars({ months: T.months, cumulative: T.cum, title: 'Taranis: monthly returns ' + (T.year || ''), asOf,
-      cumLabel: 'Compounded since January' }), note.join(' '));
+      cumLabel: 'Compounded since January' }), null, { notes: note, taranis: true, source: 'Taranis SA' });
   }
   function drawCharts(host) {
     if (window.PeersAnalytics) return window.PeersAnalytics.draw(host);      // peers-analytics.js (15 Dec 2026); below: the earlier charts, if it is missing
@@ -603,6 +641,17 @@
   // a table (with the difference to Taranis in points), grouped bars, and where each stands among the filtered peers.
   const CMP_MAX = 6;
   function drawCompare(host) {
+    // 16 Dec 2026: "All peers" (default, peers-compare.js) or "Detailed, up to 6" (below)
+    if (window.PeersCompare) {
+      const PCm = window.PeersCompare, api = window.PeersPage.api, view = PCm.currentView(api);
+      PCm.viewSwitch(host, api, view, () => { clear(host); drawCompare(host); });
+      if (view === 'all') {
+        const box = el('div'); host.appendChild(box);
+        PCm.renderAllPeers(box, api, { onOpenDetail: () => { PCm.setView(api, 'detail'); clear(host); drawCompare(host); } });
+        PCm.renderManyLines(host, api, {});
+        return;
+      }
+    }
     const T = taranis(), tv = T.values, asOf = DATA.latest || (DATA.bench && DATA.bench.period) || '';
     const chosen = (FIL.cmp || []).map(id => DATA.byId.get(id)).filter(Boolean);
     const set = (ids) => { FIL.cmp = ids.slice(0, CMP_MAX); writeUrl(); clear(host); drawCompare(host); };
@@ -665,7 +714,7 @@
     const head = el('tr', null, el('th', { scope: 'col' }, ''), cols.map(c => el('th', { scope: 'col', class: c.taranis ? 'pz-col-t' : null },
       el('i', { class: 'pz-dot', style: 'background:' + (c.taranis ? 'var(--pc-taranis,#D97706)' : c.colour) }),
       c.taranis ? 'Taranis' : el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(c.p.id) }, c.name))));
-    host.appendChild(el('div', { class: 'pz-scroll pz-cmp-wrap' }, el('table', { class: 'pz-table pz-cmp' }, el('thead', null, head), tb)));
+    host.appendChild(el('div', { class: 'pz-cmp-wrap' }, scrollTable(el('table', { class: 'pz-table pz-cmp' }, el('thead', null, head), tb))));
     // charts
     const series = [{ id: 'taranis', label: 'Taranis', values: tv, taranis: true }].concat(chosen.map(p => ({ id: p.id, label: p.name, values: p })));
     const rows = DATA.peers.filter(passes);
@@ -916,6 +965,10 @@
     host.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' },
       el('thead', null, el('tr', null, ...['Result', 'Link', 'Used by', 'Why', 'Checked'].map(h => el('th', { scope: 'col' }, h)))), tb)));
   }
+  // Taranis's fee basis, said once here (next to Taranis's profile) and reused by every chart and table footnote that shows
+  // Taranis (PeersPage.api.taranisNote). The peers' basis is not stored (the "Gross / net" field describes exposure).
+  const TARANIS_FEE_NOTE = 'Taranis: audited track record, net of management and performance fees. Source: Taranis SA.';
+  const PEER_FEE_NOTE = 'Peers: fee basis (gross or net) not stored.';
   const TMS_FIELDS = [['mandate', 'Mandate'], ['approach', 'Approach'], ['typical_exposure', 'Typical exposure'], ['universe', 'Universe'],
     ['vehicle_liquidity', 'Vehicle and liquidity'], ['track_record', 'Track record']];
   function drawTms(host) {
@@ -1090,6 +1143,21 @@
       + '.pz-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;flex:none}'
       + '.pz-cmp th[scope=row]{white-space:nowrap;color:var(--ink-2,#334155);font-weight:500}.pz-cmp thead th{white-space:normal;min-width:130px;vertical-align:bottom}.pz-cmp .pz-col-t,.pz-cmp td:nth-child(2){background:rgba(217,119,6,.07)}'
       + '.pz-cmp .pz-sec th{background:var(--paper,#F2F8F9);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b)}.pz-diff{font-size:10.5px;font-weight:400}.pz-cmp-wrap{margin-bottom:10px}'
+      // 17 Dec 2026: the chart palette (one reserved orange for Taranis; no peer colour near it), the footnote block, wide tables
+      + ':root{--pc-taranis:#D97706;--chart-0:#475569;--chart-1:#0E7490;--chart-2:#2563EB;--chart-3:#6B7280;--chart-4:#1E8A4C;--chart-5:#7C3AED;--chart-6:#BE185D}'
+      + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}}'
+      + ':root[data-theme="dark"]{--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}'
+      + '.pz-figfoot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 16px;margin-top:6px}.pz-figfoot .pz-png{flex:none}'
+      + '.pz-foot{flex:1 1 260px;min-width:0;margin-left:auto;text-align:right;font-size:11.5px;line-height:1.45;font-style:italic;color:var(--ink-3,#4E6F78);overflow-wrap:anywhere;white-space:normal}'
+      + '.pz-foot-l{max-width:100%}.pz-card-foot{display:flex;justify-content:flex-end;margin-top:6px}'
+      + '.pz-scrollx{position:relative}.pz-scrollx .pz-scroll{max-width:100%;overflow:auto}'
+      + '.pz-scroll-hint{display:none;position:absolute;right:1px;top:1px;bottom:1px;width:72px;align-items:flex-start;justify-content:flex-end;padding:9px 8px 0 0;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;border-radius:0 10px 10px 0;background:linear-gradient(to right,color-mix(in srgb,var(--card,#fff) 0%,transparent),var(--card,#fff) 70%);z-index:3}'
+      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}'
+      + '.pz-sticky1 tr>:first-child{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--rule,#e2e8f0)}.pz-sticky1 thead tr>:first-child{z-index:4}'
+      + '.pz-sticky1 tr>td:first-child{background:var(--card,#fff)}.pz-sticky1 tbody tr:nth-child(even)>td:first-child{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}'
+      + '.pz-sticky1 tr>th:first-child{background:color-mix(in srgb,var(--ink-2) 11%,var(--card,#fff))}.pz-sticky1 .pa-row-t>:first-child{background:color-mix(in srgb,var(--pc-taranis) 9%,var(--card))}'
+      + '.pz-sticky1 .pa-band>th:first-child,.pz-sticky1 .pz-sec>th:first-child{position:static}'
+      + '@media (max-width:640px){.pz-sticky1 tr>:first-child{max-width:42vw;white-space:normal!important}.pz-foot{text-align:left;flex-basis:100%}}'
       + '@media (max-width:640px){.pz-svg-holder svg{min-width:640px}.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}.pz-mon{min-width:40px}.pz-cmp thead th{min-width:110px}}'
       // 16 Dec 2026: readability (solid surfaces, zebra rows, header band, contrast), the navigation and the research profiles
       + '.pz-tabbar,.pz-pane,.pz-strip,.pz-scroll,.pz-chart,.pz-pane .card,.pz-intro,.pz-pcard,.pz-pane details.card{background-color:var(--card)}.pz-pane{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin-bottom:16px}.pz-intro{border:1px solid var(--rule);border-left:3px solid var(--ink-2);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--ink)}.pz-tabbar{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:12px;padding:5px;margin:0 0 12px;position:relative}.pz-nav-main{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;flex:1 1 auto;min-width:0}.pz-navtab{border:0;background:transparent;padding:8px 12px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:500;color:var(--ink-2);white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.pz-navtab:hover{background:color-mix(in srgb,var(--ink-2) 8%,var(--card));color:var(--ink)}.pz-navtab.on{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--ink-2)}.pz-navtab:focus-visible,.pz-morebtn:focus-visible,.pz-mi:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pz-n{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;text-align:center;background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink)}.pz-n.warn{background:color-mix(in srgb,var(--bad,#A6402E) 16%,var(--card));color:var(--bad,#A6402E)}.pz-n.tag{font-weight:500;color:var(--ink-3)}.pz-more-wrap{position:relative;flex:none}.pz-morebtn{border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}.pz-morebtn.on{border-color:var(--ink-2);font-weight:600}.pz-caret{font-size:10px;color:var(--ink-3)}.pz-tip{position:fixed;z-index:60;max-width:320px;padding:7px 10px;border-radius:8px;background:var(--ink,#052A33);color:var(--card,#fff);font-size:12px;line-height:1.4;white-space:pre-line;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.22)}.pz-tip[hidden]{display:none}.pz-svg-holder [data-tip]{cursor:pointer}.pz-guide{flex:none;font-size:13px;color:var(--ink-2);padding:7px 6px;white-space:nowrap}.pz-guide:hover{color:var(--ink)}.pz-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--rule);border-radius:10px;box-shadow:0 10px 30px rgba(5,42,51,.18);padding:6px;display:flex;flex-direction:column;gap:2px}.pz-menu[hidden]{display:none}.pz-mi{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}.pz-mi:hover,.pz-mi.on{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}.pz-mi-top{display:flex;align-items:center;gap:8px}.pz-mi-l{font-weight:600;font-size:13.5px}.pz-mi-d{font-size:12px;color:var(--ink-3);line-height:1.35}.pz-scroll{border:1px solid var(--rule);border-radius:10px;overflow:auto}.pz-table{background:var(--card);color:var(--ink);font-size:13px}.pz-table th{background:color-mix(in srgb,var(--ink-2) 11%,var(--card));color:var(--ink);font-weight:650;font-size:12px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card));vertical-align:bottom}.pz-table td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));color:var(--ink)}.pz-table tbody tr:nth-child(even)>td{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}.pz-table tbody tr:hover>td{background:color-mix(in srgb,var(--ink-2) 8%,var(--card))}.pz-table tbody tr:last-child>td{border-bottom:0}.pz-funds td{vertical-align:middle}.pz-funds .pz-name .pz-open,.pz-table .pz-name>.pz-open{font-weight:600;color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent)}.pz-table .num{color:var(--ink);font-weight:500}.pz-table .neg{color:var(--bad,#A6402E)}.pz-table .pos{color:var(--good,#00657B)}.pz-table .pz-sort{color:var(--ink);font-weight:650}.pz-funds .pz-name{min-width:230px}.pz-funds td:nth-child(2){min-width:170px}.pz-funds td:nth-child(8){min-width:140px}.pz-funds td{line-height:1.35}.pz-funds .pz-name .pz-badge{margin-top:4px}.pz-badge{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));color:var(--ink-2);border:1px solid color-mix(in srgb,var(--ink-2) 22%,var(--card));font-weight:500;line-height:15px}.pz-b-buckettocheck{color:var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 9%,var(--card));border-color:color-mix(in srgb,var(--signal,#946500) 32%,var(--card))}.pz-b-stale{color:var(--ink-3);border-style:dashed}.pz-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.pz-pcard{border:1px solid var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--ink);box-shadow:0 1px 2px rgba(5,42,51,.05)}.pz-pc-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.pz-pc-name{margin:0;font-size:16px;line-height:1.3;font-weight:650}.pz-pc-name .pz-open{font-weight:650}.pz-pc-mgr{font-size:12.5px;color:var(--ink-2);margin-top:2px}.pz-pc-style{flex:none;font-size:11.5px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--ink-2) 10%,var(--card));color:var(--ink);white-space:nowrap}.pz-pc-flags{display:flex;flex-wrap:wrap;gap:6px}.pz-flag{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid;cursor:help}.pz-flag-warn{color:var(--signal,#946500);border-color:color-mix(in srgb,var(--signal,#946500) 40%,var(--card));background:color-mix(in srgb,var(--signal,#946500) 8%,var(--card))}.pz-flag-na{color:var(--ink-3);border-color:var(--rule);border-style:dashed}.pz-flag-info{color:var(--ink-2);border-color:color-mix(in srgb,var(--ink-2) 30%,var(--card))}.pz-pc-sec{display:flex;flex-direction:column;gap:6px}.pz-pc-lab{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}.pz-pc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pz-pc-m{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card));border:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}.pz-pc-mk{font-size:11px;color:var(--ink-3)}.pz-pc-mv{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}.pz-pc-m.neg .pz-pc-mv{color:var(--bad,#A6402E)}.pz-pc-m.pos .pz-pc-mv{color:var(--good,#00657B)}.pz-pc-m.na .pz-pc-mv{color:var(--ink-3);font-weight:500;font-style:italic;font-size:13px}.pz-pc-basis{font-size:11.5px;color:var(--ink-3)}.pz-pc-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}.pz-pc-dl dt{color:var(--ink-3)}.pz-pc-dl dd{margin:0;color:var(--ink)}.pz-pc-text{margin:0;font-size:13px;line-height:1.5}.pz-pc-text.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pz-pc-watch{border-left:3px solid var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 7%,var(--card));padding:8px 10px;border-radius:0 8px 8px 0;display:flex;flex-direction:column;gap:4px}.pz-pc-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}.pz-pc-more>div{margin-top:8px}.pz-linkbtn{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--accent,#00657B);text-decoration:underline;cursor:pointer}@media (max-width:640px){.pz-pane{padding:8px;border-radius:10px}.pz-tabbar{padding:4px}.pz-navtab{padding:7px 9px;font-size:13px}.pz-morebtn{padding:7px 9px}.pz-pgrid{grid-template-columns:1fr}.pz-pc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pz-table{font-size:12.5px}}'));
@@ -1101,5 +1169,6 @@
     api: { data: () => DATA, filters: () => FIL, setFilter: (k, v) => { FIL[k] = v; writeUrl(); }, writeUrl: () => writeUrl(), openDrawer: (id) => openDrawer(id), closeDrawer: () => closeDrawer(),
       openTab: (k, patch) => { if (patch) Object.assign(FIL, patch); PV.tab = k === 'runs' ? 'import' : k; writeUrl(); go('peers', { keepScroll: true }); },
       reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
-      canWrite, fmtVal, label, profileCard, chartBox, drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
+      canWrite, fmtVal, label, profileCard, chartBox, footnote, scrollTable, taranisNote: TARANIS_FEE_NOTE, peerFeeNote: PEER_FEE_NOTE,
+      drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
 })();
