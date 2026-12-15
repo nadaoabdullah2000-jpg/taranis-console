@@ -116,8 +116,9 @@
     for (const id of o.ids || []) out[id] = lineFor(cleanSeries(o.getSeries(id)), o.from, o.to, o.rescaleFrom);
     return out;
   }
-  // the peer median line: the median of the peers' monthly returns each month (n per month), compounded.
-  // Drawn only when every month of the window has at least minN funds.
+  // the peer median line (16 Dec 2026): at each month, the median of the cumulative returns of the funds that have every
+  // month of the window (a cross-sectional median of growth, as in Analytics). Compounding the median monthly returns would
+  // describe a fund that does not exist and drifts from the median fund over time. Drawn only with at least minN such funds.
   function medianGrowth(o) {
     const list = o.seriesList || [], from = o.from, to = o.to;
     const start = o.rescaleFrom && o.rescaleFrom > from && o.rescaleFrom <= to ? o.rescaleFrom : from;
@@ -126,12 +127,12 @@
     const monthly = medianMonthly(list, want, need);
     const res = { path: null, why: null, monthly, funds };
     if (!funds) { res.why = 'No peer has monthly returns in this window.'; return res; }
-    if (monthly.length < want.length) {
-      const have = new Set(monthly.map(m => m.period)), short = want.filter(p => !have.has(p));
-      res.why = 'Fewer than ' + need + ' funds have a return for ' + listMonths(short) + ': no peer median line.'; return res;
+    const lines = list.map(s => lineFor(cleanSeries(s), from, to, o.rescaleFrom)).filter(l => l.path);
+    res.complete = lines.length;
+    if (lines.length < need) {
+      res.why = 'Fewer than ' + need + ' funds have every month of ' + mLabel(start) + (start === to ? '' : ' to ' + mLabel(to)) + ' (' + lines.length + '): no peer median line.'; return res;
     }
-    const l = lineFor({ months: monthly, invalid: [] }, from, to, o.rescaleFrom);
-    res.path = l.path; res.why = l.why;
+    res.path = S.medianPath(lines.map(l => l.path), want, need);
     return res;
   }
 

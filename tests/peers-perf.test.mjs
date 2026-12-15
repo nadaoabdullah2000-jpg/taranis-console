@@ -86,8 +86,10 @@ test('medianMonthly: median of each month among the funds that have it, with n; 
   near(m[0].value, 0.02); near(m[1].value, 0.00);
   const p = PF.compoundPath(m);
   near(p[1].value, 1.02 * 1.0 - 1); assert.equal(p[1].n, 3);
+  // the median line is the median of the complete funds' cumulative returns (16 Dec 2026), not the compounded median month:
+  // Feb cumulative: 1.01*1.04-1 = 5.04%, 1.03*0.98-1 = 0.94%, 0.99*1.00-1 = -1% -> median 0.94% (the compounded median month gives 2%)
   const g = PF.medianGrowth({ seriesList: list, from: '2026-01', to: '2026-02' });
-  assert.equal(g.funds, 4); near(g.path[1].value, 0.02);
+  assert.equal(g.funds, 4); assert.equal(g.complete, 3); near(g.path[0].value, 0.01); near(g.path[1].value, 0.0094); assert.equal(g.path[1].n, 3);
   const g3 = PF.medianGrowth({ seriesList: list, from: '2026-01', to: '2026-03' });
   assert.equal(g3.path, null); assert.match(g3.why, /Mar 2026/);
 });
