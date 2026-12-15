@@ -9,7 +9,7 @@
   const F = P.F;
 
   // ---------------------------------------------------------------------------------------------------- state
-  const PV = { tab: 'overview', sort: { key: 'nov', dir: -1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
+  const PV = { tab: 'overview', sort: { key: 'bucket', dir: 1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
   try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
   let DATA = null, POLL = null, LAST_RUN = null;
   // 15 Dec 2026: the main tabs first (what is done every day), the records after them in a quieter row. peers-admin.js adds
@@ -206,6 +206,10 @@
   function sorted(rows) {
     const { key, dir } = PV.sort;
     return rows.slice().sort((a, b) => {
+      // TMS bucket (16 Dec 2026): High, Medium, Low, then Not classified last in either direction; same bucket by fund name
+      if (key === 'bucket') { const R = { High: 1, Medium: 2, Low: 3 }, rx = R[a.bucket] || 9, ry = R[b.bucket] || 9;
+        if (rx === 9 || ry === 9) return (rx - ry) || String(a.name).localeCompare(String(b.name));
+        return ((rx - ry) * dir) || String(a.name).localeCompare(String(b.name)); }
       const x = sortVal(a, key), y = sortVal(b, key);
       if (NUM_COLS.has(key)) { const nx = P.isNum(x), ny = P.isNum(y); if (!nx && !ny) return String(a.name).localeCompare(String(b.name)); if (!nx) return 1; if (!ny) return -1; return ((Number(x) - Number(y)) * dir) || String(a.name).localeCompare(String(b.name)); }
       const bx = x === null || x === undefined || String(x).trim() === '', by = y === null || y === undefined || String(y).trim() === '';

@@ -75,13 +75,28 @@
       el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
         el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts'))));
 
+    const el0 = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
     // rankings: YTD best and worst
     const ytd = peers.filter(p => P.isNum(p.ytd)).sort((a, b) => b.ytd - a.ytd);
-    const rankList = (list) => el('ol', { class: 'pz-rank' }, list.map(p => el('li', null, el('span', { class: 'pz-rank-row' }, fundBtn(p), el('span', { class: 'num ' + (p.ytd < 0 ? 'neg' : 'pos') }, P.fmtPct(p.ytd, 1))))));
+    const SS = window.PeersStats, refM = SS && D().bench && SS.toMonth(D().bench.period), ytdM = (p) => (SS ? SS.figurePeriod(p, 'ytd') : null);
+    const mName = (m) => (m ? new Date(m + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'month unknown');
+    const rankList = (list) => el('ol', { class: 'pz-rank' }, list.map(p => el('li', null, el('span', { class: 'pz-rank-row' }, fundBtn(p),
+      el('span', { class: 'num ' + (p.ytd < 0 ? 'neg' : 'pos'), title: 'YTD to ' + mName(ytdM(p)) }, P.fmtPct(p.ytd, 1), el('small', { class: 'pz-muted' }, ' ' + mName(ytdM(p))))))));
     grid.appendChild(section('YTD ranking',
       ytd.length ? el('div', { class: 'pz-two' }, el('div', null, el('b', null, 'Best 5'), rankList(ytd.slice(0, 5))), el('div', null, el('b', null, 'Worst 5'), rankList(ytd.slice(-5).reverse())))
         : el('p', { class: 'pz-muted' }, 'No YTD figures stored yet.'),
-      el('p', { class: 'pz-muted' }, ytd.length + ' of ' + peers.length + ' funds have a YTD figure; Taranis ' + (P.isNum(tv.ytd) ? 'would rank ' + P.rankAmong(tv.ytd, ytd.map(p => p.ytd)).rank + ' of ' + (ytd.length + 1) : 'has none') + '.')));
+      (() => {
+        // Where Taranis's YTD stands (16 Dec 2026), said plainly: against every reported YTD, then only against YTDs to the same month
+        if (!P.isNum(tv.ytd)) return el('p', { class: 'pz-muted' }, ytd.length + ' of ' + peers.length + ' funds report a YTD figure. Taranis has no YTD figure stored.');
+        const all = P.rankAmong(tv.ytd, ytd.map(p => p.ytd)), same = refM ? ytd.filter(p => ytdM(p) === refM) : [], rs = same.length ? P.rankAmong(tv.ytd, same.map(p => p.ytd)) : null;
+        return el('div', { class: 'pz-ytd-read' },
+          el('p', null, 'Taranis\'s YTD is ', el('b', null, P.fmtPct(tv.ytd, 2)), refM ? ' (to ' + mName(refM) + ').' : '.'),
+          el('p', null, el('b', null, 'Against all ' + ytd.length + ' funds that report a YTD: '), (all.rank - 1) + ' did better, so Taranis would be ' + el0(all.rank) + ' of ' + (ytd.length + 1) + ' (1st = best). '
+            + 'But these figures run to different months, so this is only indicative.'),
+          rs ? el('p', null, el('b', null, 'Like for like, YTD to ' + mName(refM) + ' only (' + same.length + ' funds): '), (rs.rank - 1) + ' did better, so Taranis is ' + el0(rs.rank) + ' of ' + (same.length + 1) + '. '
+            + 'The other ' + (ytd.length - same.length) + ' funds report YTD to an earlier or unknown month and are left out of this rank.') : null,
+          el('p', { class: 'pz-muted' }, 'Only ' + ytd.length + ' of the ' + peers.length + ' funds report a YTD figure at all; the month is shown next to each figure above.'));
+      })()));
 
     // AuM
     const aums = peers.map(A.aumOf).filter(P.isNum);
