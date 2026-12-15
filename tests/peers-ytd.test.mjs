@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const Y = createRequire(import.meta.url)('../peers-ytd.js');
 
-const fund = (id, ytd, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', ytd, ytd_as_of: '2026-11-30', aum_tms: 100, aum_as_of: '2026-11-30', source_name: 'Factsheet' }, o || {});
+const fund = (id, ytd, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', ytd, ytd_as_of: '2026-11-30', aum_tms: 100, aum_tms_level: 'Fund', aum_as_of: '2026-11-30', source_name: 'Factsheet' }, o || {});
 const TARANIS = { name: 'Taranis', ytd: -0.0917, month: '2026-11', aum: 16.6, aumAsOf: '2023-12-31' };
 const noNaN = (svg) => assert.ok(!/NaN|undefined|Infinity/.test(svg), 'svg has NaN/undefined/Infinity');
 

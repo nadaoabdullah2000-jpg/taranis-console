@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 const U = createRequire(import.meta.url)('../peers-universe.js');
 
 const noNaN = (svg) => assert.ok(!/NaN|undefined|Infinity/.test(svg), 'svg has NaN/undefined/Infinity');
-const fund = (id, o) => Object.assign({ id, name: 'Fund ' + id }, o || {});
+const fund = (id, o) => Object.assign({ id, name: 'Fund ' + id, aum_tms_level: 'Fund' }, o || {});   // TMS AUM in fixtures is fund-level
 const printed = (svg) => (svg.match(/>(\d+)%</g) || []).map(s => Number(s.slice(1, -2)));
 
 test('geography: US and United States in one slice (North America), each fund counted once', () => {

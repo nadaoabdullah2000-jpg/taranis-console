@@ -36,11 +36,14 @@
   }
 
   // ---- the AUM figure used --------------------------------------------------------------------------------------------------
-  // TMS wins when both are present (peers.js aumOf)
+  // 16 Dec 2026, the fund's own AUM (PeersCore.fundAum): With Intelligence fund AUM first, else TMS AUM stated at level
+  // "Fund". Firm AUM (or any other level) is not the fund's AUM: value null, firm: true when it is firm-level.
   function aumSource(p) {
     p = p || {};
-    if (isNum(p.aum_tms)) return { value: Number(p.aum_tms), date: p.aum_as_of || null, source: 'TMS' };
     if (isNum(p.aum_wi)) return { value: Number(p.aum_wi), date: p.aum_wi_as_of || null, source: 'With Intelligence' };
+    const lvl = String(p.aum_tms_level || '').trim();
+    if (isNum(p.aum_tms) && /^fund$/i.test(lvl)) return { value: Number(p.aum_tms), date: p.aum_as_of || null, source: 'TMS' };
+    if (isNum(p.aum_tms)) return { value: null, date: null, source: null, other: /^firm/i.test(lvl) ? 'firm' : 'other' };
     return { value: null, date: null, source: null };
   }
   // 'YYYY-MM', 'YYYY-MM-DD', 'Nov 2026' -> months since year 0, or null
@@ -69,7 +72,7 @@
       if (want.length && !want.includes(bucketKey(p.bucket))) continue;
       const base = { id: p.id, name: p.name || p.id, manager: p.manager || null, bucket: p.bucket || null };
       const src = aumSource(p), raw = o.aumOf ? o.aumOf(p) : src.value;
-      if (!isNum(raw)) { noAum.push(Object.assign(base, { why: 'No AUM from TMS or With Intelligence' })); continue; }
+      if (!isNum(raw)) { noAum.push(Object.assign(base, { why: src.other === 'firm' ? 'Only firm AUM (not fund AUM)' : src.other ? 'Only AUM at another level (not this fund\'s)' : 'No AUM from TMS or With Intelligence', firmOnly: src.other === 'firm' })); continue; }
       const aum = Number(raw), band = bandOf(aum);
       if (!band) { noAum.push(Object.assign(base, { why: 'AUM ' + aum + ' is below 0, not usable' })); continue; }
       if (srcs.length && !srcs.includes(src.source)) continue;
@@ -223,7 +226,7 @@
           el('span', { class: 'pa2-sw na', 'aria-hidden': 'true' }), el('span', null, 'Not available'), el('span', { class: 'pa2-n' }, String(res.noAum.length)), el('span', { class: 'pa2-sh' }, '')))),
       el('p', { class: 'pa2-sum' }, 'Median ', el('b', null, bc.median === null ? 'n/a' : '$' + fmtAum(bc.median)), ', n = ', el('b', null, String(bc.n)),
         ' fund' + (bc.n === 1 ? '' : 's') + ' with an AUM' + (ST.source !== 'all' ? ' from ' + (ST.source === 'TMS' ? 'TMS' : 'With Intelligence') : '') + '.'),
-      el('p', { class: 'pa2-note' }, 'Share of the funds with an AUM. The TMS figure where there is one, else With Intelligence\'s; USD millions, reported (R). '
+      el('p', { class: 'pa2-note' }, 'Share of the funds with a fund AUM: With Intelligence\'s fund AUM, else the TMS figure stated at fund level; firm AUM is left out. USD millions, reported (R). '
         + 'Bands: from the lower edge, up to but not including the upper one (exactly 100m is in 100m to 500m).'));
 
     // the heatmap
@@ -251,8 +254,8 @@
 
     const noAum = el('details', { class: 'pa2-noaum' }, el('summary', null, 'No AUM (' + res.noAum.length + ')'),
       res.noAum.length ? el('ul', null, res.noAum.map(p => el('li', null, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name), ' ', A.bucketChip(p.bucket),
-        /below 0/.test(p.why) ? ' ' + p.why : ''))) : el('p', { class: 'pa2-note' }, 'Every fund in this selection has an AUM.'),
-      el('p', { class: 'pa2-note' }, 'Not drawn and not counted as 0. ', el('button', { class: 'btn btn-sm btn-quiet', type: 'button',
+        /below 0|firm|level/i.test(p.why) ? ' ' + p.why : ''))) : el('p', { class: 'pa2-note' }, 'Every fund in this selection has an AUM.'),
+      el('p', { class: 'pa2-note' }, 'Not drawn and not counted as 0. ' + (res.noAum.some(p => p.firmOnly) ? res.noAum.filter(p => p.firmOnly).length + (res.noAum.filter(p => p.firmOnly).length === 1 ? ' fund shows' : ' funds show') + ' only firm AUM and ' + (res.noAum.filter(p => p.firmOnly).length === 1 ? 'is' : 'are') + ' left out: firm assets are not the fund\'s size. ' : ''), el('button', { class: 'btn btn-sm btn-quiet', type: 'button',
         onclick: () => A.openTab('quality', { issue: ['aum_missing'] }) }, 'Open in Data quality (No AuM)')));
     if (ST.noAumOpen) noAum.setAttribute('open', '');
     noAum.addEventListener('toggle', () => { ST.noAumOpen = noAum.open; });

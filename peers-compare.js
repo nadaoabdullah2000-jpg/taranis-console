@@ -51,7 +51,8 @@
   const bucketKey = (b) => (b === 'High' || b === 'Medium' || b === 'Low' ? b : 'n/a');
   const bucketLabel = (b) => (bucketKey(b) === 'n/a' ? 'Not classified' : b);
   const isTaranisRec = (p) => /^taranis( sa| fund| capital)?$/i.test(String((p && p.name) || '').trim());
-  const defaultAumOf = (p) => (isNum(p.aum_tms) ? Number(p.aum_tms) : isNum(p.aum_wi) ? Number(p.aum_wi) : null);
+  // the fund's own AUM (PeersCore.fundAum, 16 Dec 2026): WI fund AUM, else TMS AUM at level "Fund"; firm AUM never
+  const defaultAumOf = (p) => { p = p || {}; if (isNum(p.aum_wi)) return Number(p.aum_wi); return isNum(p.aum_tms) && /^fund$/i.test(String(p.aum_tms_level || '').trim()) ? Number(p.aum_tms) : null; };
   // a drawdown is a loss: stored -0.2 or 0.2 both read as −20%
   const ddNorm = (v) => (isNum(v) ? (Number(v) === 0 ? 0 : -Math.abs(Number(v))) : null);
 

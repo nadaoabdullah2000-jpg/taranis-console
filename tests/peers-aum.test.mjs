@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const PA = createRequire(import.meta.url)('../peers-aum.js');
 
 const fund = (id, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', aum_tms: null, aum_as_of: null, aum_wi: null, aum_wi_as_of: null }, o || {});
-const tms = (id, v, o) => fund(id, Object.assign({ aum_tms: v, aum_as_of: '2026-10-31' }, o || {}));
+const tms = (id, v, o) => fund(id, Object.assign({ aum_tms: v, aum_tms_level: 'Fund', aum_as_of: '2026-10-31' }, o || {}));
 const wi = (id, v, o) => fund(id, Object.assign({ aum_wi: v, aum_wi_as_of: '2026-09-30' }, o || {}));
 const noNaN = (svg) => assert.ok(!/NaN|undefined|Infinity/.test(svg), 'svg has NaN/undefined/Infinity');
 const countPeers = (svg) => (svg.match(/data-peer="/g) || []).length;
@@ -33,12 +33,20 @@ test('band edges 100 / 500 / 1000 / 5000 land in exactly one band, the card\'s r
   assert.equal(new Set(PA.BANDS.map(b => b.colour)).size, 5);
 });
 
-test('TMS and WI both present: TMS wins', () => {
-  assert.deepEqual(PA.aumSource(tms('x', 250, { aum_wi: 900, aum_wi_as_of: '2026-11-30' })), { value: 250, date: '2026-10-31', source: 'TMS' });
+test('fund AUM (16 Dec 2026): With Intelligence first, TMS only at level "Fund", firm AUM never', () => {
+  assert.deepEqual(PA.aumSource(tms('x', 250, { aum_wi: 900, aum_wi_as_of: '2026-11-30' })), { value: 900, date: '2026-11-30', source: 'With Intelligence' });
+  assert.deepEqual(PA.aumSource(tms('t', 250)), { value: 250, date: '2026-10-31', source: 'TMS' });
   assert.deepEqual(PA.aumSource(wi('y', 900)), { value: 900, date: '2026-09-30', source: 'With Intelligence' });
   assert.deepEqual(PA.aumSource(fund('z')), { value: null, date: null, source: null });
+  assert.equal(PA.aumSource(tms('f', 25000, { aum_tms_level: 'Firm' })).value, null);
+  assert.equal(PA.aumSource(tms('f', 25000, { aum_tms_level: 'Firm' })).other, 'firm');
+  assert.equal(PA.aumSource(tms('g', 800, { aum_tms_level: 'Fund (flagship)' })).value, null);
+  assert.equal(PA.aumSource(tms('h', 800, { aum_tms_level: null })).value, null, 'a level not stated is not fund-level');
   const r = PA.aumRows(PEERS, {}).rows.find(x => x.id === 'l');
-  assert.equal(r.aum, 250); assert.equal(r.source, 'TMS'); assert.equal(r.band, '100-500');
+  assert.equal(r.aum, 900); assert.equal(r.source, 'With Intelligence'); assert.equal(r.band, '500-1000');
+  const res = PA.aumRows(PEERS.concat([tms('firm', 25000, { aum_tms_level: 'Firm' })]), {});
+  assert.ok(!res.rows.some(x => x.id === 'firm'), 'firm AUM is never banded or drawn');
+  const na = res.noAum.find(x => x.id === 'firm'); assert.match(na.why, /firm AUM/); assert.equal(na.firmOnly, true);
 });
 
 test('no AUM -> noAum list, never in a band, never drawn', () => {
@@ -103,10 +111,11 @@ test('source and bucket filters change counts and median', () => {
   const w = PA.bandCounts(PA.aumRows(PEERS, { sources: ['With Intelligence'] }).rows);
   const hi = PA.bandCounts(PA.aumRows(PEERS, { buckets: ['High'] }).rows);
   assert.equal(all.n, 10); assert.equal(t.n + w.n, all.n);
-  assert.equal(t.n, 6); assert.equal(w.n, 4);
-  assert.equal(all.median, (500 + 999) / 2);
-  assert.equal(t.median, (250 + 500) / 2);
-  assert.equal(w.median, (999 + 4999) / 2);
+  // fund 'l' has both: With Intelligence fund AUM (900) is used (16 Dec 2026)
+  assert.equal(t.n, 5); assert.equal(w.n, 5);
+  assert.equal(all.median, (900 + 999) / 2);
+  assert.equal(t.median, 500);
+  assert.equal(w.median, 999);
   assert.notEqual(hi.n, all.n);
   assert.deepEqual(PA.aumRows(PEERS, { buckets: ['n/a'] }).rows.map(r => r.id), ['f']);
   // noAum honours the bucket filter only

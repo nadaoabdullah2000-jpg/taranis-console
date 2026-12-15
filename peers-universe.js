@@ -25,7 +25,9 @@
   let UID = 0;
   const uid = () => 'pu' + (++UID);
   const fmtAum = (m) => (!isNum(m) ? 'n/a' : Y().fmtAum ? Y().fmtAum(m) : Number(m) >= 1000 ? (Number(m) / 1000).toFixed(1) + 'bn' : Number(m).toFixed(0) + 'm');
-  const defaultAumOf = (p) => (isNum(p && p.aum_tms) ? Number(p.aum_tms) : isNum(p && p.aum_wi) ? Number(p.aum_wi) : null);
+  // the fund's own AUM (PeersCore.fundAum, 16 Dec 2026): WI fund AUM, else TMS AUM at level "Fund"; firm AUM never
+  const defaultAumOf = (p) => { p = p || {}; if (isNum(p.aum_wi)) return Number(p.aum_wi); return isNum(p.aum_tms) && /^fund$/i.test(String(p.aum_tms_level || '').trim()) ? Number(p.aum_tms) : null; };
+  const aumDateSrc = (p) => (isNum(p.aum_wi) ? [p.aum_wi_as_of, 'With Intelligence'] : isNum(defaultAumOf(p)) ? [p.aum_as_of, 'TMS'] : [null, null]);
 
   // ---- colours: theme variables (pu-css), light fallbacks for export. No orange / amber: that is Taranis's. ---------------
   const PALETTE = ['var(--pu-c1, #0E7490)', 'var(--pu-c2, #4F46E5)', 'var(--pu-c3, #15803D)', 'var(--pu-c4, #9333EA)', 'var(--pu-c5, #1E3A8A)', 'var(--pu-c6, #BE185D)', 'var(--pu-c7, #475569)'];
@@ -479,10 +481,12 @@
     const t = ctx.taranis || {}, tAum = isNum(t.aum) ? Number(t.aum) : null;
     const fp = ctx.fmtPct || Y().fmtPct || ((v) => (isNum(v) ? (v * 100).toFixed(1) + '%' : 'N/A'));
     const aums = rows.map(p => p._aum).filter(isNum).map(Number), med = AUM().median ? AUM().median(aums) : null;
-    const dates = rows.map(p => (isNum(p.aum_tms) ? p.aum_as_of : isNum(p.aum_wi) ? p.aum_wi_as_of : null)).filter(Boolean).map(String).sort();
+    const dates = rows.filter(p => isNum(p._aum)).map(p => aumDateSrc(p)[0]).filter(Boolean).map(String).sort();
+    const firmOnly = rows.filter(p => !isNum(p._aum) && isNum(p.aum_tms) && /^firm/i.test(String(p.aum_tms_level || ''))).length;
     const aumDates = dates.length ? 'AUM dates run from ' + dates[0] + ' to ' + dates[dates.length - 1] + '; each fund has one dated figure, no history.' : 'No AUM date stored.';
+    const firmNote = firmOnly ? ' ' + plural(firmOnly, 'fund') + (firmOnly === 1 ? ' shows' : ' show') + ' only firm AUM and ' + (firmOnly === 1 ? 'is' : 'are') + ' left out: firm assets are not the fund\'s size.' : '';
     const SRC_WI = 'With Intelligence fund profiles and the TMS peer list, as stored in the Taranis Console';
-    const SRC_AUM = 'AUM: the TMS figure where there is one, else With Intelligence (USD millions, reported)';
+    const SRC_AUM = 'AUM: the fund\'s own AUM, from With Intelligence or the TMS figure stated at fund level (USD millions, reported); firm AUM is left out';
     const root = mk('div', { class: 'pu-root' }); host.appendChild(root);
 
     // intro and key figures
@@ -548,7 +552,7 @@
 
     // size bands
     card({ key: 'size', title: 'Size bands', wide: true, views: [['columns', 'Columns'], ['heatmap', 'Heatmap']], build: (v, narrow) => {
-      const foot = { asAt, notes: [SRC_AUM + '. ' + aumDates, 'Bands from the lower edge up to, not including, the upper one (exactly 100m is in 100m to 500m). No AUM: not counted as 0.'], source: SRC_AUM, taranis: isNum(tAum) };
+      const foot = { asAt, notes: [SRC_AUM + '. ' + aumDates + firmNote, 'Bands from the lower edge up to, not including, the upper one (exactly 100m is in 100m to 500m). No AUM: not counted as 0.'], source: SRC_AUM, taranis: isNum(tAum) };
       if (v === 'heatmap' && AUM().aumRows && AUM().aumTiles) {
         const res = AUM().aumRows(ctx.rows || [], { aumOf, refDate: ctx.refDate || null });
         return { chart: AUM().aumTiles({ rows: res.rows, taranis: isNum(tAum) ? { aum: tAum, aumAsOf: t.aumAsOf || null, source: 'Taranis (stated)' } : null, refDate: ctx.refDate || null, title: 'AUM by fund · ' + sub, asOf: asAt, dropped: res.noAum.length }),
@@ -560,9 +564,9 @@
     // AUM against Taranis
     const cmp = (ctx.cmpIds || []).map(id => rows.find(p => p.id === id)).filter(Boolean);
     card({ key: 'aum', title: 'AUM against Taranis', wide: true, views: [['dots', 'Dot plot'], ['table', 'Table']], build: (v, narrow) => {
-      const foot = { asAt, notes: [SRC_AUM + '. ' + aumDates, 'Log scale: each step is ten times the one before. Dashed line: median AUM of the ' + plural(aums.length, 'fund') + ' with a figure.'], source: SRC_AUM, taranis: isNum(tAum) };
+      const foot = { asAt, notes: [SRC_AUM + '. ' + aumDates + firmNote, 'Log scale: each step is ten times the one before. Dashed line: median AUM of the ' + plural(aums.length, 'fund') + ' with a figure.'], source: SRC_AUM, taranis: isNum(tAum) };
       if (v === 'table') {
-        const list = rows.filter(p => isNum(p._aum)).map(p => ({ id: p.id, name: p.name, aum: Number(p._aum), date: isNum(p.aum_tms) ? p.aum_as_of : p.aum_wi_as_of, src: isNum(p.aum_tms) ? 'TMS' : 'With Intelligence' }))
+        const list = rows.filter(p => isNum(p._aum)).map(p => ({ id: p.id, name: p.name, aum: Number(p._aum), date: aumDateSrc(p)[0], src: aumDateSrc(p)[1] }))
           .concat(isNum(tAum) ? [{ id: 'taranis', name: 'Taranis (benchmark)', aum: tAum, date: t.aumAsOf || null, src: 'Taranis (stated)', taranis: true }] : []).sort((a, b) => b.aum - a.aum);
         let rank = 0;
         const tb = mk('tbody', null, list.map(r => mk('tr', { class: r.taranis ? 'pu-t' : null }, mk('td', { class: 'num' }, r.taranis ? '–' : String(++rank)),
@@ -587,7 +591,7 @@
           chart: C().scatter({ rows: pts, xKey: '_aum', yKey: '_y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', logX: true, xFmt: 'm', tipKey: '_tip',
             taranis: { label: 'Taranis', x: tAum, y: pf.taranis, tip: 'Taranis (benchmark)\nAUM: ' + fmtAum(tAum) + '\n' + label + ': ' + fp(pf.taranis) }, title: 'AUM against ' + label + ' (log scale)', asOf: asAt, xLabel: 'AUM (USD m, log scale)', yLabel: label + ' (%)' }),
           note: both + ' of ' + N + ' funds have both figures. Click a point to open the fund.',
-          foot: { asAt, notes: [SRC_AUM + '. ' + aumDates, 'Colour = TMS bucket (grey: not classified). Returns: C = calculated from stored monthly returns, R = reported for exactly this period; anything else is left out.'], source: 'Returns as stored in the Taranis Console (With Intelligence, fund documents, TMS); ' + SRC_AUM, taranis: true } };
+          foot: { asAt, notes: [SRC_AUM + '. ' + aumDates + firmNote, 'Colour = TMS bucket (grey: not classified). Returns: C = calculated from stored monthly returns, R = reported for exactly this period; anything else is left out.'], source: 'Returns as stored in the Taranis Console (With Intelligence, fund documents, TMS); ' + SRC_AUM, taranis: true } };
       } });
     }
 

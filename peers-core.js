@@ -36,6 +36,20 @@
   }
   const text = (v) => (v === null || v === undefined || String(v).trim() === '' ? 'n/a' : String(v));
 
+  // ---- fund AUM (16 Dec 2026) ------------------------------------------------------------------------------------------
+  // The fund's own assets: With Intelligence fund AUM first, else the TMS AUM only when its level is exactly "Fund".
+  // Firm AUM (and any other stated level, e.g. "Fund (flagship)", which is another fund's size) is never the fund's AUM:
+  // it is returned as `other` to show, muted, and is left out of sorting, filters, ranks and charts.
+  function fundAum(p) {
+    p = p || {};
+    const tmsV = num(p.aum_tms), lvl = String(p.aum_tms_level || '').trim();
+    const other = tmsV !== null && !/^fund$/i.test(lvl) ? { value: tmsV, level: lvl || 'Level not stated', date: p.aum_as_of || null } : null;
+    if (num(p.aum_wi) !== null) return { value: num(p.aum_wi), date: p.aum_wi_as_of || null, source: 'With Intelligence', level: 'Fund', other };
+    if (tmsV !== null && !other) return { value: tmsV, date: p.aum_as_of || null, source: 'TMS', level: 'Fund', other: null };
+    return { value: null, date: null, source: null, level: other ? (/^firm/i.test(lvl) ? 'Firm' : 'Other') : null, other,
+      why: other ? (/^firm/i.test(lvl) ? 'Only firm AUM (not fund AUM)' : 'Only AUM at level "' + other.level + '" (not this fund\'s AUM)') : 'No fund AUM' };
+  }
+
   // ---- identifiers -----------------------------------------------------------------------------------------------------
   // A cell may hold several identifiers ("ISIN LU2077746936; IAPD CRD 155215"). Labelled values first, then bare ISIN / LEI.
   const ID_LABELS = [
@@ -463,7 +477,7 @@
     return ns.length % 2 ? ns[m] : (ns[m - 1] + ns[m]) / 2;
   }
 
-  return { F, isNum, num, fmtPct, fmtAumM, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
+  return { F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles };
 });

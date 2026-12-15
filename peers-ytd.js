@@ -47,9 +47,10 @@
   const clip = (s, chars) => (s.length <= chars ? s : chars <= 1 ? '' : s.slice(0, chars - 1).trimEnd() + '…');
 
   // ---- rows ----------------------------------------------------------------------------------------------------------------
-  const defaultAumOf = (p) => (isNum(p.aum_tms) ? Number(p.aum_tms) : isNum(p.aum_wi) ? Number(p.aum_wi) : null);
+  // the fund's own AUM (PeersCore.fundAum, 16 Dec 2026): WI fund AUM, else TMS AUM at level "Fund"; firm AUM never
+  const defaultAumOf = (p) => { p = p || {}; if (isNum(p.aum_wi)) return Number(p.aum_wi); return isNum(p.aum_tms) && /^fund$/i.test(String(p.aum_tms_level || '').trim()) ? Number(p.aum_tms) : null; };
   // the date of the AUM figure actually used: TMS when there is a TMS figure, else With Intelligence's
-  const aumDateOf = (p) => (isNum(p.aum_tms) ? p.aum_as_of || null : isNum(p.aum_wi) ? p.aum_wi_as_of || null : null);
+  const aumDateOf = (p) => (isNum(p.aum_wi) ? p.aum_wi_as_of || null : isNum(defaultAumOf(p)) ? p.aum_as_of || null : null);
 
   /* peers -> { rows (YTD, sorted best first), noYtd, leftOut }.
      opts.buckets: [] = all; 'n/a' = not classified. opts.sameMonth: 'YYYY-MM' keeps only YTDs to that month. */

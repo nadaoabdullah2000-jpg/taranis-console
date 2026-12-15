@@ -14,7 +14,7 @@ const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, a + ' vs ' +
 const TAR = { values: { nov: -0.147, sep_nov: -0.25, ytd: -0.0917, r2025: 0.30, ann3y: 0.12, max_dd: -0.35, aum: 16.6 } };
 const OPTS = { taranisMonth: '2026-11' };
 const fund = (id, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', style: 'Tech L/S', nov: 0.01, sep_nov: 0.02,
-  ytd: 0.05, ytd_as_of: '2026-11-30', r2025: 0.1, ann3y: 0.08, max_dd: -0.2, aum_tms: 100 }, o || {});
+  ytd: 0.05, ytd_as_of: '2026-11-30', r2025: 0.1, ann3y: 0.08, max_dd: -0.2, aum_tms: 100, aum_tms_level: 'Fund' }, o || {});
 
 test('every fund gets a row and Taranis is pinned first; a record named Taranis is not a peer', () => {
   const peers = Array.from({ length: 376 }, (_, i) => fund('f' + i, { ytd: i % 7 ? (i - 180) / 1000 : null }));

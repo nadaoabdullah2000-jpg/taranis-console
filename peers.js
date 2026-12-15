@@ -72,8 +72,10 @@
 
   // ---------------------------------------------------------------------------------------------------- helpers
   const pct = (v) => P.fmtPct(v, 2);
-  const aumOf = (p) => (P.isNum(p.aum_tms) ? Number(p.aum_tms) : P.isNum(p.aum_wi) ? Number(p.aum_wi) : null);
-  const levelOf = (p) => (/^firm/i.test(String(p.aum_tms_level || '')) ? 'Firm' : P.isNum(p.aum_tms) || P.isNum(p.aum_wi) ? 'Fund' : null);
+  // 16 Dec 2026: the fund's own AUM only (PeersCore.fundAum): With Intelligence fund AUM, else TMS AUM stated at fund level.
+  // Firm AUM stays visible in the table, muted, and never drives sorting, filters, ranks or charts.
+  const aumOf = (p) => P.fundAum(p).value;
+  const levelOf = (p) => P.fundAum(p).level;
   const srcLabel = (s) => (s === 'both' ? 'WI + TMS' : s || 'n/a');
   // Every outside link carries its site's icon (siteLink in app.js: With Intelligence, iConnections, LinkedIn, SEC, a document
   // or a website), 14 Dec 2026.
@@ -225,8 +227,16 @@
       case 'aum': {
         const parts = [];
         if (P.isNum(p.aum_wi)) parts.push('WI ' + P.fmtAumM(p.aum_wi));
-        if (P.isNum(p.aum_tms)) parts.push('TMS ' + P.fmtAumM(p.aum_tms) + (p.aum_tms_level ? ' (' + p.aum_tms_level + ')' : ''));
-        return el('td', { class: 'num' }, parts.length ? parts.join(' · ') : 'n/a');
+        const fa = P.fundAum(p);
+        if (P.isNum(p.aum_tms) && !fa.other) parts.push('TMS ' + P.fmtAumM(p.aum_tms) + ' (Fund)');
+        const nodes = parts.length ? [parts.join(' · ')] : [];
+        if (fa.other) {
+          const o = fa.other, firm = /^firm/i.test(o.level);
+          nodes.push(el('span', { class: 'pz-aum-other', title: (firm ? 'Firm AUM (not fund AUM)' : 'AUM at level "' + o.level + '" (not this fund\'s AUM)') + ': ' + P.fmtAumM(o.value)
+            + '\nLevel: ' + o.level + '\nAs of: ' + (o.date || 'no date stored') + '\nSource: TMS list' + '\nNot used for sorting, filters, ranks or charts.' },
+            (nodes.length ? ' · ' : '') + (firm ? 'Firm AUM ' : o.level + ' ') + P.fmtAumM(o.value), el('span', { class: 'pz-aum-not' }, firm ? ' (not fund AUM)' : ' (not this fund)')));
+        }
+        return el('td', { class: 'num' }, nodes.length ? nodes : 'n/a');
       }
       case 'ytd': return el('td', { class: 'num ' + tone(p.ytd), title: p.ytd_basis ? 'Basis: ' + p.ytd_basis : 'No basis stated' }, pct(p.ytd));
       case 'nov': case 'sep_nov': case 'r2025': case 'ann3y': case 'max_dd': return el('td', { class: 'num ' + tone(p[k]) }, pct(p[k]));
@@ -1176,7 +1186,7 @@
       + '.pz-foot-l{max-width:100%}.pz-card-foot{display:flex;justify-content:flex-end;margin-top:6px}'
       + '.pz-scrollx{position:relative}.pz-scrollx .pz-scroll{max-width:100%;overflow:auto}'
       + '.pz-scroll-hint{display:none;position:absolute;right:1px;top:1px;bottom:1px;width:72px;align-items:flex-start;justify-content:flex-end;padding:9px 8px 0 0;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;border-radius:0 10px 10px 0;background:linear-gradient(to right,color-mix(in srgb,var(--card,#fff) 0%,transparent),var(--card,#fff) 70%);z-index:3}'
-      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}.pz-chart-hint{width:110px;align-items:center;padding:0 8px 0 0;border-radius:0}.pz-scroll-hintl{display:none;position:absolute;left:0;top:0;bottom:0;width:60px;align-items:center;padding-left:6px;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;background:linear-gradient(to left,transparent,var(--card,#fff) 70%);z-index:3}.pz-scrollx.pz-less .pz-scroll-hintl{display:flex}'
+      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}.pz-chart-hint{width:110px;align-items:center;padding:0 8px 0 0;border-radius:0}.pz-aum-other{color:var(--ink-3,#6B7280);font-weight:400}.pz-aum-not{font-size:.85em}.pz-scroll-hintl{display:none;position:absolute;left:0;top:0;bottom:0;width:60px;align-items:center;padding-left:6px;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;background:linear-gradient(to left,transparent,var(--card,#fff) 70%);z-index:3}.pz-scrollx.pz-less .pz-scroll-hintl{display:flex}'
       + '.pz-sticky1 tr>:first-child{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--rule,#e2e8f0)}.pz-sticky1 thead tr>:first-child{z-index:4}'
       + '.pz-sticky1 tr>td:first-child{background:var(--card,#fff)}.pz-sticky1 tbody tr:nth-child(even)>td:first-child{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}'
       + '.pz-sticky1 tr>th:first-child{background:color-mix(in srgb,var(--ink-2) 11%,var(--card,#fff))}.pz-sticky1 .pa-row-t>:first-child{background:color-mix(in srgb,var(--pc-taranis) 9%,var(--card))}'

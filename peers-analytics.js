@@ -709,9 +709,10 @@
     out.r1y = R(p.return_1y, 'Reported 1-year return', S.toMonth(p.as_of));
     out.ann3y = R(p.ann3y, 'Reported 3-year annualised' + (p.as_of ? ', as of ' + p.as_of : ''), S.toMonth(p.as_of));
     out.si = R(p.since_inception, 'Reported since inception' + (p.inception ? ' (' + p.inception + ')' : ''), null);
-    out.aum = R(A.aumOf(p), (A.levelOf(p) ? A.levelOf(p) + '-level AUM' : 'AUM') + ', as of ' + (p.aum_as_of || p.aum_wi_as_of || 'an unstated date'), 'snapshot');
-    out._asof = { aum: p.aum_as_of || p.aum_wi_as_of || NA };
-    Object.assign(out._why, { ytd: 'Not reported', r1y: 'Not reported', ann3y: 'Not reported', si: 'Not reported', aum: 'No AUM stored' });
+    const fAum = P.fundAum(p);
+    out.aum = R(fAum.value, 'Fund AUM (' + (fAum.source || 'none') + '), as of ' + (fAum.date || 'an unstated date'), 'snapshot');
+    out._asof = { aum: fAum.date || NA };
+    Object.assign(out._why, { ytd: 'Not reported', r1y: 'Not reported', ann3y: 'Not reported', si: 'Not reported', aum: fAum.why || 'No AUM stored' });
     return out;
   }
   function leaderboard(host) {
