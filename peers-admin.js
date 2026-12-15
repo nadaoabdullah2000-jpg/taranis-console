@@ -1,0 +1,657 @@
+/* Taranis's Peers: the management tabs (15 Dec 2026). Overview, Classification (High / Medium / Low, Grok Bot's suggestions),
+   Data quality and Import, and the fund profile in the side panel. Loaded after peers.js; uses its PeersPage.api, app.js's
+   el / clear / empty / toast / fmtDate / supaRpc / readRows, and peers-core.js, peers-charts.js and peers-ops.js.
+   Peers only: nothing here touches the allocator pages, WI 01, the Ask Grok Bot questions or n8n.
+   Every write is previewed first and confirmed (schema-50: peers_bucket_decide, peers_classify_request, peers_console_import);
+   a missing figure is shown as "Not available", never as 0. */
+(function () {
+  'use strict';
+  const PP = window.PeersPage, P = window.PeersCore, C = window.PeersCharts, O = window.PeersOps;
+  if (!PP || !PP.registerTab || !P || !C || !O) return;
+  const A = PP.api;
+  const D = () => A.data();
+  const NA = 'Not available';
+  const pctOr = (v, d) => (P.isNum(v) ? P.fmtPct(Number(v), d === undefined ? 2 : d) : NA);
+  const aumOr = (v) => (P.isNum(v) ? P.fmtAumM(Number(v)) : NA);
+  const sampleMode = () => typeof DEMO !== 'undefined' && DEMO;
+  const errText = (e) => { const m = String((e && e.message) || e || 'Unknown error');
+    return /PGRST202|Could not find the function|schema cache/i.test(m) ? 'This needs the Peers database update (schema-50), not applied yet.' : m; };
+  const alertBox = (msg) => el('p', { class: 'pz-alert', role: 'alert' }, msg);
+  const okBox = (msg) => el('p', { class: 'pz-ok', role: 'status' }, msg);
+  const BUCKETS = ['High', 'Medium', 'Low'];
+  const openSug = (id) => D().openSuggestion.get(id) || null;
+  const issueCtx = () => ({ links: D().links, suggestions: D().openSuggestion });
+  const cnt = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+  function tile(label, value, opts) {
+    opts = opts || {};
+    const inner = [el('span', { class: 'pz-tile-k' }, label), el('span', { class: 'pz-tile-v' }, value), opts.sub ? el('span', { class: 'pz-tile-s' }, opts.sub) : null];
+    return opts.onclick ? el('button', { class: 'pz-tile pz-tile-btn' + (opts.cls ? ' ' + opts.cls : ''), type: 'button', onclick: opts.onclick, title: opts.title || null }, inner)
+      : el('div', { class: 'pz-tile' + (opts.cls ? ' ' + opts.cls : '') }, inner);
+  }
+  const section = (title, ...kids) => el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, title), ...kids);
+  function csvDownload(name, header, rows) {
+    const esc = (v) => { if (v === null || v === undefined || v === '') return ''; const s = String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + [header].concat(rows).map(r => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })), download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  const fundBtn = (p) => el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name);
+
+  // ================================================================================================ Overview
+  function drawOverview(host) {
+    const d = D(), peers = d.peers, active = peers.filter(p => String(p.status || 'active') === 'active');
+    const T = A.taranis();
+    const byB = (b) => peers.filter(p => (b ? p.bucket === b : !p.bucket)).length;
+    const toCheck = peers.filter(p => O.issuesOf(p, issueCtx()).some(i => i.key === 'bucket_check')).length;
+    const grokReview = d.suggestions.filter(s => s.status === 'suggested' || s.status === 'uncertain').length;
+    const withIssues = peers.filter(p => O.issuesOf(p, issueCtx()).length).length;
+    host.appendChild(el('div', { class: 'pz-tiles pz-kpis' },
+      tile('Peer funds', String(peers.length), { sub: active.length + ' active', onclick: () => A.openTab('table', { status: [], bucket: [], issue: [] }) }),
+      ...BUCKETS.map(b => tile(b, String(byB(b)), { cls: 'pz-kpi-' + b.toLowerCase(), sub: 'bucket', onclick: () => A.openTab('table', { bucket: [b], issue: [] }), title: A.bucketDef(b) })),
+      tile('Not classified', String(byB(null)), { onclick: () => A.openTab('classify', { cls: ['unclassified'] }) }),
+      tile('Classification to check', String(toCheck), { cls: toCheck ? 'warn' : '', onclick: () => A.openTab('classify', { cls: ['check'] }) }),
+      tile('Grok Bot suggestions', String(grokReview), { sub: 'to review', onclick: () => A.openTab('classify', { cls: ['grok'] }) }),
+      tile('Funds with data issues', String(withIssues), { onclick: () => A.openTab('quality') })));
+
+    const grid = el('div', { class: 'pz-ov-grid' });
+    // classification mix
+    const mix = BUCKETS.map(b => [b, byB(b)]).concat([['Not classified', byB(null)]]);
+    const total = peers.length || 1;
+    grid.appendChild(section('Classification',
+      el('div', { class: 'pz-stack', role: 'img', 'aria-label': mix.map(([k, n]) => k + ' ' + n).join(', ') },
+        mix.map(([k, n]) => n ? el('span', { class: 'pz-stack-seg pz-bk-' + (k === 'Not classified' ? 'none' : k.toLowerCase()), style: 'flex:' + n, title: k + ': ' + n }) : null)),
+      el('dl', { class: 'pz-kv pz-mix' }, mix.map(([k, n]) => [el('dt', null, A.bucketChip(k === 'Not classified' ? null : k)),
+        el('dd', null, n + ' (' + Math.round(n / total * 100) + '%)' + (k !== 'Not classified' ? ' · ' + A.bucketDef(k) : ' · no bucket yet'))]).flat()),
+      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('classify', { cls: ['check'] }) }, 'Review classifications')));
+
+    // Taranis among the peers
+    const tv = T.values, ranks = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['max_dd', 'Max drawdown']].map(([k, l]) => {
+      const r = P.rankAmong(tv[k], peers.map(p => p[k])), med = P.median(peers.map(p => p[k]));
+      return el('tr', null, el('th', { scope: 'row' }, l), el('td', { class: 'num' }, pctOr(tv[k])), el('td', { class: 'num' }, pctOr(med)),
+        el('td', { class: 'num' }, r ? r.rank + ' of ' + r.of : NA));
+    });
+    grid.appendChild(section('Taranis among the peers',
+      el('table', { class: 'pz-table pz-mini' }, el('thead', null, el('tr', null, ['', 'Taranis', 'Peer median', 'Rank'].map(h => el('th', { scope: 'col', class: h && h !== 'Rank' ? 'num' : null }, h)))), el('tbody', null, ranks)),
+      el('p', { class: 'pz-muted' }, 'Rank 1 is the best return (for drawdown, the smallest fall). Funds without a figure are left out of the rank. Taranis\'s YTD is the stated figure; its drawdown comes from the monthly returns.'),
+      el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
+        el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts'))));
+
+    // rankings: YTD best and worst
+    const ytd = peers.filter(p => P.isNum(p.ytd)).sort((a, b) => b.ytd - a.ytd);
+    const rankList = (list) => el('ol', { class: 'pz-rank' }, list.map(p => el('li', null, el('span', { class: 'pz-rank-row' }, fundBtn(p), el('span', { class: 'num ' + (p.ytd < 0 ? 'neg' : 'pos') }, P.fmtPct(p.ytd, 1))))));
+    grid.appendChild(section('YTD ranking',
+      ytd.length ? el('div', { class: 'pz-two' }, el('div', null, el('b', null, 'Best 5'), rankList(ytd.slice(0, 5))), el('div', null, el('b', null, 'Worst 5'), rankList(ytd.slice(-5).reverse())))
+        : el('p', { class: 'pz-muted' }, 'No YTD figures stored yet.'),
+      el('p', { class: 'pz-muted' }, ytd.length + ' of ' + peers.length + ' funds have a YTD figure; Taranis ' + (P.isNum(tv.ytd) ? 'would rank ' + P.rankAmong(tv.ytd, ytd.map(p => p.ytd)).rank + ' of ' + (ytd.length + 1) : 'has none') + '.')));
+
+    // AuM
+    const aums = peers.map(A.aumOf).filter(P.isNum);
+    const bands = [['Under 100m', 0, 100], ['100m to 500m', 100, 500], ['500m to 1bn', 500, 1000], ['1bn to 5bn', 1000, 5000], ['5bn and more', 5000, Infinity]];
+    const maxBand = Math.max(1, ...bands.map(([, lo, hi]) => aums.filter(a => a >= lo && a < hi).length));
+    grid.appendChild(section('AuM',
+      el('p', null, el('b', null, aums.length + ' of ' + peers.length), ' funds have an AuM figure; median ', el('b', null, aumOr(P.median(aums))), '. Taranis: ', el('b', null, aumOr(tv.aum)), '.'),
+      el('div', { class: 'pz-bars' }, bands.map(([l, lo, hi]) => { const n = aums.filter(a => a >= lo && a < hi).length;
+        return el('div', { class: 'pz-barrow' }, el('span', { class: 'pz-barlab' }, l), el('span', { class: 'pz-bartrack' }, el('span', { class: 'pz-barfill', style: 'width:' + (n / maxBand * 100) + '%' })), el('span', { class: 'num' }, String(n))); }),
+        el('div', { class: 'pz-barrow pz-muted' }, el('span', { class: 'pz-barlab' }, 'Not available'), el('span', { class: 'pz-bartrack' }), el('span', { class: 'num' }, String(peers.length - aums.length)))),
+      el('p', { class: 'pz-muted' }, 'The TMS figure where there is one, else With Intelligence\'s. In millions of USD.')));
+
+    // coverage
+    const cov = O.coverage(peers);
+    grid.appendChild(section('Data coverage',
+      el('div', { class: 'pz-bars' }, cov.map(c => el('div', { class: 'pz-barrow' }, el('span', { class: 'pz-barlab' }, c.label),
+        el('span', { class: 'pz-bartrack', role: 'img', 'aria-label': c.label + ': ' + c.filled + ' of ' + c.of }, el('span', { class: 'pz-barfill' + (c.share < 0.5 ? ' low' : ''), style: 'width:' + Math.round((c.share || 0) * 100) + '%' })),
+        el('span', { class: 'num' }, Math.round((c.share || 0) * 100) + '%')))),
+      el('p', { class: 'pz-muted' }, 'Share of the ' + peers.length + ' funds where the information is stored. The rest is missing, shown as "Not available", never as zero.'),
+      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('quality') }, 'Open data quality')));
+
+    // last updates
+    const run = d.runs[0], lastLink = [...d.links.values()].map(c => c.checked_at).filter(Boolean).sort().pop();
+    const lastSug = d.suggestions.map(s => s.answered_at).filter(Boolean).sort().pop();
+    const lastPeer = peers.map(p => p.updated_at).filter(Boolean).sort().pop();
+    const when = (v) => (v ? fmtDate(v) : 'Never');
+    grid.appendChild(section('Last updates', el('dl', { class: 'pz-kv' },
+      el('dt', null, 'Last import'), el('dd', null, run ? when(run.finished_at || run.started_at) + ' · ' + ({ seed: 'seed file', excel: 'Excel import', n8n: 'n8n workflow' }[run.source] || run.source) + ' · ' + (run.inserted || 0) + ' added, ' + (run.updated || 0) + ' updated' : 'Never'),
+      el('dt', null, 'Last change to a fund'), el('dd', null, when(lastPeer)),
+      el('dt', null, 'Taranis figures'), el('dd', null, (d.bench ? 'Period ' + d.bench.period + ', updated ' + when(d.benchUpdated) : 'Not stored')),
+      el('dt', null, 'Figures as of (latest)'), el('dd', null, d.latest || NA),
+      el('dt', null, 'Last link check'), el('dd', null, when(lastLink)),
+      el('dt', null, 'Last Grok Bot answer'), el('dd', null, d.suggestionsReady ? when(lastSug) : 'Not set up yet (schema-50)'))));
+    host.appendChild(grid);
+  }
+
+  // ================================================================================================ Classification
+  const CLS_VIEWS = [['check', 'To check'], ['unclassified', 'Not classified'], ['grok', 'Grok Bot suggestions'], ['waiting', 'Waiting for Grok Bot'],
+    ['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['all', 'All funds']];
+  function clsRows(view) {
+    const ps = D().peers;
+    switch (view) {
+      case 'check': return ps.filter(p => O.issuesOf(p, issueCtx()).some(i => i.key === 'bucket_check'));
+      case 'unclassified': return ps.filter(p => !p.bucket);
+      case 'grok': return ps.filter(p => { const s = openSug(p.id); return s && (s.status === 'suggested' || s.status === 'uncertain'); });
+      case 'waiting': return ps.filter(p => { const s = openSug(p.id); return s && s.status === 'requested'; });
+      case 'all': return ps.slice();
+      default: return ps.filter(p => p.bucket === view);
+    }
+  }
+  function proposal(p) {
+    const s = openSug(p.id), bc = P.bucketCheck(p);
+    if (s && (s.status === 'suggested' || s.status === 'uncertain')) return { bucket: s.bucket, from: 'Grok Bot', s };
+    if (bc.status === 'check' && !(p.field_sources && p.field_sources.bucket && p.field_sources.bucket.decided_by)) return { bucket: bc.suggest, from: 'Definitions' };
+    return null;
+  }
+  function evidenceNodes(p) {
+    const out = [], s = openSug(p.id), bc = P.bucketCheck(p), fsb = p.field_sources && p.field_sources.bucket;
+    if (s && s.status !== 'requested') {
+      out.push(el('div', { class: 'pz-ev' }, el('b', null, 'Grok Bot' + (s.status === 'uncertain' ? ' (uncertain)' : '') + (s.confidence ? ', confidence ' + s.confidence : '') + ': '),
+        s.reasoning || 'No reasoning given.', s.missing ? el('div', { class: 'pz-muted' }, 'Missing: ' + s.missing) : null,
+        (s.evidence || []).length ? el('ul', { class: 'pz-fs' }, s.evidence.map(e => el('li', null, A.ext(e.url, e.source_name || e.url), e.quote ? el('q', { class: 'pz-q' }, e.quote) : null, e.as_of ? ' · ' + e.as_of : '')))
+          : el('div', { class: 'pz-warn' }, 'No source given: cannot be approved as verified.')));
+    } else if (s && s.status === 'requested') out.push(el('div', { class: 'pz-muted' }, 'Asked Grok Bot ' + fmtDate(s.requested_at) + (s.requested_by ? ' (' + s.requested_by + ')' : '') + ': waiting for its answer.'));
+    if (bc.status === 'check') out.push(el('div', { class: 'pz-ev' }, el('b', null, 'Definitions: '), bc.reason));
+    if (fsb && fsb.decided_by) out.push(el('div', { class: 'pz-muted' }, (fsb.source_name || 'Decided') + ' by ' + fsb.decided_by + ' on ' + (fsb.as_of || NA) + (fsb.reason ? ': ' + fsb.reason : '')));
+    const facts = [p.style && 'Style: ' + p.style, p.peer_model && 'Peer model: ' + p.peer_model, p.strategy_primary && 'Strategy: ' + [p.strategy_primary, p.strategy_secondary].filter(Boolean).join(' / ')].filter(Boolean);
+    if (facts.length) out.push(el('div', { class: 'pz-muted' }, facts.join(' · ')));
+    if (p.strategy_blurb) out.push(el('details', { class: 'pz-more' }, el('summary', null, 'Strategy text (stored)'), el('p', null, p.strategy_blurb)));
+    const src = [p.wi_url && A.ext(p.wi_url, 'With Intelligence profile'), p.url && A.ext(p.url, p.source_name || 'Source'), p.website_url && A.ext(p.website_url, 'Website')].filter(Boolean);
+    if (src.length) out.push(el('div', { class: 'pz-dr-links' }, src));
+    return out;
+  }
+  // the decision form for one fund: set / keep / approve / reject, each previewed before it is written
+  function decisionBox(p, onDone) {
+    const box = el('div', { class: 'pz-decide' });
+    if (sampleMode() || typeof supaRpc !== 'function') { box.appendChild(el('p', { class: 'pz-muted' }, 'Sample mode: classifications are decided when signed in.')); return box; }
+    const s = openSug(p.id), prop = proposal(p);
+    const slot = el('div', { 'aria-live': 'polite' });
+    const name = 'pzb-' + String(p.id).replace(/[^a-z0-9]/gi, '');
+    const radios = BUCKETS.map(b => { const r = el('input', { type: 'radio', name, value: b, id: name + b }); if ((prop && prop.bucket) ? prop.bucket === b : p.bucket === b) r.checked = true;
+      return el('label', { class: 'pz-check', for: name + b }, r, ' ', A.bucketChip(b)); });
+    const reason = el('textarea', { class: 'search pz-reason', rows: '2', 'aria-label': 'Reason for this bucket', placeholder: 'Why this bucket (shown on the fund and in the log)' });
+    if (prop && prop.from === 'Definitions') reason.value = P.bucketCheck(p).reason;
+    const run = async (args, btn, what) => {
+      clear(slot); btn.disabled = true;
+      try {
+        const pv = await supaRpc('peers_bucket_decide', Object.assign({ p_peer_id: p.id }, args));
+        const pl = pv.plan || {};
+        const ok = el('button', { class: 'btn btn-sm', type: 'button' }, what === 'reject' ? 'Confirm: reject suggestion' : pl.from === pl.to ? 'Confirm: keep ' + (pl.to || '') : 'Confirm change');
+        const no = el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { clear(slot); btn.focus(); } }, 'Cancel');
+        slot.appendChild(el('div', { class: 'pz-preview', role: 'region', 'aria-label': 'Preview' },
+          el('p', null, el('b', null, p.name), ': ', A.bucketChip(pl.from), ' → ', A.bucketChip(pl.to), pl.from === pl.to ? ' (no change; recorded as reviewed)' : ''),
+          pl.reason ? el('p', { class: 'pz-muted' }, 'Reason: ' + pl.reason) : null,
+          (pl.evidence || []).length ? el('p', { class: 'pz-muted' }, 'Sources: ', pl.evidence.map((e, i) => [i ? ' · ' : '', A.ext(e.url, e.source_name || e.url)]).flat()) : null,
+          el('p', { class: 'pz-muted' }, 'Nothing is written yet. After confirming, Undo stays available under "Recent decisions".'),
+          el('div', { class: 'pz-rv-actions' }, ok, no)));
+        ok.focus();
+        ok.addEventListener('click', async () => {
+          ok.disabled = true;
+          try { await supaRpc('peers_bucket_decide', Object.assign({ p_peer_id: p.id }, args, { p_dry_run: false, p_plan: pv.plan_id }));
+            toast(what === 'reject' ? 'Suggestion rejected; the bucket stays.' : 'Saved: ' + p.name + ' is ' + pl.to + '.'); onDone && onDone(); }
+          catch (e) { ok.disabled = false; slot.appendChild(alertBox('Not saved: ' + errText(e))); }
+        });
+      } catch (e) { slot.appendChild(alertBox(errText(e))); }
+      btn.disabled = false;
+    };
+    const chosen = () => { const r = box.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; };
+    const setBtn = el('button', { class: 'btn btn-sm', type: 'button' }, 'Preview bucket change');
+    setBtn.addEventListener('click', () => { const b = chosen();
+      if (!b) { clear(slot); slot.appendChild(alertBox('Choose High, Medium or Low.')); return; }
+      if (!reason.value.trim()) { clear(slot); slot.appendChild(alertBox('Give the reason for this bucket.')); reason.focus(); return; }
+      if (b === p.bucket) run({ p_action: 'confirm', p_reason: reason.value }, setBtn, 'confirm'); else run({ p_action: 'set', p_bucket: b, p_reason: reason.value }, setBtn, 'set'); });
+    const actions = [setBtn];
+    if (p.bucket) { const keep = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Keep ' + p.bucket);
+      keep.addEventListener('click', () => run({ p_action: 'confirm', p_reason: reason.value || null }, keep, 'confirm')); actions.push(keep); }
+    if (s && (s.status === 'suggested' || s.status === 'uncertain')) {
+      if (s.bucket) { const ap = el('button', { class: 'btn btn-sm', type: 'button' }, 'Preview: approve Grok Bot\'s ' + s.bucket);
+        ap.addEventListener('click', () => run({ p_action: 'approve', p_suggestion_id: s.id }, ap, 'approve')); actions.push(ap); }
+      const rj = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Reject suggestion');
+      rj.addEventListener('click', () => run({ p_action: 'reject', p_suggestion_id: s.id, p_reason: reason.value || null }, rj, 'reject')); actions.push(rj);
+    }
+    box.append(el('fieldset', { class: 'pz-fs-b' }, el('legend', null, 'Bucket'), radios), el('label', { class: 'field' }, el('span', { class: 'find-lab' }, 'Reason'), reason),
+      el('div', { class: 'pz-rv-actions' }, actions), slot);
+    return box;
+  }
+  async function askGrok(ids, status) {
+    if (!ids.length) { status.textContent = 'Select at least one fund.'; return; }
+    status.textContent = 'Sending…';
+    try { const r = await supaRpc('peers_classify_request', { p_ids: ids });
+      status.textContent = cnt(r.requested, 'fund') + ' sent to Grok Bot' + (r.already_open ? '; ' + r.already_open + ' already had an open request' : '') + '. Its suggestions appear under "Grok Bot suggestions"; nothing changes until you approve.';
+      setTimeout(A.reload, 1500); }
+    catch (e) { status.textContent = ''; status.appendChild(alertBox('Not sent: ' + errText(e))); }
+  }
+  function drawClassify(host) {
+    const f = A.filters(); const view = (f.cls && f.cls[0]) || 'check';
+    host.appendChild(el('details', { class: 'card pz-defs', open: '' }, el('summary', null, el('b', null, 'What High, Medium and Low mean')),
+      el('dl', { class: 'pz-kv' }, BUCKETS.map(b => [el('dt', null, A.bucketChip(b)), el('dd', null, A.bucketDef(b))]).flat(),
+        el('dt', null, A.bucketChip(null)), el('dd', null, 'No bucket yet. Grok Bot can suggest one; a person decides.')),
+      el('p', { class: 'pz-muted' }, '"To check" lists funds whose bucket contradicts their own style or strategy text. Nothing is reclassified automatically: every change is previewed, needs a reason, is logged and can be undone.')));
+    const bar = el('div', { class: 'chips pz-cls-views', role: 'group', 'aria-label': 'Classification view' });
+    for (const [k, l] of CLS_VIEWS) {
+      const n = clsRows(k).length;
+      bar.appendChild(el('button', { class: 'chip' + (view === k ? ' on' : ''), type: 'button', 'aria-pressed': String(view === k),
+        onclick: () => { A.setFilter('cls', [k]); clear(host); drawClassify(host); host.querySelector('.pz-cls-views .on').focus(); } }, l + ' · ' + n));
+    }
+    host.appendChild(bar);
+    const q = el('input', { class: 'search', type: 'search', placeholder: 'Find a fund or manager', 'aria-label': 'Find a fund in this view' });
+    const status = el('p', { class: 'pz-muted', role: 'status', 'aria-live': 'polite' });
+    const out = el('div');
+    const tools = el('div', { class: 'pz-bar' }, q);
+    const grokOk = D().suggestionsReady && !sampleMode() && typeof supaRpc === 'function';
+    const sel = new Set();
+    const askBtn = el('button', { class: 'btn btn-sm', type: 'button' }, 'Ask Grok Bot to classify the selected');
+    askBtn.addEventListener('click', () => askGrok([...sel], status));
+    if (grokOk) tools.appendChild(askBtn);
+    tools.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => {
+      const rows = clsRows(view);
+      csvDownload('peer-classification-' + view + '-' + new Date().toISOString().slice(0, 10) + '.csv', ['Fund', 'Manager', 'Bucket now', 'Proposed', 'Proposed by', 'Reason', 'Style', 'Peer model', 'Grok Bot sources'],
+        rows.map(p => { const pr = proposal(p), s = openSug(p.id), bc = P.bucketCheck(p);
+          return [p.name, p.manager, p.bucket || 'Not classified', pr ? (pr.bucket || 'a person decides') : '', pr ? pr.from : '', s && s.reasoning ? s.reasoning : bc.reason || '', p.style, p.peer_model,
+            s ? (s.evidence || []).map(e => e.url).join(' ') : '']; }));
+    } }, 'Export this view (CSV)'));
+    host.append(tools, status, out);
+    if (!D().suggestionsReady) host.insertBefore(el('p', { class: 'pz-muted' }, 'Grok Bot suggestions start once the Peers database update (schema-50) is applied.'), out);
+    const paint = () => {
+      clear(out);
+      const term = q.value.trim().toLowerCase();
+      const rows = clsRows(view).filter(p => !term || [p.name, p.manager].join(' ').toLowerCase().includes(term)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      if (!rows.length) { out.appendChild(empty(term ? 'No fund matches' : 'Nothing here', term ? 'Change the search.' : view === 'check' ? 'Every bucket agrees with its fund\'s own description.' : view === 'grok' ? 'No Grok Bot suggestion is waiting. Select funds and ask Grok Bot to classify them.' : 'No fund in this view.')); return; }
+      const tb = el('tbody');
+      for (const p of rows.slice(0, 300)) {
+        const pr = proposal(p), s = openSug(p.id);
+        const cb = el('input', { type: 'checkbox', 'aria-label': 'Select ' + p.name }); cb.checked = sel.has(p.id); cb.disabled = !!(s && s.status === 'requested');
+        cb.addEventListener('change', () => { cb.checked ? sel.add(p.id) : sel.delete(p.id); askBtn.textContent = 'Ask Grok Bot to classify the selected' + (sel.size ? ' (' + sel.size + ')' : ''); });
+        const detail = el('tr', { class: 'pz-detail', hidden: '' }, el('td', { colspan: grokOk ? '6' : '5' }, el('div', { class: 'pz-detail-in' }, decisionBox(p, A.reload))));
+        const open = el('button', { class: 'btn btn-sm btn-quiet', type: 'button', 'aria-expanded': 'false' }, 'Review');
+        open.addEventListener('click', () => { const on = detail.hidden; detail.hidden = !on; open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Close' : 'Review';
+          if (on) { const r = detail.querySelector('input[type=radio]:checked') || detail.querySelector('input,textarea,button'); if (r) r.focus(); } });
+        tb.append(el('tr', null, grokOk ? el('td', null, cb) : null,
+          el('td', { class: 'pz-name' }, fundBtn(p), el('div', { class: 'pz-muted' }, p.manager || '')),
+          el('td', null, A.bucketChip(p.bucket)),
+          el('td', null, pr ? (pr.bucket ? A.bucketChip(pr.bucket) : el('span', { class: 'pz-muted' }, 'A person decides')) : el('span', { class: 'pz-muted' }, '—'), pr ? el('div', { class: 'pz-muted' }, 'by ' + pr.from) : null),
+          el('td', { class: 'pz-why' }, evidenceNodes(p)),
+          el('td', null, open)), detail);
+      }
+      out.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pz-cls' }, el('thead', null, el('tr', null,
+        (grokOk ? ['Select'] : []).concat(['Fund', 'Bucket now', 'Proposed', 'Reason and sources', '']).map(h => el('th', { scope: 'col' }, h)))), tb)));
+      if (rows.length > 300) out.appendChild(el('p', { class: 'pz-muted' }, 'Showing 300 of ' + rows.length + '; search to narrow.'));
+    };
+    q.addEventListener('input', paint);
+    paint();
+    recentDecisions(host);
+  }
+  async function recentDecisions(host) {
+    if (sampleMode() || typeof readRows !== 'function') return;
+    const box = el('section', null, el('h3', { class: 'pz-h3' }, 'Recent decisions'), el('p', { class: 'pz-muted' }, 'Loading…'));
+    host.appendChild(box);
+    try {
+      const rows = await readRows('peer_dedupe_log', 'select=id,action,status,peer_id,detail,created_at&action=like.bucket_*&order=id.desc&limit=25', 'peers.bucketlog', {});
+      clear(box); box.appendChild(el('h3', { class: 'pz-h3' }, 'Recent decisions'));
+      const list = rows.filter(r => r.action !== 'bucket_undo');
+      if (!list.length) { box.appendChild(el('p', { class: 'pz-muted' }, 'No classification decided in the console yet.')); return; }
+      const word = { bucket_set: 'Set', bucket_confirm: 'Kept', bucket_approve: 'Approved Grok Bot', bucket_reject: 'Rejected Grok Bot' };
+      for (const r of list) {
+        const d = r.detail || {}, p = D().byId.get(r.peer_id);
+        const line = el('div', { class: 'pz-rv-done' }, el('span', null, p ? fundBtn(p) : r.peer_id, ' · ', word[r.action] || r.action, ' · ', d.from || 'Not classified', ' → ', d.to || 'Not classified',
+          ' · ', d.by || NA, ' · ', fmtDate(r.created_at), r.status === 'undone' ? ' · undone' : ''));
+        if (r.status === 'applied') {
+          const u = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Undo');
+          u.addEventListener('click', async () => { u.disabled = true;
+            try { await supaRpc('peers_bucket_undo', { p_log_id: r.id }); toast('Undone.'); A.reload(); }
+            catch (e) { u.disabled = false; line.appendChild(alertBox(errText(e))); } });
+          line.appendChild(u);
+        }
+        box.appendChild(line);
+      }
+    } catch (e) { clear(box); box.append(el('h3', { class: 'pz-h3' }, 'Recent decisions'), el('p', { class: 'pz-muted' }, 'Could not load: ' + errText(e))); }
+  }
+
+  // ================================================================================================ Data quality
+  function drawQuality(host) {
+    const f = A.filters(), peers = D().peers;
+    const per = new Map(peers.map(p => [p.id, O.issuesOf(p, issueCtx())]));
+    const count = (k) => peers.filter(p => per.get(p.id).some(i => i.key === k)).length;
+    const chosen = (f.issue && f.issue[0]) || null;
+    const lastLink = [...D().links.values()].map(c => c.checked_at).filter(Boolean).sort().pop();
+    const linkCount = (st) => [...D().links.values()].filter(c => c.status === st).length;
+    host.appendChild(el('div', { class: 'pz-tiles pz-kpis' },
+      tile('Funds with no issue', String(peers.filter(p => !per.get(p.id).length).length), { cls: 'pos' }),
+      tile('Working links', String(linkCount('ok')), { sub: lastLink ? 'checked ' + fmtDate(lastLink) : 'not checked yet', onclick: () => A.openTab('links') }),
+      tile('Broken links', String(linkCount('broken')), { cls: linkCount('broken') ? 'neg' : '', onclick: () => A.openTab('links') }),
+      tile('Moved links', String(linkCount('redirected')), { onclick: () => A.openTab('links') })));
+    const groups = [...new Set(O.ISSUES.map(i => i.group))];
+    const grid = el('div', { class: 'pz-dq-grid' });
+    for (const g of groups) {
+      grid.appendChild(el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, g),
+        O.ISSUES.filter(i => i.group === g).map(i => { const n = count(i.key);
+          return el('button', { class: 'pz-issue' + (chosen === i.key ? ' on' : '') + (n ? '' : ' none'), type: 'button', 'aria-pressed': String(chosen === i.key), title: i.hint,
+            onclick: () => { A.setFilter('issue', chosen === i.key ? [] : [i.key]); clear(host); drawQuality(host); const t = host.querySelector('.pz-dq-list h3'); if (t) t.focus(); } },
+            el('span', null, i.label), el('b', { class: 'num' }, String(n))); })));
+    }
+    host.appendChild(grid);
+    const list = el('section', { class: 'pz-dq-list' });
+    host.appendChild(list);
+    if (!chosen) { list.appendChild(el('p', { class: 'pz-muted' }, 'Choose an issue to list its funds. Each fund opens with the fix: the Classification tab for buckets, an Excel import for figures and dates, the Link check for links.')); return; }
+    const meta = O.ISSUES.find(i => i.key === chosen);
+    const rows = peers.filter(p => per.get(p.id).some(i => i.key === chosen));
+    list.appendChild(el('h3', { class: 'pz-h3', tabindex: '-1' }, meta.label + ' · ' + rows.length));
+    list.appendChild(el('p', { class: 'pz-muted' }, meta.hint));
+    list.appendChild(el('div', { class: 'pz-bar' },
+      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('table', { issue: [chosen] }) }, 'Show in the Funds table'),
+      meta.group === 'Classification' ? el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('classify', { cls: [chosen === 'unclassified' ? 'unclassified' : chosen === 'grok_review' ? 'grok' : 'check'] }) }, 'Open Classification') : null,
+      meta.group === 'Links' ? el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('links') }, 'Open Link check') : null,
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => csvDownload('peer-issues-' + chosen + '.csv', ['Fund', 'Manager', 'Bucket', 'Issue', 'Detail'],
+        rows.map(p => [p.name, p.manager, p.bucket || 'Not classified', meta.label, (per.get(p.id).find(i => i.key === chosen) || {}).detail || ''])) }, 'Export (CSV)')));
+    if (!rows.length) { list.appendChild(empty('No fund has this issue', 'Nothing to fix here.')); return; }
+    const tb = el('tbody');
+    for (const p of rows.slice(0, 400)) { const it = per.get(p.id).find(i => i.key === chosen);
+      tb.appendChild(el('tr', null, el('td', { class: 'pz-name' }, fundBtn(p)), el('td', null, P.text(p.manager)), el('td', null, A.bucketChip(p.bucket)), el('td', null, it.detail || '—'),
+        el('td', { class: 'num' }, String(per.get(p.id).length)))); }
+    list.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Fund', 'Manager', 'Bucket', 'Detail', 'All issues'].map(h => el('th', { scope: 'col' }, h)))), tb)));
+  }
+
+  // ================================================================================================ Import
+  const IMP = { file: null, sheets: null, sheet: 0, header: null, scale: {}, asOf: '', plan: null, server: null, result: null, sha: null, busy: false, view: 'all', error: null };
+  function loadReader() { return typeof loadIconnReader === 'function' ? loadIconnReader() : Promise.reject(new Error('The file reader is not available.')); }
+  function parseCsv(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    const sep = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+    for (let i = 0; i < text.length; i++) { const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"') q = true; else if (c === sep) { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else if (c !== '\r') cell += c; }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.map(r => r.map(c => (c.trim() === '' ? null : c)));
+  }
+  async function readFile(file) {
+    const buf = await file.arrayBuffer();
+    const R = await loadReader();
+    IMP.sha = await R.sha256Hex(buf);
+    if (/\.csv$/i.test(file.name) || file.type === 'text/csv') return [{ name: file.name, rows: parseCsv(new TextDecoder().decode(buf).replace(/^﻿/, '')) }];
+    const sheets = await R.readWorkbook(buf);
+    return sheets.filter(s => s.rows.length).map(s => { const width = Math.max(0, ...s.rows.map(r => r.cells.length)); const grid = [];
+      for (const r of s.rows) { const cells = r.cells.slice(); while (cells.length < width) cells.push(null); grid.push(cells); } return { name: s.name, rows: grid }; });
+  }
+  function replan() {
+    const sh = IMP.sheets[IMP.sheet]; if (!sh) { IMP.plan = null; return; }
+    if (IMP.header === null) IMP.header = O.findHeaderRow(sh.rows);
+    const d = D();
+    IMP.plan = O.importPlan(sh.rows, IMP.header, d.peers, { scale: IMP.scale, history: d.months });
+    IMP.server = null; IMP.result = null;
+  }
+  function payload() {
+    const runKey = [IMP.sha, IMP.sheet, IMP.header, JSON.stringify(IMP.scale), IMP.asOf].join('|');
+    return O.buildPayload(IMP.plan, { runName: 'excel-' + IMP.sha.slice(0, 12) + '-' + simpleHash(runKey), fileName: IMP.file ? IMP.file.name : null, asOf: IMP.asOf || null });
+  }
+  function simpleHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); }
+  const OUTCOME = { insert: 'New fund', update: 'Existing fund', review: 'To review (possible match)', duplicate: 'Duplicate in the file', skip: 'Not imported', taranis: 'Taranis (monthly returns only)' };
+  function drawImport(host) {
+    const head = el('section', { class: 'card pz-sec' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Import a peer list or monthly returns'),
+      el('ol', { class: 'pz-steps' }, el('li', null, 'Choose an Excel (.xlsx) or CSV file: one row per fund, a header row with column names; monthly returns as columns named like "2026-11" or "Nov 2026". A row named "Taranis" carries Taranis\'s own months.'),
+        el('li', null, 'Check the preview: new funds, changes to stored funds, duplicates, problems. Nothing is written yet.'),
+        el('li', null, 'Check with the database, then confirm. A stored figure is never silently replaced: a different value is listed as a conflict (the newer dated figure is kept, the other goes to history); a stored month is never replaced.')));
+    host.appendChild(head);
+    const input = el('input', { type: 'file', accept: '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', id: 'pz-imp-file', class: 'pz-file' });
+    const asOf = el('input', { type: 'date', class: 'search', id: 'pz-imp-asof', value: IMP.asOf || '' });
+    asOf.addEventListener('change', () => { IMP.asOf = asOf.value; if (IMP.plan) { IMP.server = null; IMP.result = null; paint(); } });
+    const drop = el('label', { class: 'pz-drop', for: 'pz-imp-file' }, el('b', null, IMP.file ? IMP.file.name : 'Choose a file'), el('span', { class: 'pz-muted' }, IMP.file ? ' · choose another to replace it' : ' or drop it here (.xlsx or .csv)'));
+    head.append(el('div', { class: 'pz-imp-pick' }, drop, input, el('label', { class: 'field', for: 'pz-imp-asof' }, el('span', { class: 'find-lab' }, 'Figures as of (optional)'), asOf)),
+      el('p', { class: 'pz-muted' }, '"Figures as of" decides which value wins when a stored figure differs: the newer date. Leave empty if the file has an "As of" column or you are unsure.'));
+    const area = el('div', { 'aria-live': 'polite' });
+    host.appendChild(area);
+    const take = async (file) => {
+      if (!file) return;
+      Object.assign(IMP, { file, sheets: null, sheet: 0, header: null, scale: {}, plan: null, server: null, result: null, error: null, busy: true });
+      paint();
+      try { IMP.sheets = await readFile(file); if (!IMP.sheets.length) throw new Error('The file has no rows.');
+        const best = IMP.sheets.findIndex(s => O.mapColumns((s.rows[O.findHeaderRow(s.rows)] || []).map(c => (c == null ? '' : c))).some(m => m.field === 'name'));
+        IMP.sheet = best >= 0 ? best : 0; replan(); }
+      catch (e) { IMP.error = errText(e); }
+      IMP.busy = false; clear(host); drawImport(host);
+    };
+    input.addEventListener('change', () => take(input.files && input.files[0]));
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); take(e.dataTransfer.files && e.dataTransfer.files[0]); });
+    function paint() {
+      clear(area);
+      if (IMP.busy) { area.appendChild(el('p', { class: 'pz-muted', role: 'status' }, 'Reading the file…')); return; }
+      if (IMP.error) { area.appendChild(alertBox('Could not read the file: ' + IMP.error)); return; }
+      if (!IMP.plan) { area.appendChild(empty('No file chosen', 'The preview appears here. Recent imports are listed under "Import history".')); return; }
+      const sh = IMP.sheets[IMP.sheet], plan = IMP.plan, s = plan.summary;
+      // sheet and header row
+      const shSel = el('select', { class: 'search', 'aria-label': 'Sheet' }, IMP.sheets.map((x, i) => el('option', { value: String(i), selected: i === IMP.sheet ? '' : null }, x.name + ' (' + x.rows.length + ' rows)')));
+      shSel.addEventListener('change', () => { IMP.sheet = Number(shSel.value); IMP.header = null; IMP.scale = {}; replan(); paint(); });
+      const hdSel = el('select', { class: 'search', 'aria-label': 'Header row' }, sh.rows.slice(0, 10).map((r, i) => el('option', { value: String(i), selected: i === IMP.header ? '' : null }, 'Row ' + (i + 1) + ': ' + r.filter(c => c !== null).slice(0, 4).join(' | ').slice(0, 60))));
+      hdSel.addEventListener('change', () => { IMP.header = Number(hdSel.value); IMP.scale = {}; replan(); paint(); });
+      area.appendChild(el('div', { class: 'pz-bar' }, el('label', { class: 'field' }, el('span', { class: 'find-lab' }, 'Sheet'), shSel), el('label', { class: 'field' }, el('span', { class: 'find-lab' }, 'Header row'), hdSel)));
+      for (const e of plan.errors) area.appendChild(alertBox(e));
+      // columns
+      const mt = el('tbody');
+      for (const m of plan.mapping.filter(x => x.kind !== 'empty')) {
+        let how = m.kind === 'field' ? el('code', null, m.field) : m.kind === 'month' ? 'Monthly return, ' + m.field : el('span', { class: 'pz-muted' }, 'Not imported');
+        const cell = el('td', null, m.note || '');
+        if (m.scale && (m.scale === 'mixed' || IMP.scale[m.col] || m.autoScale === 'mixed')) {
+          const sel = el('select', { class: 'search', 'aria-label': 'How to read ' + m.header }, [['', 'Choose…'], ['percent', 'Whole percents (4.1 = 4.1%)'], ['decimal', 'Decimals (0.041 = 4.1%)']]
+            .map(([v, l]) => el('option', { value: v, selected: (IMP.scale[m.col] || '') === v ? '' : null }, l)));
+          sel.addEventListener('change', () => { if (sel.value) IMP.scale[m.col] = sel.value; else delete IMP.scale[m.col]; replan(); paint(); });
+          cell.appendChild(sel);
+        }
+        mt.appendChild(el('tr', null, el('td', null, String(m.header)), el('td', null, how), cell));
+      }
+      area.appendChild(el('details', { class: 'card pz-sec', open: plan.errors.length ? '' : null }, el('summary', null, el('b', null, 'Columns read'), ' · ' + plan.mapping.filter(m => m.kind === 'field').length + ' fields, ' + plan.mapping.filter(m => m.kind === 'month').length + ' month columns, ' + plan.mapping.filter(m => m.kind === 'ignored').length + ' not imported'),
+        el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table' }, el('thead', null, el('tr', null, ['Column', 'Read as', 'Note'].map(h => el('th', { scope: 'col' }, h)))), mt))));
+      // summary
+      const setView = (v) => () => { IMP.view = v; paint(); };
+      area.appendChild(el('div', { class: 'pz-tiles pz-kpis' },
+        tile('Rows', String(s.rows), { onclick: setView('all') }), tile('New funds', String(s.new), { onclick: setView('insert') }),
+        tile('Changes to stored funds', String(s.changed + s.filled), { sub: s.filled + ' blanks filled · ' + s.changed + ' with a different value', onclick: setView('changes') }),
+        tile('Unchanged', String(s.unchanged), { onclick: setView('unchanged') }), tile('To review', String(s.review), { cls: s.review ? 'warn' : '', onclick: setView('review') }),
+        tile('Duplicates in the file', String(s.duplicates), { cls: s.duplicates ? 'warn' : '', onclick: setView('duplicate') }),
+        tile('Rows with problems', String(s.withProblems), { cls: s.withProblems ? 'neg' : '', onclick: setView('problems') }),
+        tile('Classification changes', String(s.classificationChanges), { cls: s.classificationChanges ? 'warn' : '', onclick: setView('classification') }),
+        tile('Monthly returns', String(s.months), { sub: 'of stored funds', onclick: setView('months') }),
+        tile('Taranis months', String(s.taranisMonths), { onclick: setView('taranis') })));
+      if (s.classificationChanges) area.appendChild(el('p', { class: 'pz-warn' }, s.classificationChanges + ' rows would change a fund\'s High / Medium / Low bucket. They are listed as conflicts; the Classification tab is the place for bucket decisions with a reason.'));
+      // rows
+      const pick = { all: () => true, insert: r => r.match.action === 'insert', changes: r => (r.changes || []).length > 0, unchanged: r => r.match.action === 'update' && !(r.changes || []).length,
+        review: r => r.match.action === 'review', duplicate: r => r.match.action === 'duplicate', problems: r => r.problems.length > 0, classification: r => (r.changes || []).some(c => c.kind === 'classification'),
+        months: r => r.match.action === 'update' && r.monthly.length > 0, taranis: r => r.taranis }[IMP.view] || (() => true);
+      const recs = plan.records.filter(pick);
+      const rb = el('tbody');
+      for (const r of recs.slice(0, 300)) {
+        const stored = r.match.peerId && D().byId.get(r.match.peerId);
+        const ch = (r.changes || []).map(c => el('div', { class: 'pz-ch pz-ch-' + c.kind }, el('span', { class: 'pz-badge' }, c.kind === 'fill' ? 'Fill blank' : c.kind === 'classification' ? 'Bucket change' : 'Different value'), ' ',
+          el('b', null, A.label(c.field)), ': ', c.kind === 'fill' ? '' : A.fmtVal(c.field, c.old) + ' → ', A.fmtVal(c.field, c.value)));
+        const months = (r.monthlyDiff || (r.taranis ? r.monthly.map(m => ({ ...m, kind: 'add' })) : [])).filter(m => m.kind !== 'same');
+        if (months.length) ch.push(el('div', { class: 'pz-muted' }, 'Months: ', months.map(m => m.period + ' ' + P.fmtPct(m.value, 1) + (m.kind === 'conflict' ? ' (stored ' + P.fmtPct(m.stored, 1) + ': kept)' : '')).join(' · ')));
+        const tr = rb.appendChild(el('tr', null, el('td', { 'data-label': 'Row' }, String(r.row)),
+          el('td', { class: 'pz-name', 'data-label': 'Fund' }, stored ? fundBtn(stored) : (r.data.name || el('span', { class: 'pz-muted' }, 'No name')), r.data.manager ? el('div', { class: 'pz-muted' }, r.data.manager) : null),
+          el('td', { 'data-label': 'Outcome' }, OUTCOME[r.match.action] || r.match.action, r.match.by ? el('div', { class: 'pz-muted' }, 'matched by ' + r.match.by) : null,
+            r.duplicateOf ? el('div', { class: 'pz-muted' }, 'same fund as row ' + r.duplicateOf) : null, r.match.reason ? el('div', { class: 'pz-muted' }, r.match.reason) : null),
+          el('td', { 'data-label': 'What changes' }, ch.length ? ch : el('span', { class: 'pz-muted' }, r.match.action === 'update' ? 'No change' : r.match.action === 'insert' ? Object.keys(r.data).length + ' fields' : '—'), r.notes.map(n => el('div', { class: 'pz-muted' }, n))),
+          el('td', { 'data-label': 'Problems' }, r.problems.length ? r.problems.map(x => el('div', { class: 'pz-warn' }, (x.field ? A.label(x.field) + ': ' : '') + x.reason)) : el('span', { class: 'pz-muted' }, '—'))));
+        // one block per cell, so the phone layout (label | content) keeps every line in the content column
+        for (const td of tr.cells) { const w = el('div'); while (td.firstChild) w.appendChild(td.firstChild); td.appendChild(w); }
+      }
+      area.appendChild(el('h3', { class: 'pz-h3' }, 'Preview by row · ' + recs.length));
+      area.appendChild(recs.length ? el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table resp-table' }, el('thead', null, el('tr', null, ['Row', 'Fund', 'Outcome', 'What changes', 'Problems'].map(h => el('th', { scope: 'col' }, h)))), rb))
+        : empty('No row in this view', 'Choose another figure above.'));
+      // server check and write
+      const act = el('div', { class: 'card pz-sec' });
+      area.appendChild(act);
+      const nothing = !plan.records.some(r => ['insert', 'update', 'review'].includes(r.match.action)) && !s.taranisMonths;
+      if (sampleMode() || typeof supaRpc !== 'function') { act.appendChild(el('p', { class: 'pz-muted' }, 'Sample mode: the preview above is local; importing needs a sign-in.')); return; }
+      if (plan.errors.length) { act.appendChild(el('p', { class: 'pz-warn' }, 'Resolve the points in red above before importing.')); return; }
+      if (nothing) { act.appendChild(el('p', { class: 'pz-muted' }, 'Nothing to import in this file.')); return; }
+      const chk = el('button', { class: 'btn', type: 'button' }, IMP.server ? 'Check again with the database' : 'Check with the database');
+      const out = el('div', { 'aria-live': 'polite' });
+      act.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'Import'), el('p', { class: 'pz-muted' }, 'The database repeats the check with its own rules and says exactly what it would write. Still nothing is written.'), chk, out);
+      const showServer = () => {
+        clear(out); const sv = IMP.server, su = (sv.ingest && sv.ingest.summary) || {}, mo = sv.monthly || {}, tm = sv.taranis_months || {};
+        out.appendChild(el('div', { class: 'pz-tiles pz-kpis' }, tile('Funds added', String(su.inserted || 0)), tile('Funds updated', String(su.updated || 0)), tile('Unchanged', String(su.unchanged || 0)),
+          tile('To review queue', String(su.queued || 0)), tile('Conflicts', String(su.conflicts || 0), { cls: su.conflicts ? 'warn' : '' }), tile('Fields refused', String(su.rejected || 0), { cls: su.rejected ? 'neg' : '' }),
+          tile('Months added', String(mo.add || 0)), tile('Months kept (differ)', String((mo.conflicts || []).length), { cls: (mo.conflicts || []).length ? 'warn' : '' }),
+          tile('Taranis months added', String(tm.add || 0)), tile('Taranis months kept (differ)', String((tm.conflicts || []).length))));
+        const confl = (sv.ingest && sv.ingest.conflicts) || [], rej = ((sv.ingest && sv.ingest.rejected) || []).concat(mo.rejected || []);
+        if (confl.length) out.appendChild(el('details', null, el('summary', null, 'Conflicts (' + confl.length + '): which value is kept'), el('ul', null, confl.slice(0, 200).map(c => el('li', null, (D().byId.get(c.peer) || {}).name || c.peer, ': ', A.label(c.field), ' stored ', A.fmtVal(c.field, c.old), ', file ', A.fmtVal(c.field, c.new), ' → keeps the ', c.kept === 'new' ? 'file value (newer); the stored one goes to history' : 'stored value (newer)')))));
+        if (rej.length) out.appendChild(el('details', null, el('summary', null, 'Refused (' + rej.length + ')'), el('ul', null, rej.slice(0, 200).map(r => el('li', null, [r.peer_id || r.id, r.period, r.field].filter(Boolean).join(' · ') + ': ' + r.reason)))));
+        const go = el('button', { class: 'btn', type: 'button' }, 'Import ' + ((su.inserted || 0) + (su.updated || 0)) + ' funds and ' + ((mo.add || 0) + (tm.add || 0)) + ' months');
+        const cancel = el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { IMP.server = null; paint(); } }, 'Cancel');
+        out.append(el('div', { class: 'pz-rv-actions' }, go, cancel));
+        go.addEventListener('click', async () => {
+          go.disabled = cancel.disabled = true; go.textContent = 'Importing…';
+          try { IMP.result = await supaRpc('peers_console_import', { p: IMP.payload, p_dry_run: false, p_plan: sv.plan_id }); IMP.server = null; paint(); }
+          catch (e) { go.disabled = cancel.disabled = false; go.textContent = 'Import'; out.appendChild(alertBox('Not imported: ' + errText(e) + ' Nothing was written.')); }
+        });
+        go.focus();
+      };
+      chk.addEventListener('click', async () => {
+        chk.disabled = true; clear(out); out.appendChild(el('p', { class: 'pz-muted', role: 'status' }, 'Checking…'));
+        try { IMP.payload = payload(); IMP.server = await supaRpc('peers_console_import', { p: IMP.payload }); showServer(); }
+        catch (e) { clear(out); out.appendChild(alertBox('The check failed: ' + errText(e))); }
+        chk.disabled = false;
+      });
+      if (IMP.server) showServer();
+      if (IMP.result) {
+        const r = IMP.result, su = (r.ingest && r.ingest.summary) || {}, mo = r.monthly || {}, tm = r.taranis_months || {};
+        clear(act);
+        act.append(el('h3', { class: 'pz-h3 pz-h3-0' }, r.ingest && r.ingest.repeat ? 'Already imported' : 'Imported'),
+          okBox(r.ingest && r.ingest.repeat ? 'This exact file was imported before; nothing changed.' : cnt(su.inserted || 0, 'fund') + ' added, ' + (su.updated || 0) + ' updated, ' + (su.queued || 0) + ' sent to the review queue, ' + cnt(su.conflicts || 0, 'conflict') + ' recorded, ' + cnt(mo.added || 0, 'monthly return') + ' and ' + cnt(tm.added || 0, 'Taranis month') + ' stored.'),
+          el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { Object.assign(IMP, { file: null, sheets: null, plan: null, result: null }); A.openTab('runs'); } }, 'Open Import history'),
+            su.queued ? el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('review') }, 'Open the review queue') : null,
+            el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { Object.assign(IMP, { file: null, sheets: null, plan: null, result: null }); A.reload(); } }, 'Import another file')));
+      }
+    }
+    paint();
+  }
+
+  // ================================================================================================ fund profile (side panel)
+  const PERF_ROWS = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['r2025', '2025'], ['ann3y', '3Y annualised'], ['max_dd', 'Max drawdown'], ['since_inception', 'Since inception'], ['return_1y', '1 year']];
+  function sourceOf(p, k) {
+    const fs = (p.field_sources && p.field_sources[k]) || null;
+    if (fs && (fs.url || fs.source_name)) return [fs.url ? A.ext(fs.url, fs.source_name || 'Source') : fs.source_name, fs.as_of ? ' · ' + fs.as_of : '', fs.data_quality ? ' · ' + fs.data_quality : ''];
+    if (k === 'ytd' && p.ytd_basis) return [p.ytd_basis, p.ytd_as_of ? ' · ' + p.ytd_as_of : ''];
+    if (p.url || p.source_name) return [p.url ? A.ext(p.url, p.source_name || 'Source') : p.source_name, p.as_of ? ' · ' + p.as_of : ''];
+    if (p.wi_url && p.src !== 'TMS') return [A.ext(p.wi_url, 'With Intelligence'), p.as_of ? ' · ' + p.as_of : ''];
+    return [el('span', { class: 'pz-warn' }, 'No source')];
+  }
+  async function fillDrawer(panel, p) {
+    const T = A.taranis(), tv = T.values;
+    panel.appendChild(el('div', { class: 'pz-dr-head' }, el('div', null, el('h2', null, p.name), el('p', { class: 'pz-muted pz-dr-mgr' }, p.manager || 'Manager not available')),
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: A.closeDrawer, 'aria-label': 'Close' }, 'Close')));
+    panel.appendChild(el('div', { class: 'pz-dr-badges' }, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, A.srcLabel(p.src)), A.bucketChip(p.bucket), A.badgeNodes(p)));
+    const inCmp = (A.filters().cmp || []).includes(p.id);
+    panel.appendChild(el('div', { class: 'pz-dr-links' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+      const f = A.filters(); A.closeDrawer(); A.openTab('compare', { cmp: [...new Set((f.cmp || []).concat(p.id))].slice(-A.CMP_MAX()) }); } }, inCmp ? 'Open in Compare with Taranis' : 'Compare with Taranis')));
+    // links
+    const L = [['wi_url', 'With Intelligence profile'], ['iconn_url', 'iConnections profile'], ['website_url', 'Official website'], ['linkedin_url', 'LinkedIn page'], ['url', p.source_name || 'Source']];
+    const linkItems = L.filter(([k]) => p[k]).map(([k, l]) => el('li', null, A.ext(p[k], l), A.linkFlag(p[k])));
+    const missingLinks = L.slice(0, 4).filter(([k]) => !p[k]).map(([, l]) => l);
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Links'), linkItems.length ? el('ul', { class: 'pz-linklist' }, linkItems) : el('p', { class: 'pz-muted' }, 'No link stored.'),
+      p.iconn_comment ? el('p', { class: 'pz-muted' }, 'iConnections (Grok Bot): ' + p.iconn_comment) : null,
+      missingLinks.length ? el('p', { class: 'pz-muted' }, 'Not available: ' + missingLinks.join(', ') + '.') : null));
+    // classification
+    const cls = el('section', { class: 'pz-dsec' }, el('h3', null, 'Classification'),
+      el('p', null, A.bucketChip(p.bucket), ' ', el('span', { class: 'pz-muted' }, p.bucket ? A.bucketDef(p.bucket) : 'No TMS bucket yet.')), evidenceNodes(p));
+    const dec = el('details', { class: 'pz-more' }, el('summary', null, 'Change or confirm the bucket'), decisionBox(p, () => { A.closeDrawer(); A.reload(); }));
+    cls.appendChild(dec);
+    if (!sampleMode() && typeof supaRpc === 'function' && D().suggestionsReady && !openSug(p.id)) {
+      const st = el('span', { class: 'pz-muted', role: 'status' });
+      cls.appendChild(el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => askGrok([p.id], st) }, 'Ask Grok Bot to classify'), st));
+    }
+    panel.appendChild(cls);
+    // performance
+    const pr = el('tbody');
+    for (const [k, l] of PERF_ROWS) {
+      const v = p[k], t = tv[k];
+      if (!P.isNum(v) && !['nov', 'sep_nov', 'ytd'].includes(k)) continue;
+      // the source sits under the measure's name: four columns fit the panel on a phone
+      pr.appendChild(el('tr', null, el('th', { scope: 'row' }, l, P.isNum(v) ? el('div', { class: 'pz-srccell' }, sourceOf(p, k)) : null), el('td', { class: 'num ' + (P.isNum(v) ? (v < 0 ? 'neg' : 'pos') : 'na') }, pctOr(v)),
+        el('td', { class: 'num' }, P.isNum(t) ? P.fmtPct(t, 2) : NA), el('td', { class: 'num' }, P.isNum(v) && P.isNum(t) && k !== 'max_dd' ? ((v - t) * 100 >= 0 ? '+' : '') + ((v - t) * 100).toFixed(1) + ' pts' : '—')));
+    }
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Performance'),
+      el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pz-mini' }, el('thead', null, el('tr', null, ['Measure', 'Fund', 'Taranis', 'Difference'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : null }, h)))), pr)),
+      el('p', { class: 'pz-muted' }, (p.ytd_as_of ? 'YTD as of ' + p.ytd_as_of + '. ' : 'YTD has no date of its own. ') + (p.ytd_basis ? 'Basis: ' + p.ytd_basis + '. ' : '') + (p.as_of ? 'Figures as of ' + p.as_of + '. ' : 'The figures have no date. ') + 'Max drawdown is not compared in points: the periods differ.')));
+    // monthly returns
+    const mm = D().months.get(p.id);
+    const msec = el('section', { class: 'pz-dsec' }, el('h3', null, 'Monthly returns'));
+    if (mm && mm.size) {
+      const months = [...mm.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([period, value]) => ({ period, value }));
+      const year = months[months.length - 1].period.slice(0, 4), inYear = months.filter(m => m.period.startsWith(year));
+      const full = inYear.length && inYear[0].period === year + '-01' && inYear.every((m, i) => Number(m.period.slice(5)) === i + 1);
+      msec.appendChild(A.chartBox('Monthly returns', C.monthlyBars({ months, cumulative: full ? P.cumulative(inYear) : [], title: p.name + ': monthly returns', cumLabel: 'Compounded since January' }),
+        full ? 'Compounded ' + year + ': ' + P.fmtPct(P.compound(inYear.map(m => m.value)), 2) + '. ' + (P.maxDrawdown(inYear) ? 'Largest fall: ' + P.fmtPct(P.maxDrawdown(inYear).value, 1) + '.' : '') : 'Not every month of ' + year + ' is stored, so no compounded figure.'));
+    } else msec.appendChild(el('p', { class: 'pz-muted' }, D().monthsReady ? 'No monthly returns stored. Add them with an Excel import (columns named like "2026-11").' : 'Not available.'));
+    panel.appendChild(msec);
+    // size
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'AuM'), el('dl', { class: 'pz-kv' },
+      el('dt', null, 'With Intelligence (fund)'), el('dd', null, aumOr(p.aum_wi), p.aum_wi_as_of ? ' · as of ' + p.aum_wi_as_of : P.isNum(p.aum_wi) ? el('span', { class: 'pz-warn' }, ' · no date') : '', p.aum_wi_level ? ' · ' + p.aum_wi_level : ''),
+      el('dt', null, 'With Intelligence (strategy)'), el('dd', null, aumOr(p.strategy_aum_wi)),
+      el('dt', null, 'TMS'), el('dd', null, aumOr(p.aum_tms), p.aum_as_of ? ' · as of ' + p.aum_as_of : P.isNum(p.aum_tms) ? el('span', { class: 'pz-warn' }, ' · no date') : '', p.aum_tms_level ? ' · ' + p.aum_tms_level + ' level' : '', p.aum_tms_note ? ' · ' + p.aum_tms_note : ''))));
+    // strategy and profile
+    const prof = [['Style', p.style], ['Peer model', p.peer_model], ['Strategy', [p.strategy_primary, p.strategy_secondary].filter(Boolean).join(' / ')], ['Approach', p.approach], ['Industries', p.industries],
+      ['Vehicle', p.veh], ['Liquidity', p.liquidity], ['Geography', p.geo], ['Domicile', p.domicile], ['Location', p.location], ['Inception', p.inception], ['Identifier', p.identifier],
+      ['WI group', p.wi_grp], ['Status', p.status], ['Data quality', p.data_quality]];
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Strategy and profile'), el('dl', { class: 'pz-kv' }, prof.map(([k, v]) => [el('dt', null, k), el('dd', null, P.text(v) === 'n/a' ? el('span', { class: 'pz-muted' }, NA) : String(v))]).flat()),
+      p.strategy_blurb ? el('p', null, p.strategy_blurb) : null, p.notes ? el('p', { class: 'pz-muted' }, 'Notes: ' + p.notes) : null));
+    // sources
+    const fsEntries = Object.entries(p.field_sources || {});
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Sources'),
+      fsEntries.length ? el('ul', { class: 'pz-fs' }, fsEntries.map(([k, v]) => el('li', null, el('b', null, A.label(k) + ': '), v && v.url ? A.ext(v.url, v.source_name || v.url) : (v && v.source_name) || NA,
+        v && v.as_of ? ' · ' + v.as_of : '', v && v.data_quality ? ' · ' + v.data_quality : '', v && v.decided_by ? ' · ' + v.decided_by : ''))) : el('p', { class: 'pz-muted' }, 'No per-figure sources stored.'),
+      el('p', { class: 'pz-muted' }, 'Record source: ', p.url ? A.ext(p.url, p.source_name || p.url) : (p.source_name || NA), (p.last_source || p.updated_at) ? ' · last written' + (p.last_source ? ' by ' + p.last_source : '') + (p.source_file ? ' from ' + p.source_file : '') + (p.updated_at ? ' on ' + fmtDate(p.updated_at) : '') + '.' : '')));
+    // issues
+    const iss = O.issuesOf(p, issueCtx());
+    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Data quality'), iss.length ? el('ul', { class: 'pz-fs' }, iss.map(i => el('li', null, el('b', null, i.label), i.detail ? ': ' + i.detail : ''))) : el('p', { class: 'pz-muted' }, 'No issue found.')));
+    // flagship profile
+    const fp = D().profiles.find(f => f.peer_id === p.id) || D().profiles.find(f => (f.peer_candidates || []).includes(p.id));
+    if (fp) panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Flagship profile' + (fp.peer_id ? '' : ' (proposed link, not confirmed)')), A.profileCard(fp, true)));
+    // history
+    const more = el('section', { class: 'pz-dsec' }, el('h3', null, 'History'), el('p', { class: 'pz-muted', role: 'status' }, 'Loading…'));
+    panel.appendChild(more);
+    panel.appendChild(el('details', { class: 'pz-more' }, el('summary', null, 'All stored fields'), (() => { const dl = el('dl', { class: 'pz-dl' });
+      for (const k of Object.keys(p)) if (!['id', 'name', 'deleted_at', 'field_sources'].includes(k)) dl.append(el('dt', null, k.replace(/_/g, ' ')), el('dd', null, (k === 'url' || /_url$/.test(k)) && p[k] ? A.ext(p[k], p[k]) : A.fmtVal(k, p[k])));
+      return dl; })()));
+    if (sampleMode() || typeof readRows !== 'function') { clear(more); more.append(el('h3', null, 'History'), el('p', { class: 'pz-muted' }, 'Sample mode.')); return; }
+    try {
+      const enc = encodeURIComponent(p.id);
+      const [hist, classes, log] = await Promise.all([
+        readRows('peer_metrics_history', 'select=*&peer_id=eq.' + enc + '&metric=neq.month&order=ingested_at.desc', 'peers.history', {}),
+        readRows('peer_share_classes', 'select=*&peer_id=eq.' + enc + '&order=name.asc', 'peers.classes', {}),
+        readRows('peer_dedupe_log', 'select=*&peer_id=eq.' + enc + '&order=id.desc', 'peers.merges', {})]);
+      clear(more); more.appendChild(el('h3', null, 'History'));
+      more.appendChild(el('p', null, el('b', null, 'Earlier and replaced figures: '), hist.length ? '' : 'none.'));
+      if (hist.length) more.appendChild(el('ul', { class: 'pz-fs' }, hist.slice(0, 40).map(h => el('li', null, (h.period || NA) + ' · ' + A.label(h.metric) + ' ' + (P.isNum(h.value) ? A.fmtVal(h.metric, h.value) : P.text(h.value_text)) + ' (' + (h.basis || '') + (h.source ? ', ' + h.source : '') + ')'))));
+      more.appendChild(el('p', null, el('b', null, 'Share classes: '), classes.length ? '' : 'none.'));
+      if (classes.length) more.appendChild(el('ul', { class: 'pz-fs' }, classes.map(s => el('li', null, s.wi_url ? A.ext(s.wi_url, s.name) : s.name, ' · Nov ' + pctOr(s.nov) + ' · Sep–Nov ' + pctOr(s.sep_nov)))));
+      const W = { merged: 'Matched an import', standardized: 'Spelling made standard', bucket_set: 'Bucket set', bucket_confirm: 'Bucket kept', bucket_approve: 'Grok Bot bucket approved', bucket_reject: 'Grok Bot suggestion rejected', bucket_undo: 'Decision undone' };
+      more.appendChild(el('p', null, el('b', null, 'Decisions and merges: '), log.length ? '' : 'none.'));
+      if (log.length) more.appendChild(el('ul', { class: 'pz-fs' }, log.slice(0, 40).map(m => { const d = m.detail || {};
+        return el('li', null, fmtDate(m.created_at) + ' · ' + (W[m.action] || m.action) + (d.from !== undefined || d.to !== undefined ? ': ' + (d.from || 'Not classified') + ' → ' + (d.to || 'Not classified') : '') + (d.by ? ' · ' + d.by : '') + (d.field ? ' · ' + d.field + ' "' + d.old + '" → "' + d.new + '"' : '') + (m.status === 'undone' ? ' · undone' : '')); })));
+    } catch (e) { clear(more); more.append(el('h3', null, 'History'), el('p', { class: 'pz-muted' }, 'Could not load the history: ' + errText(e))); }
+  }
+
+  // ================================================================================================ registration and styles
+  PP.registerTab('overview', 'Overview', drawOverview, { before: 'table' });
+  PP.registerTab('classify', 'Classification', drawClassify, { before: 'compare', count: (d) => d.peers.filter(p => O.issuesOf(p, { links: d.links, suggestions: d.openSuggestion }).some(i => i.key === 'bucket_check' || i.key === 'grok_review')).length });
+  PP.registerTab('quality', 'Data quality', drawQuality, { before: 'profiles' });
+  PP.registerTab('import', 'Import', drawImport, { before: 'profiles' });
+  window.PeersAdmin = { fillDrawer };
+  const css = document.createElement('style');
+  css.textContent = '.pz-kpis{margin:0 0 12px}.pz-tile-btn{border:1px solid var(--rule,#e2e8f0);cursor:pointer;text-align:left;font:inherit;color:inherit}.pz-tile-btn:hover,.pz-tile-btn:focus-visible{border-color:var(--accent,#0e7490)}'
+    + '.pz-tile-s{font-size:11px;color:var(--ink-3,#64748b)}.pz-tile.warn .pz-tile-v{color:var(--signal,#946500)}.pz-kpi-high{box-shadow:inset 3px 0 0 #059669}.pz-kpi-medium{box-shadow:inset 3px 0 0 #0284c7}.pz-kpi-low{box-shadow:inset 3px 0 0 #94a3b8}'
+    + '.pz-ov-grid,.pz-dq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin-bottom:12px}.pz-sec{padding:12px 14px}'
+    + '.pz-stack{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:4px 0 10px;background:var(--paper,#F2F8F9)}.pz-stack-seg{display:block;height:100%;border-radius:0;padding:0}'
+    + '.pz-mix dd{font-size:12.5px}.pz-mini{font-size:12.5px}.pz-mini th[scope=row]{font-weight:500;white-space:normal;min-width:110px}.pz-mini th[scope=col]{white-space:normal}.pz-mini th[scope=row] .pz-srccell *{white-space:normal}.pz-mini th[scope=row] .pz-srccell{font-weight:400;color:var(--ink-3,#64748b);margin-top:2px}.pz-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pz-rank{margin:4px 0;padding-left:20px;font-size:12.5px}.pz-rank li{margin:2px 0}.pz-rank-row{display:inline-flex;width:100%;justify-content:space-between;align-items:flex-start;gap:8px;vertical-align:top}.pz-rank-row button{text-align:left}'
+    + '.pz-bars{display:flex;flex-direction:column;gap:4px;margin:6px 0}.pz-barrow{display:grid;grid-template-columns:minmax(110px,34%) 1fr 44px;gap:8px;align-items:center;font-size:12.5px}'
+    + '.pz-bartrack{display:block;height:9px;border-radius:5px;background:var(--paper,#F2F8F9);overflow:hidden}.pz-barfill{display:block;height:100%;background:var(--accent,#0e7490)}.pz-barfill.low{background:#d97706}'
+    + '.pz-cls-views{margin:10px 0}.pz-why{min-width:260px;max-width:520px}.pz-ev{margin:0 0 4px}.pz-q{display:block;font-style:italic;color:var(--ink-2,#334155);margin:2px 0}'
+    + '.pz-detail td{background:var(--paper,#F2F8F9)}.pz-detail-in{padding:6px 2px}.pz-decide{display:flex;flex-direction:column;gap:6px}.pz-fs-b{border:0;padding:0;margin:0;display:flex;gap:14px;flex-wrap:wrap}.pz-fs-b legend{font-size:12px;color:var(--ink-3,#64748b);padding:0;margin-bottom:4px}'
+    + '.pz-reason{width:100%;max-width:640px}.pz-alert{color:var(--bad,#b91c1c);font-size:13px;margin:6px 0}.pz-ok{color:var(--good,#15803d);font-size:13px;margin:6px 0}'
+    + '.pz-issue{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-top:1px solid var(--rule,#e2e8f0);padding:7px 2px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left}'
+    + '.pz-issue:hover,.pz-issue:focus-visible{color:var(--accent,#0e7490)}.pz-issue.on{font-weight:600;color:var(--accent,#0e7490)}.pz-issue.none{color:var(--ink-3,#64748b)}'
+    + '.pz-steps{margin:4px 0 8px;padding-left:20px;font-size:13px}.pz-imp-pick{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.pz-file{position:absolute;width:1px;height:1px;opacity:0}'
+    + '.pz-drop{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:2px dashed var(--rule,#cbd5e1);border-radius:10px;padding:14px 16px;cursor:pointer;min-width:min(100%,360px)}.pz-drop.on,.pz-drop:hover{border-color:var(--accent,#0e7490)}'
+    + '.pz-file:focus-visible+.pz-drop,.pz-drop:focus-within{outline:2px solid var(--accent,#0e7490)}.pz-ch{font-size:12.5px;margin:1px 0}.pz-ch-conflict .pz-badge,.pz-ch-classification .pz-badge{background:#fef3c7;color:#92400e}'
+    + '.pz-dsec{border-top:1px solid var(--rule,#e2e8f0);padding:8px 0 4px;margin-top:6px}.pz-dsec h3{font-size:14px;margin:4px 0 6px}.pz-dr-mgr{margin:2px 0 0}.pz-linklist{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:4px}'
+    + '.pz-srccell{font-size:11.5px;max-width:200px;overflow-wrap:anywhere}.pz-more summary{cursor:pointer;font-size:13px;margin:6px 0}.pz-tabs-2 .chip{font-size:12px;padding:3px 10px;opacity:.9}.pz-tabbar{margin:0 0 10px}.pz-tabbar .pz-tabs{margin:0 0 6px}'
+    + '.pz-defs summary{cursor:pointer}.pz-defs{padding:10px 14px}'
+    + '@media (max-width:640px){.pz-two{grid-template-columns:1fr}.pz-barrow{grid-template-columns:110px 1fr 40px}.pz-why{min-width:200px}.pz-tile{min-width:calc(50% - 4px)}}';
+  document.head.appendChild(css);
+})();

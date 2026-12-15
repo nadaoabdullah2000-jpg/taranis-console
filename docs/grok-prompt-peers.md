@@ -74,3 +74,27 @@ the sources, fill what a source states, and return **one JSON object per fund** 
 }
 ```
 `notes_for_reviewer` is for the n8n workflow, which puts it in the review message. It is not a field of the peer record.
+
+## Peers: suggest a High / Medium / Low bucket (classification queue, 15 Dec 2026)
+
+The console's **Classification** tab sends funds to this queue ("Ask Grok Bot to classify the selected"). It is the Peers
+queue only: it is not the allocator Grok Bot, not WI 01 and not the Ask channel. Nothing Grok Bot sends here changes a fund:
+each answer is stored as a suggestion, and a person approves or rejects it in the console, with a reason, a log line and an undo.
+
+1. `GET <SUPABASE_URL>/functions/v1/peers/classify-todo?limit=50` with the header `x-peers-ingest-token`. The answer
+   carries `definitions` (High, Medium, Low as written in `docs/peers-standard.md`), `rules` and `requests`: one item per
+   fund with its `id` (the request id), the fund's id, name, manager, current bucket, style, strategy text, links and notes.
+2. For each request, read the fund's own documents (factsheet, website, With Intelligence profile, regulator filings).
+   Decide with the definitions only:
+   - **High:** dedicated tech or TMT long/short funds whose book is mostly technology.
+   - **Medium:** long/short broader than pure tech but with a real tech sleeve; also systematic or market-neutral funds
+     kept as process peers.
+   - **Low:** generalist or value long/short funds where tech is incidental.
+3. `POST <SUPABASE_URL>/functions/v1/peers/classify-answer` with the same header and
+   `{ "answers": [ { "id": <request id>, "bucket": "High" | "Medium" | "Low" | null, "confidence": "high" | "medium" | "low",
+   "reasoning": "<two or three sentences tied to the definition>", "evidence": [ { "url": "https://…", "source_name": "…",
+   "quote": "<the words that support it>", "as_of": "YYYY-MM-DD" } ], "missing": "<what could not be found>" } ] }`.
+
+**Uncertain stays flagged.** An answer is stored as *uncertain* (shown to the reviewer, never approvable as verified) when
+there is no bucket, no reasoning, no http(s) evidence link, or the confidence is low. Never guess a bucket to fill the gap:
+send `bucket: null`, say what is missing and leave the decision to a person. Never invent a source, a quote or a figure.

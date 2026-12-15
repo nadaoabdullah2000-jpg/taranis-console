@@ -7,8 +7,9 @@
    <returns.json> (keep it out of this repository):
      { "period": "2026-11", "basis": "Taranis team figures, 14 Dec 2026, rounded to 0.1%",
        "monthly": { "2026-01": 0.003, "2026-02": -0.019, ... } }      decimals: 0.003 = +0.3%
-   What is sent: the benchmark of that period with monthly (and sep / oct / nov copied from the months when given). The database
-   merges it into the stored benchmark (peer_benchmark.data || new), so the stated YTD, Sep–Nov, AuM and ranks stay as they are.
+   What is sent (15 Dec 2026): only { period, monthly, monthly_basis }. The database merges it into the stored benchmark
+   (peer_benchmark.data || new), so every other key (the stated YTD, Sep–Nov, Nov, AuM, ranks, links) stays exactly as stored.
+   The script stops if anything else would be sent.
    No peer is sent or changed. The token is read from the environment and never printed. */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -32,8 +33,9 @@ for (const [k, v] of Object.entries(monthly)) {
 }
 if (bad.length) { console.error('STOP:\n  ' + bad.join('\n  ')); process.exit(1); }
 
-const y = r.period.slice(0, 4), benchmark = { period: r.period, monthly, monthly_basis: r.basis || null };
-for (const [k, m] of [['sep', '09'], ['oct', '10'], ['nov', '11']]) if (typeof monthly[y + '-' + m] === 'number') benchmark[k] = monthly[y + '-' + m];
+const benchmark = { period: r.period, monthly, monthly_basis: r.basis || null };
+const ONLY = ['period', 'monthly', 'monthly_basis'];
+if (Object.keys(benchmark).some(k => !ONLY.includes(k))) { console.error('STOP: only ' + ONLY.join(', ') + ' may be sent.'); process.exit(1); }
 const months = Object.keys(monthly).sort();
 const compounded = months.reduce((a, k) => a * (1 + monthly[k]), 1) - 1;
 console.log('Months', months[0], 'to', months[months.length - 1], '(' + months.length + ')', '| compounded', (compounded * 100).toFixed(2) + '%',

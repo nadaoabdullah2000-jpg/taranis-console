@@ -62,3 +62,22 @@ node scripts/peers-standard-report.mjs <master.json> <out-dir outside this repos
 Writes the counts (`.standard-report.md`), every problem and gap per peer (`.standard-report.json`), and a copy with the
 spelling made standard (`.standard.json`). It sends nothing. The reports name funds: keep them in `taranis-private` or on
 local disk.
+
+## Roadmap (15 Dec 2026)
+
+Built:
+
+- **Excel / CSV import in the console** (Peers → Import): column mapping, percent or decimal per column, a preview by
+  row (new, changed, duplicate, refused), a database check, then confirm. Monthly returns go to the history one month at a
+  time; a stored month is never replaced.
+- **Classification management** (Peers → Classification): definitions, the funds whose bucket contradicts their own style,
+  the unclassified funds, Grok Bot suggestions with reasoning and evidence; preview, reason, log and undo for every decision.
+- **Data quality** (Peers → Data quality): missing AuM dates, performance dates not YYYY-MM-DD, missing sources, missing
+  profile fields, links, review flags; each a filter of the Funds table.
+
+Next:
+
+1. **Link checker on production.** `/check-links` exists; it has not been run against the live list yet.
+2. **Missing With Intelligence fields.** Fill strategy text, vehicle, liquidity and AuM dates from With Intelligence through
+   `/ingest`, which only fills blanks or records a dated conflict.
+3. **Coverage.** Monthly returns for the High bucket first, then Medium; YTD with a YYYY-MM-DD date and its basis.

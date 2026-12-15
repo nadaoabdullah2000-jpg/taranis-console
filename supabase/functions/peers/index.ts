@@ -2,6 +2,9 @@
 //   POST /functions/v1/peers/ingest  - n8n (Grok bot), the seed script, the Excel importer: dry run by default.
 //   GET  /functions/v1/peers/export  - the current peers, filtered by query parameters, for n8n and the Grok bot.
 //   POST /functions/v1/peers/check-links - checks a batch of public links (linkcheck.js) and records them (schema-48).
+//   GET  /functions/v1/peers/classify-todo   - Grok Bot: the funds a person asked to classify, with the bucket definitions (schema-50).
+//   POST /functions/v1/peers/classify-answer - Grok Bot: its suggested bucket, reasoning and sources. Stored as a suggestion for a
+//        person to approve; an answer without a bucket, a reason or a source is stored as "uncertain". Never changes a fund.
 // Auth: header x-peers-ingest-token must equal the PEERS_INGEST_TOKEN function secret (compared in constant time).
 //   check-links also accepts a signed-in console user (Authorization: Bearer <session>, on the console_users list),
 //   so the console's "Check links" button can call it; CORS allows the console's origin for that route.
@@ -141,5 +144,19 @@ Deno.serve(async (req: Request) => {
     if (error) return json(400, { error: 'export_failed', message: error.message });
     return json(200, { count: Array.isArray(data) ? data.length : 0, peers: data });
   }
-  return json(404, { error: 'not_found', routes: ['POST /peers/ingest', 'GET /peers/export', 'POST /peers/check-links'] });
+  if (req.method === 'GET' && route === 'classify-todo') {
+    const limit = Math.max(1, Math.min(50, Number(new URL(req.url).searchParams.get('limit')) || 10));
+    const { data, error } = await db.rpc('peers_classify_todo', { p_limit: limit });
+    if (error) return json(400, { error: 'todo_failed', message: error.message });
+    return json(200, data);
+  }
+  if (req.method === 'POST' && route === 'classify-answer') {
+    let body: Record<string, unknown>;
+    try { body = await readBody(req); } catch { return json(400, { error: 'invalid_json' }); }
+    if (!body || typeof body !== 'object' || (!Array.isArray(body.answers) && body.id === undefined)) return json(422, { error: 'schema', problems: ['send { answers: [ { id, bucket, confidence, reasoning, evidence: [ { url, source_name, quote } ], missing } ] }'] });
+    const { data, error } = await db.rpc('peers_classify_answer', { p: body });
+    if (error) return json(400, { error: 'answer_failed', message: error.message });
+    return json(200, data);
+  }
+  return json(404, { error: 'not_found', routes: ['POST /peers/ingest', 'GET /peers/export', 'POST /peers/check-links', 'GET /peers/classify-todo', 'POST /peers/classify-answer'] });
 });

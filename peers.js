@@ -9,11 +9,15 @@
   const F = P.F;
 
   // ---------------------------------------------------------------------------------------------------- state
-  const PV = { tab: 'table', sort: { key: 'nov', dir: -1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
+  const PV = { tab: 'overview', sort: { key: 'nov', dir: -1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
   try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
   let DATA = null, POLL = null, LAST_RUN = null;
-  const TABS = [['table', 'Peers'], ['profiles', 'Profiles'], ['compare', 'Compare with Taranis'], ['charts', 'Charts'], ['review', 'Review queue'], ['excluded', 'Excluded / rejected'],
-    ['shortlist', 'iConnections shortlist'], ['runs', 'Import history'], ['sources', 'Sources'], ['links', 'Link check'], ['tms', 'TMS strategy']];
+  // 15 Dec 2026: the main tabs first (what is done every day), the records after them in a quieter row. peers-admin.js adds
+  // Overview, Classification, Data quality and Import through PeersPage.registerTab.
+  const TABS = [['table', 'Funds'], ['compare', 'Compare with Taranis'], ['charts', 'Charts'], ['profiles', 'Profiles'],
+    ['review', 'Review queue', 2], ['links', 'Link check', 2], ['runs', 'Import history', 2], ['excluded', 'Excluded / rejected', 2],
+    ['shortlist', 'iConnections shortlist', 2], ['sources', 'Sources', 2], ['tms', 'TMS strategy', 2]];
+  const EXTRA_TABS = [];   // [key, label, draw, { row, before, count }]
 
   // Filters live in the URL (#peers?…), so a filtered view can be shared or bookmarked.
   function readUrl() {
@@ -35,19 +39,33 @@
   async function loadAll() {
     const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
       if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
-    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links] = await Promise.all([
+    const opt = (t, query, key) => readAllRows(t, query, key, {}).catch(() => null);   // tables of later schemas: absent until applied
+    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months] = await Promise.all([
       q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
       q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
       q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
       q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc'),
-      q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc')]);
+      q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc'),
+      opt('peer_bucket_suggestions', 'select=*&order=id.desc', 'peers.suggestions'),
+      opt('peer_metrics_history', 'select=peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc', 'peers.months')]);
     const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
     const byId = new Map(live.map(p => [p.id, p]));
     const set = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
     const latest = live.map(p => p.as_of).filter(Boolean).sort().pop() || null;
     return { missing: peers === null, peers: live, byId, bench: (bench || [])[0] || null, profiles: profiles || [], review: review || [],
       excluded: excluded || [], sources: sources || [], runs: (runs || []).filter(r => r.status === 'done'), set, tms: (tms || [])[0] || null,
-      groups: groups || [], latest, links: new Map((links || []).map(l => [String(l.url).trim(), l])) };
+      groups: groups || [], latest, links: new Map((links || []).map(l => [String(l.url).trim(), l])),
+      benchUpdated: (bench || [])[0] ? bench[0].updated_at : null,
+      suggestions: suggestions || [], suggestionsReady: suggestions !== null,
+      openSuggestion: new Map((suggestions || []).filter(x => ['requested', 'suggested', 'uncertain'].includes(x.status)).map(x => [x.peer_id, x])),
+      months: monthsByPeer(months || []), monthsReady: months !== null };
+  }
+  // stored monthly returns of peers (peer_metrics_history, metric 'month'): the latest figure for each month
+  function monthsByPeer(rows) {
+    const m = new Map();
+    for (const r of rows) { if (!r.peer_id || !PERIOD_RE.test(String(r.period || '')) || !P.isNum(r.value) || r.basis === 'replaced') continue;
+      if (!m.has(r.peer_id)) m.set(r.peer_id, new Map()); m.get(r.peer_id).set(String(r.period).slice(0, 7), Number(r.value)); }
+    return m;
   }
 
   // ---------------------------------------------------------------------------------------------------- helpers
@@ -127,6 +145,8 @@
     if (!inSet(FIL.liq, p.liquidity)) return false;
     if (!inSet(FIL.level, levelOf(p))) return false;
     if (FIL.badge && FIL.badge.length && !FIL.badge.some(b => P.badges(p, DATA.latest).includes(b))) return false;
+    if (FIL.issue && FIL.issue.length && window.PeersOps) { const have = window.PeersOps.issuesOf(p, { links: DATA.links, suggestions: DATA.openSuggestion }).map(i => i.key);
+      if (!FIL.issue.some(k => have.includes(k))) return false; }
     const rng = (r, v, scale) => { if (!r) return true; const has = r.min !== null || r.max !== null; if (!has) return true;
       if (!P.isNum(v)) return false; const n = Number(v) * scale; return (r.min === null || n >= r.min) && (r.max === null || n <= r.max); };
     if (!rng(FIL.aum, aumOf(p), 1) || !rng(FIL.nov, p.nov, 100) || !rng(FIL.ytd, p.ytd, 100)) return false;
@@ -331,6 +351,10 @@
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
     const back = document.activeElement;
     panel._back = back;
+    if (window.PeersAdmin && window.PeersAdmin.fillDrawer) {          // the fund profile of peers-admin.js (15 Dec 2026)
+      document.body.append(shade, panel); panel.focus();
+      return window.PeersAdmin.fillDrawer(panel, p);
+    }
     panel.appendChild(el('div', { class: 'pz-dr-head' }, el('h2', null, p.name), el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: closeDrawer, 'aria-label': 'Close' }, 'Close')));
     panel.appendChild(el('div', { class: 'pz-dr-badges' }, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, srcLabel(p.src)), badgeNodes(p)));
     const links = linkNodes(p); if (links.length) panel.appendChild(el('div', { class: 'pz-dr-links' }, links));
@@ -871,16 +895,35 @@
       if (!d.peers.length) return waiting(body, d.missing ? 'The peers tables are not reachable.' : '');
       LAST_RUN = d.runs[0] ? d.runs[0].id : null;
       body.append(headerStrip(), lastUpdated());
-      const tabs = el('div', { class: 'chips pz-tabs', role: 'tablist' });
+      const tabs = el('div', { class: 'pz-tabbar' });
       const pane = el('div', { class: 'pz-pane', role: 'tabpanel' });
       const counts = { compare: (FIL.cmp || []).filter(id => d.byId.has(id)).length, review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length,
         links: [...d.links.values()].filter(c => c.status === 'broken').length };
-      const show = () => {
+      const DRAW = { table: drawTable, profiles: drawProfiles, compare: drawCompare, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, links: drawLinks, tms: drawTms };
+      const all = TABS.map(t => ({ key: t[0], label: t[1], row: t[2] || 1 }));
+      for (const [key, label, draw, o] of EXTRA_TABS) {
+        DRAW[key] = draw; const at = o && o.before ? all.findIndex(t => t.key === o.before) : -1;
+        const t = { key, label, row: (o && o.row) || 1, count: o && o.count }; if (at >= 0) all.splice(at, 0, t); else all.push(t);
+      }
+      if (!DRAW[PV.tab]) PV.tab = all[0].key;
+      const show = (focusTab) => {
         clear(tabs);
-        for (const [k, label] of TABS) tabs.appendChild(el('button', { class: 'chip' + (PV.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': String(PV.tab === k), type: 'button',
-          onclick: () => { PV.tab = k; writeUrl(); show(); } }, label + (counts[k] ? ' · ' + counts[k] : '')));
+        for (const row of [1, 2]) {
+          const list = el('div', { class: 'chips pz-tabs' + (row === 2 ? ' pz-tabs-2' : ''), role: 'tablist', 'aria-label': row === 1 ? 'Peers views' : 'Peers records' });
+          for (const t of all.filter(x => x.row === row)) {
+            const n = t.count ? t.count(d) : counts[t.key];
+            const b = el('button', { class: 'chip' + (PV.tab === t.key ? ' on' : ''), role: 'tab', 'aria-selected': String(PV.tab === t.key), type: 'button', 'data-tab': t.key,
+              tabindex: PV.tab === t.key ? '0' : '-1', onclick: () => { PV.tab = t.key; writeUrl(); show(true); } }, t.label + (n ? ' · ' + n : ''));
+            list.appendChild(b);
+          }
+          // arrow keys move between the tabs of a row
+          list.addEventListener('keydown', (e) => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return; const bs = [...list.querySelectorAll('[role=tab]')];
+            const i = bs.indexOf(document.activeElement); if (i < 0) return; const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nb.focus(); e.preventDefault(); });
+          tabs.appendChild(list);
+        }
         clear(pane);
-        ({ table: drawTable, profiles: drawProfiles, compare: drawCompare, charts: drawCharts, review: drawReview, excluded: drawExcluded, shortlist: drawShortlist, runs: drawRuns, sources: drawSources, links: drawLinks, tms: drawTms }[PV.tab] || drawTable)(pane);
+        DRAW[PV.tab](pane);
+        if (focusTab) { const b = tabs.querySelector('[data-tab="' + PV.tab + '"]'); if (b) b.focus(); }
       };
       body.append(tabs, pane); show(); writeUrl();
       startPoll();
@@ -945,5 +988,11 @@
       + '@media (max-width:640px){.pz-svg-holder svg{min-width:640px}.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}.pz-mon{min-width:40px}.pz-cmp thead th{min-width:110px}}'));
   }
   // test hook: the pure parts the tests reach without a browser session
-  window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS, openDrawer: (id) => openDrawer(id) };
+  window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS, openDrawer: (id) => openDrawer(id),
+    // for peers-admin.js (15 Dec 2026): the page's data and helpers, so the new tabs look and behave like the others
+    registerTab: (key, label, draw, o) => { if (!EXTRA_TABS.some(t => t[0] === key)) EXTRA_TABS.push([key, label, draw, o || {}]); },
+    api: { data: () => DATA, filters: () => FIL, setFilter: (k, v) => { FIL[k] = v; writeUrl(); }, writeUrl: () => writeUrl(), openDrawer: (id) => openDrawer(id), closeDrawer: () => closeDrawer(),
+      openTab: (k, patch) => { if (patch) Object.assign(FIL, patch); PV.tab = k; writeUrl(); go('peers', { keepScroll: true }); },
+      reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
+      canWrite, fmtVal, label, profileCard, chartBox, passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
 })();

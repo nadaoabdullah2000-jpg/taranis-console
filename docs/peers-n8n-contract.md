@@ -12,6 +12,8 @@ Base: `<SUPABASE_URL>/functions/v1/peers` (the Supabase project URL; it is not w
 |---|---|---|
 | POST | `/ingest` | Send peers (and profiles, benchmark, sources). Dry run unless `dry_run: false` and the dry run's `plan_id` are sent |
 | GET | `/export` | Read the current peers. Query parameters: `status`, `bucket`, `wi_grp`, `src`, `q` (search in name, manager, identifier, notes) |
+| GET | `/classify-todo?limit=50` | The classification requests the console sent (schema-50): the bucket definitions, the rules and, for each request, the fund's stored facts |
+| POST | `/classify-answer` | Grok Bot's answers to those requests: `{ "answers": [ … ] }`. Stored as suggestions; a fund's bucket never changes until a person approves it in the console |
 
 **Auth:** header `x-peers-ingest-token: <PEERS_INGEST_TOKEN>`. The token is an Edge Function secret set in the Supabase dashboard
 and, for n8n, a Header Auth credential. Requests without it, or with a wrong one, get 401. It is never put in a workflow's
