@@ -11,6 +11,12 @@
   // ---------------------------------------------------------------------------------------------------- state
   const PV = { tab: 'overview', sort: { key: 'bucket', dir: 1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
   try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
+  // 16 Dec 2026: where each figure comes from is hidden until the viewer asks for it ("Show sources"), remembered per browser.
+  // Off: no Source column, no source line under each figure, the profile's Sources section folded. Nothing is removed.
+  const SRC = { on: false };
+  try { SRC.on = localStorage.getItem('peers.showSources') === '1'; } catch (_) { /* optional */ }
+  const setShowSources = (v) => { SRC.on = !!v; try { localStorage.setItem('peers.showSources', SRC.on ? '1' : '0'); } catch (_) { /* optional */ } };
+  const colHidden = (k) => PV.hidden.has(k) || (k === 'src' && !SRC.on);
   let DATA = null, POLL = null, LAST_RUN = null;
   // 15 Dec 2026: the main tabs first (what is done every day), the records after them in a quieter row. peers-admin.js adds
   // Overview, Classification, Data quality and Import through PeersPage.registerTab.
@@ -77,7 +83,7 @@
   // Firm AUM stays visible in the table, muted, and never drives sorting, filters, ranks or charts.
   const aumOf = (p) => P.fundAum(p).value;
   const levelOf = (p) => P.fundAum(p).level;
-  const srcLabel = (s) => (s === 'both' ? 'WI + TMS' : s || 'n/a');
+  const srcLabel = (s) => (s === 'both' ? 'With Intelligence + TMS' : s === 'WI' ? 'With Intelligence' : s || 'n/a');
   // Every outside link carries its site's icon (siteLink in app.js: With Intelligence, iConnections, LinkedIn, SEC, a document
   // or a website), 14 Dec 2026.
   function ext(href, label) {
@@ -381,7 +387,7 @@
   function fundCard(p) {
     const sg = P.strategyGroup(p), fa = P.fundAum(p), issues = window.PeersOps ? window.PeersOps.issuesOf(p, { links: DATA.links, suggestions: DATA.openSuggestion }) : [];
     const fig = (label, v, title) => el('div', { class: 'pz-fc-fig' }, el('span', { class: 'pz-fc-k' }, label), el('span', { class: 'pz-fc-v ' + tone(v), title: title || null }, P.isNum(v) ? pct(v) : 'n/a'));
-    const aumText = P.isNum(fa.value) ? P.fmtAumM(fa.value) + ' (fund' + (fa.source ? ', ' + fa.source : '') + ')' : fa.other ? null : 'n/a';
+    const aumText = P.isNum(fa.value) ? P.fmtAumM(fa.value) + ' (fund' + (fa.source && SRC.on ? ', ' + fa.source : '') + ')' : fa.other ? null : 'n/a';
     const other = fa.other ? el('span', { class: 'pz-aum-other', title: 'Not counted as this fund\'s AUM (level: ' + fa.other.level + '): never used in sorting, filters, ranks or charts' },
       /^firm/i.test(fa.other.level) ? 'Firm AUM ' + P.fmtAumM(fa.other.value) : P.fmtAumM(fa.other.value) + (/not stated/i.test(fa.other.level) ? ', level not stated' : ' (' + fa.other.level + ')')) : null;
     const dq = issues.length ? el('span', { class: 'pz-fc-dq warn', title: issues.map(i => i.label).join('\n') }, issues.length + ' data issue' + (issues.length === 1 ? '' : 's')) : el('span', { class: 'pz-fc-dq ok' }, 'Data complete');
@@ -410,8 +416,10 @@
     const cl = el('div', { class: 'pz-facet-list' });
     for (const [k, label] of COLS) {
       if (k === 'name') continue;
-      const cb = el('input', { type: 'checkbox' }); cb.checked = !PV.hidden.has(k);
-      cb.addEventListener('change', () => { cb.checked ? PV.hidden.delete(k) : PV.hidden.add(k);
+      const cb = el('input', { type: 'checkbox' }); cb.checked = !colHidden(k);
+      cb.addEventListener('change', () => {
+        if (k === 'src') { setShowSources(cb.checked); PV.hidden.delete('src'); redraw(true); return; }   // the Source column follows "Show sources"
+        cb.checked ? PV.hidden.delete(k) : PV.hidden.add(k);
         try { localStorage.setItem('peers.hiddenCols', JSON.stringify([...PV.hidden])); } catch (_) { /* optional */ } paint(); });
       cl.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + label));
     }
@@ -440,7 +448,7 @@
           'Show more (' + Math.min(60, rows.length - shown) + ' of ' + (rows.length - shown) + ' left)')));
         return;
       }
-      const cols = COLS.filter(c => !PV.hidden.has(c[0]));
+      const cols = COLS.filter(c => !colHidden(c[0]));
       const head = el('tr');
       for (const [k, label, num] of cols) {
         const on = PV.sort.key === k;
@@ -1434,6 +1442,7 @@
     registerTab: (key, label, draw, o) => { if (!EXTRA_TABS.some(t => t[0] === key)) EXTRA_TABS.push([key, label, draw, o || {}]); },
     api: { data: () => DATA, filters: () => FIL, setFilter: (k, v) => { FIL[k] = v; writeUrl(); }, writeUrl: () => writeUrl(), openDrawer: (id) => openDrawer(id), closeDrawer: () => closeDrawer(),
       openTab: (k, patch) => { if (patch) Object.assign(FIL, patch); PV.tab = k === 'runs' ? 'import' : k; writeUrl(); go('peers', { keepScroll: true }); },
+      showSources: () => SRC.on, setShowSources,
       reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
       canWrite, fmtVal, label, profileCard, chartBox, footnote, scrollTable, taranisNote: TARANIS_FEE_NOTE, peerFeeNote: PEER_FEE_NOTE,
       drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };

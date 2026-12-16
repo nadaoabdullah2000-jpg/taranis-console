@@ -608,7 +608,12 @@
     const T = A.taranis(), tv = T.values;
     panel.appendChild(el('div', { class: 'pz-dr-head' }, el('div', null, el('h2', null, p.name), el('p', { class: 'pz-muted pz-dr-mgr' }, p.manager || 'Manager not available')),
       el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: A.closeDrawer, 'aria-label': 'Close' }, 'Close')));
-    panel.appendChild(el('div', { class: 'pz-dr-badges' }, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, A.srcLabel(p.src)), A.bucketChip(p.bucket), A.badgeNodes(p)));
+    // 16 Dec 2026: sources (the Source chip, the line under each figure, the Sources section) only when "Show sources" is on
+    const showSrc = A.showSources ? A.showSources() : true;
+    const srcBtn = el('button', { class: 'btn btn-sm btn-quiet pz-srctoggle', type: 'button', 'aria-pressed': String(showSrc),
+      onclick: () => { A.setShowSources(!showSrc); while (panel.firstChild) panel.removeChild(panel.firstChild); fillDrawer(panel, p); } }, showSrc ? 'Hide sources' : 'Show sources');
+    panel.appendChild(el('div', { class: 'pz-dr-badges' }, showSrc ? el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, A.srcLabel(p.src)) : null, A.bucketChip(p.bucket), A.badgeNodes(p),
+      A.setShowSources ? srcBtn : null));
     const inCmp = (A.filters().cmp || []).includes(p.id);
     panel.appendChild(el('div', { class: 'pz-dr-links' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
       const f = A.filters(); A.closeDrawer(); A.openTab('compare', { cmp: [...new Set((f.cmp || []).concat(p.id))].slice(-A.CMP_MAX()) }); } }, inCmp ? 'Open in Compare with Taranis' : 'Compare with Taranis')));
@@ -635,7 +640,7 @@
       const v = p[k], t = tv[k];
       if (!P.isNum(v) && !['nov', 'sep_nov', 'ytd'].includes(k)) continue;
       // the source sits under the measure's name: four columns fit the panel on a phone
-      pr.appendChild(el('tr', null, el('th', { scope: 'row' }, l, P.isNum(v) ? el('div', { class: 'pz-srccell' }, sourceOf(p, k)) : null), el('td', { class: 'num ' + (P.isNum(v) ? (v < 0 ? 'neg' : 'pos') : 'na') }, pctOr(v)),
+      pr.appendChild(el('tr', null, el('th', { scope: 'row' }, l, P.isNum(v) && showSrc ? el('div', { class: 'pz-srccell' }, sourceOf(p, k)) : null), el('td', { class: 'num ' + (P.isNum(v) ? (v < 0 ? 'neg' : 'pos') : 'na') }, pctOr(v)),
         el('td', { class: 'num' }, P.isNum(t) ? P.fmtPct(t, 2) : NA), el('td', { class: 'num' }, P.isNum(v) && P.isNum(t) && k !== 'max_dd' ? ((v - t) * 100 >= 0 ? '+' : '') + ((v - t) * 100).toFixed(1) + ' pts' : '—')));
     }
     panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Performance'),
@@ -665,7 +670,7 @@
       p.strategy_blurb ? el('p', null, p.strategy_blurb) : null, p.notes ? el('p', { class: 'pz-muted' }, 'Notes: ' + p.notes) : null));
     // sources
     const fsEntries = Object.entries(p.field_sources || {});
-    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Sources'),
+    if (showSrc) panel.appendChild(el('section', { class: 'pz-dsec pz-dsec-src' }, el('h3', null, 'Sources'),
       fsEntries.length ? el('ul', { class: 'pz-fs' }, fsEntries.map(([k, v]) => el('li', null, el('b', null, A.label(k) + ': '), v && v.url ? A.ext(v.url, v.source_name || v.url) : (v && v.source_name) || NA,
         v && v.as_of ? ' · ' + v.as_of : '', v && v.data_quality ? ' · ' + v.data_quality : '', v && v.decided_by ? ' · ' + v.decided_by : ''))) : el('p', { class: 'pz-muted' }, 'No per-figure sources stored.'),
       el('p', { class: 'pz-muted' }, 'Record source: ', p.url ? A.ext(p.url, p.source_name || p.url) : (p.source_name || NA), (p.last_source || p.updated_at) ? ' · last written' + (p.last_source ? ' by ' + p.last_source : '') + (p.source_file ? ' from ' + p.source_file : '') + (p.updated_at ? ' on ' + fmtDate(p.updated_at) : '') + '.' : '')));

@@ -55,6 +55,29 @@ test('Funds: bucket first, filters in the brief order, counts follow the other f
   } finally { await b.close(); stop(); }
 });
 
+test('Sources hidden until asked: no Source column or source lines; "Show sources" brings them back and is remembered', { skip: !browserAvailable && 'No browser available' }, async () => {
+  const b = await launchBrowser();
+  try {
+    const p = await openPeers(b, { full: true, hash: 'tab=table' });
+    await p.waitForSelector('.pz-vbtn');
+    await p.click('.pz-vbtn:has-text("Table")'); await p.waitForSelector('table.pz-funds');
+    const heads = () => p.$$eval('table.pz-funds thead th', ths => ths.map(t => t.textContent.trim()));
+    assert.ok(!(await heads()).some(t => /^Source/.test(t)), 'no Source column by default');
+    await p.click('table.pz-funds .pz-open'); await p.waitForSelector('.pz-drawer .pz-srctoggle');
+    assert.equal(await p.$$eval('.pz-drawer .pz-srccell, .pz-drawer .pz-dsec-src', e => e.length), 0, 'no source lines or Sources section');
+    assert.equal(await p.textContent('.pz-drawer .pz-srctoggle'), 'Show sources');
+    await p.click('.pz-drawer .pz-srctoggle');
+    await p.waitForSelector('.pz-drawer .pz-dsec-src');
+    assert.equal(await p.textContent('.pz-drawer .pz-srctoggle'), 'Hide sources');
+    assert.match(await p.textContent('.pz-drawer .pz-dr-badges'), /With Intelligence|TMS/i);
+    await p.keyboard.press('Escape');
+    await p.reload(); await p.waitForSelector('.pz-vbtn');
+    if (!(await p.$('table.pz-funds'))) { await p.click('.pz-vbtn:has-text("Table")'); await p.waitForSelector('table.pz-funds'); }
+    assert.ok((await heads()).some(t => /^Source/.test(t)), 'the choice is remembered: Source column shown');
+    assert.deepEqual(p.__errors, []); await p.close();
+  } finally { await b.close(); stop(); }
+});
+
 test('Compare (detailed): no number on the tab, bucket buttons, with / without data, ranks over the group, notes in tooltips', { skip: !browserAvailable && 'No browser available' }, async () => {
   const b = await launchBrowser();
   try {
