@@ -273,8 +273,8 @@
       return;
     }
     if (!idxs.length) {
-      host.appendChild(el('div', { class: 'pov-empty' }, el('span', { class: 'pov-await' }, 'Awaiting data'),
-        el('p', null, 'No With Intelligence index figures are stored yet. Add an index (November and YTD, with its reporting month and as-at date) and it appears here, against Taranis and the funds in view.')));
+      host.appendChild(el('div', { class: 'pov-empty' }, el('span', { class: 'pov-await' }, 'Awaiting setup'),
+        el('p', null, 'The index table is ready, but no With Intelligence index figures have been provided yet. Once the actual figures are added (November and YTD, with the reporting month and as-at date), they appear here against Taranis and the funds in view.')));
       return;
     }
     const pickKey = o.index && idxs.find(x => x.name === o.index) ? o.index : idxs[0].name;

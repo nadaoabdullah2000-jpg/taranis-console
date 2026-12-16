@@ -86,7 +86,7 @@ test('Overview: strip without WI ranks or the WI label, blue line, drawdown info
     assert.match(await p.textContent('.pz-tabbar [aria-selected="true"], .pz-tabbar .on'), /Overview/, 'still on the Overview');
     assert.match(await p.textContent('.pz-kpis'), /Funds in view\s*4/);
     assert.match(await p.textContent('.pz-am'), /of \d+/);
-    assert.match(await p.textContent('.pov-idx-card'), /Awaiting data/);
+    assert.match(await p.textContent('.pov-idx-card'), /Awaiting setup/, 'no index figures: stays "Awaiting setup"; nothing invented');
     await p.click('.pov-reset');
     await p.waitForFunction(() => /All funds: 30 funds/.test(document.querySelector('.pov-showing').textContent));
     // choose one fund with the picker

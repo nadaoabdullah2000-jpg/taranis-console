@@ -38,7 +38,7 @@ jobs:
           #   src-linkedin.png     www.linkedin.com/favicon.ico (64 px frame, 14 Dec 2026)
           #   src-sec.png          www.sec.gov/favicon.ico (16 px, as served, 14 Dec 2026)
           #   src-web.svg, src-doc.svg  drawn in-house (a globe and a page): generic website and document marks, not a platform's
-          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
+          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
                      manifest.json manifest.webmanifest
                      apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                      brand-pattern.svg brand-pattern-light.svg taranis-logo.svg
@@ -92,7 +92,7 @@ jobs:
       # generated files. Anything else (a data file, a draft) stops the deploy.
       - name: Check what will be published
         run: |
-          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
+          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
                    manifest.json manifest.webmanifest
                    apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                    brand-pattern.svg brand-pattern-light.svg taranis-logo.svg

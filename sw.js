@@ -18,6 +18,7 @@ const SHELL = [
   './',
   './index.html',
   './meeting-time.js',
+  './theme.js',
   './app.js',
   './peers-core.js',
   './peers-charts.js',

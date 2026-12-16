@@ -44,6 +44,7 @@
 <!-- frame-ancestors is not in this policy: browsers ignore it in a <meta> CSP (it only works as an HTTP response
      header, which GitHub Pages cannot set). frame-guard.js is the anti-clickjacking fallback; it must load first. -->
 <script src="./frame-guard.js"></script>
+<script src="./theme.js"></script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -232,6 +233,9 @@ nav{
 .navfoot{padding:13px;border-top:1px solid rgba(87,192,214,.18);font-size:12px;color:#7C979E;background:rgba(14,17,19,.72)}
 .navfoot .who{display:block;color:#CBE2E7;font-weight:600;margin-bottom:3px;word-break:break-all}
 .linkish{background:none;border:0;padding:0;color:var(--sky);cursor:pointer;font-size:12px;text-decoration:underline}
+.theme-pick{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:#7C979E}
+.theme-pick select{font:inherit;font-size:12px;color:#CBE2E7;background:rgba(87,192,214,.10);border:1px solid rgba(87,192,214,.28);border-radius:6px;padding:3px 6px;cursor:pointer}
+.theme-pick select option{color:#0E1113;background:#fff}
 
 main{
   overflow-y:auto;display:flex;flex-direction:column;
