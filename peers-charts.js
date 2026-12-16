@@ -22,11 +22,17 @@
   // 16 Dec 2026: one bucket palette for every Peers chart, the hues of the Classification chips (green, blue, slate)
   const BUCKET_COLOURS = { High: 'var(--bk-high, #047857)', Medium: 'var(--bk-medium, #0369A1)', Low: 'var(--bk-low, #64748B)' };
   const NOBUCKET = 'var(--chart-0, #475569)';
-  // the chosen funds' colours, in order: teal, violet, green, blue, magenta, slate (no orange, no amber)
-  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #2563EB)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
+  // Stage 4 (17 Dec 2026): one colour role per kind of series, the same in every Analytics and performance chart.
+  //   Taranis: orange (--pc-taranis), reserved. Buckets: --bk-high / --bk-medium / --bk-low. With Intelligence indices: blue
+  //   (--pc-index). The peer median: a dashed near-black / near-white neutral (--pc-median), never orange, never a bucket hue.
+  //   Chosen funds: violet, magenta, teal, plum, indigo-violet, rose (--pc-s1..6): none orange, none a bucket colour, none the
+  //   index blue. The variables (light and dark) are set by peers-analytics.js; the fallbacks are the light values.
+  const SERIES = ['var(--pc-s1, #7C3AED)', 'var(--pc-s2, #BE185D)', 'var(--pc-s3, #0E7490)', 'var(--pc-s4, #A21CAF)', 'var(--pc-s5, #5B21B6)', 'var(--pc-s6, #9F1239)'];
+  const MEDIAN = 'var(--pc-median, #1F2937)', INDEX = 'var(--pc-index, #2563EB)';
+  const NEG = 'var(--pc-neg, #B42318)';
   // the light-theme values used when a chart leaves the page (PNG export: white background, no page CSS)
   const LIGHT = { '--pc-taranis': TARANIS_HEX, '--chart-0': '#475569', '--chart-1': '#0E7490', '--chart-2': '#2563EB', '--chart-3': '#6B7280',
-    '--chart-4': '#1E8A4C', '--chart-5': '#7C3AED', '--chart-6': '#BE185D', '--bk-high': '#047857', '--bk-medium': '#0369A1', '--bk-low': '#64748B', '--ink': '#10233A', '--ink-2': '#334155', '--ink-3': '#4E6F78', '--card': '#ffffff' };
+    '--chart-4': '#1E8A4C', '--chart-5': '#7C3AED', '--chart-6': '#BE185D', '--bk-high': '#047857', '--bk-medium': '#0369A1', '--bk-low': '#64748B', '--pc-s1': '#7C3AED', '--pc-s2': '#BE185D', '--pc-s3': '#0E7490', '--pc-s4': '#A21CAF', '--pc-s5': '#5B21B6', '--pc-s6': '#9F1239', '--pc-median': '#1F2937', '--pc-index': '#2563EB', '--pc-neg': '#B42318', '--ink': '#10233A', '--ink-2': '#334155', '--ink-3': '#4E6F78', '--card': '#ffffff' };
   // Box and whiskers (and percentiles) only from this many peers up; below it each peer is a labelled dot and Taranis gets a rank.
   const MIN_BOX = 10;
 
@@ -167,14 +173,14 @@
       if (it.gap) { body += '<text class="pc-gap" x="' + LX + '" y="' + cy + '" font-size="10" text-anchor="end" font-style="italic" fill="var(--ink-3, #6B7280)">⋯ ' + esc(it.label) + '</text>'; return; }
       body += '<g class="pc-mark' + (it.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(it.id) + '" tabindex="0">'
         + svgLabel(LX, cy, it.label, { max: LBL, size: 10, lh: 11, fill: 'var(--ink-2, #334155)', weight: it.taranis ? 700 : null })
-        + '<rect x="' + Math.min(x0, x1) + '" y="' + y + '" width="' + Math.max(1, Math.abs(x1 - x0)) + '" height="' + bh + '" fill="' + (it.taranis ? 'var(--pc-taranis, ' + TARANIS_HEX + ')' : it.v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)') + '"/>'
+        + '<rect x="' + Math.min(x0, x1) + '" y="' + y + '" width="' + Math.max(1, Math.abs(x1 - x0)) + '" height="' + bh + '" fill="' + (it.taranis ? 'var(--pc-taranis, ' + TARANIS_HEX + ')' : it.v < 0 ? NEG : 'var(--good, #1E8A4C)') + '"/>'
         // a negative value sits left of its bar, unless that would run into the fund names: then inside the bar, in white
         + (it.v < 0 && Math.min(x0, x1) - 36 < LX + 6 && Math.abs(x1 - x0) > 40
           ? '<text x="' + (Math.min(x0, x1) + 4) + '" y="' + cy + '" font-size="9.5" font-weight="700" fill="#fff">' + pct(it.v) + '</text>'
           : '<text x="' + (it.v < 0 ? Math.min(x0, x1) - 3 : Math.max(x0, x1) + 3) + '" y="' + cy + '" font-size="9.5" text-anchor="' + (it.v < 0 ? 'end' : 'start') + '" fill="var(--ink-3, #6B7280)"' + (it.taranis ? ' font-weight="700"' : '') + '>' + pct(it.v) + '</text>')
         + '<title>' + esc(it.label + ': ' + pct(it.v)) + '</title></g>';
     });
-    if (isNum(o.median)) { const xm = x(Number(o.median)); body += '<line class="pc-median" x1="' + xm + '" x2="' + xm + '" y1="' + (PAD.t - 4) + '" y2="' + (h - PAD.b + 4) + '" stroke="var(--ink-3, #6B7280)" stroke-dasharray="4 3"/><text x="' + xm + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">Median ' + pct(Number(o.median)) + '</text>'; }
+    if (isNum(o.median)) { const xm = x(Number(o.median)); body += '<line class="pc-median" x1="' + xm + '" x2="' + xm + '" y1="' + (PAD.t - 4) + '" y2="' + (h - PAD.b + 4) + '" stroke="' + MEDIAN + '" stroke-width="1.2" stroke-dasharray="5 3"/><text x="' + xm + '" y="' + (h - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">Median ' + pct(Number(o.median)) + '</text>'; }
     for (const t of tk) body += '<text class="pc-tick" x="' + x(t) + '" y="' + (h - PAD.b + 30) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + tf(t) + '</text>';
     return { svg: frame(h, o.title, o.asOf, body, o.xLabel || 'Return (%)'), plotted: items.filter(i => !i.gap).length + gap, dropped, hidden: gap };
   }
@@ -225,8 +231,8 @@
     const marks = [], labels = [];
     for (const p of order) {
       const cx = X(p.x), cy = Y(p.y);
-      if (p.taranis) marks.push('<g class="pc-mark pc-taranis" data-peer="taranis" tabindex="0"><path d="M' + cx + ' ' + (cy - 8) + ' L' + (cx + 8) + ' ' + cy + ' L' + cx + ' ' + (cy + 8) + ' L' + (cx - 8) + ' ' + cy + ' Z" fill="var(--pc-taranis, ' + TARANIS_HEX + ')" stroke="var(--card, #fff)" stroke-width="1.4"/><title>' + esc(p.tip || p.label) + '</title></g>');
-      else marks.push('<g class="pc-mark" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + cx + '" cy="' + cy + '" r="4.5" fill="' + (BUCKET_COLOURS[p.c] || NOBUCKET) + '" fill-opacity="0.85" stroke="var(--card, #fff)" stroke-width="0.8"/>'
+      if (p.taranis) marks.push('<g class="pc-mark pc-taranis" data-peer="taranis" tabindex="0"><path d="M' + cx + ' ' + (cy - 8) + ' L' + (cx + 8) + ' ' + cy + ' L' + cx + ' ' + (cy + 8) + ' L' + (cx - 8) + ' ' + cy + ' Z" fill="var(--pc-taranis, ' + TARANIS_HEX + ')"/><title>' + esc(p.tip || p.label) + '</title></g>');
+      else marks.push('<g class="pc-mark" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + cx + '" cy="' + cy + '" r="4.5" fill="' + (BUCKET_COLOURS[p.c] || NOBUCKET) + '" fill-opacity="0.85"/>'
         + '<title>' + esc(p.tip || (p.label + (p.c ? ' (' + p.c + ')' : ''))) + '</title></g>');
     }
     // Taranis's label first (always), then the peers' when they are labelled
@@ -239,7 +245,7 @@
       if (tOk) leg.push(['diamond', 'var(--pc-taranis, ' + TARANIS_HEX + ')', 'Taranis']);
       let lx = PAD.l; body += '<g class="pc-legend">';
       for (const [kind, c, k] of leg) {
-        body += (kind === 'dot' ? '<circle cx="' + lx + '" cy="' + (h - 30) + '" r="4" fill="' + c + '"/>' : '<path d="M' + lx + ' ' + (h - 36) + ' l6 6 l-6 6 l-6 -6 z" fill="' + c + '"/>')
+        body += (kind === 'dot' ? '<circle cx="' + lx + '" cy="' + (h - 30) + '" r="4" fill="' + c + '"/>' : '<path class="pc-taranis-t" d="M' + lx + ' ' + (h - 36) + ' l6 6 l-6 6 l-6 -6 z" fill="' + c + '"/>')
           + '<text x="' + (lx + 8) + '" y="' + (h - 26) + '" font-size="10" fill="var(--ink-2, #334155)">' + esc(k) + '</text>';
         lx += 18 + k.length * 6;
       }
@@ -368,7 +374,7 @@
     body += '<line x1="' + PAD.l + '" x2="' + (W - PAD.r) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="var(--ink-3, #6B7280)" stroke-width="0.8"/>';
     months.forEach((m, i) => {
       const v = Number(m.value), cx = X(i + 0.5), y0 = Y(0), y1 = Y(v);
-      body += '<g class="pc-mark pc-month" data-period="' + esc(m.period) + '"><rect x="' + (cx - bw / 2) + '" y="' + Math.min(y0, y1) + '" width="' + bw + '" height="' + Math.max(1, Math.abs(y1 - y0)) + '" rx="2" fill="' + (v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)') + '" fill-opacity="0.85"/>'
+      body += '<g class="pc-mark pc-month" data-period="' + esc(m.period) + '"><rect x="' + (cx - bw / 2) + '" y="' + Math.min(y0, y1) + '" width="' + bw + '" height="' + Math.max(1, Math.abs(y1 - y0)) + '" rx="2" fill="' + (v < 0 ? NEG : 'var(--good, #1E8A4C)') + '" fill-opacity="0.85"/>'
         + '<text x="' + cx + '" y="' + (v < 0 ? y1 + 12 : y1 - 4) + '" font-size="10" text-anchor="middle" fill="var(--ink-2, #334155)">' + pct(v) + '</text>'
         + '<text x="' + cx + '" y="' + (h - PAD.b + 16) + '" font-size="10.5" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(monthLabel(m.period)) + '</text>'
         + '<title>' + esc(monthLabel(m.period) + ' ' + String(m.period).slice(0, 4) + ': ' + pct(v)) + '</title></g>';
@@ -448,13 +454,13 @@
         body += '<circle class="pc-mark" data-peer="' + esc(id) + '" cx="' + X(Number(r[m.key])) + '" cy="' + y + '" r="5.5" fill="none" stroke="' + SERIES[hi2 % SERIES.length] + '" stroke-width="2.2"><title>' + esc(r[o.labelKey || 'name'] + ': ' + pct(Number(r[m.key]))) + '</title></circle>'; });
       if (isNum(tv)) {
         const tx = X(Number(tv)), above = vals.filter(v => v > Number(tv)).length;
-        body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 8) + ' L' + (tx + 7) + ' ' + y + ' L' + tx + ' ' + (y + 8) + ' L' + (tx - 7) + ' ' + y + ' Z" fill="' + TARANIS + '" stroke="var(--card, #fff)" stroke-width="1.2"/>'
+        body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 8) + ' L' + (tx + 7) + ' ' + y + ' L' + tx + ' ' + (y + 8) + ' L' + (tx - 7) + ' ' + y + ' Z" fill="' + TARANIS + '"/>'
           + '<title>Taranis: ' + pct(Number(tv)) + '</title></g>'
           + '<text x="' + (R + 10) + '" y="' + (y + 4) + '" font-size="11" font-weight="700" fill="' + TARANIS + '">Taranis ' + pct(Number(tv)) + '</text>'
           + '<text x="' + (R + 10) + '" y="' + (y + 17) + '" font-size="9.5" fill="var(--ink-3, #6B7280)">rank ' + (above + 1) + ' of ' + (vals.length + 1) + '</text>';
       } else body += '<text x="' + (R + 10) + '" y="' + (y + 4) + '" font-size="10" font-style="italic" fill="var(--ink-3, #6B7280)">Taranis: no figure</text>';
     });
-    body += '<g class="pc-legend"><path d="M' + PAD.l + ' ' + (h - 18) + ' l6 6 l-6 6 l-6 -6 z" fill="' + TARANIS + '"/><text x="' + (PAD.l + 10) + '" y="' + (h - 8) + '" font-size="10" fill="var(--ink-2, #334155)">Taranis</text>'
+    body += '<g class="pc-legend"><path class="pc-taranis-t" d="M' + PAD.l + ' ' + (h - 18) + ' l6 6 l-6 6 l-6 -6 z" fill="' + TARANIS + '"/><text x="' + (PAD.l + 10) + '" y="' + (h - 8) + '" font-size="10" fill="var(--ink-2, #334155)">Taranis</text>'
       + '<circle cx="' + (PAD.l + 70) + '" cy="' + (h - 12) + '" r="3" fill="var(--chart-0, #475569)" fill-opacity="0.5"/><text x="' + (PAD.l + 78) + '" y="' + (h - 8) + '" font-size="10" fill="var(--ink-2, #334155)">A peer</text>'
       + '<rect x="' + (PAD.l + 130) + '" y="' + (h - 18) + '" width="18" height="11" rx="3" fill="var(--chart-1, #0E7490)" fill-opacity="0.14" stroke="var(--chart-1, #0E7490)" stroke-opacity="0.4"/><text x="' + (PAD.l + 152) + '" y="' + (h - 8) + '" font-size="10" fill="var(--ink-2, #334155)">Middle half, line = median</text>'
       + ((o.highlight || []).length ? '<circle cx="' + (PAD.l + 300) + '" cy="' + (h - 12) + '" r="5" fill="none" stroke="' + SERIES[0] + '" stroke-width="2"/><text x="' + (PAD.l + 310) + '" y="' + (h - 8) + '" font-size="10" fill="var(--ink-2, #334155)">A peer you chose</text>' : '') + '</g>';
@@ -476,17 +482,17 @@
       + '<text class="pc-tick" x="' + (L - 6) + '" y="' + (Y(t) + 3) + '" font-size="10" text-anchor="end" fill="var(--ink-3, #6B7280)">' + tPct(t) + '</text>';
     const every = Math.max(1, Math.ceil(periods.length / 12));
     periods.forEach((p, i) => { if (i % every === 0 || i === periods.length - 1) body += '<text x="' + X(i) + '" y="' + (330 - PAD.b + 16) + '" font-size="10" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(monthLabel(p) + (i === 0 || p.slice(5) === '01' ? ' ' + p.slice(2, 4) : '')) + '</text>'; });
-    const colourOf = (s, i) => s.taranis ? TARANIS : (s.colour || SERIES[i % SERIES.length]);
+    const colourOf = (s, i) => s.taranis ? TARANIS : s.median ? MEDIAN : s.index ? INDEX : (s.colour || SERIES[i % SERIES.length]);
     let pi = 0;
     const ordered = series.filter(s => !s.taranis).concat(series.filter(s => s.taranis));     // Taranis drawn last, on top
     const ends = [];
     for (const s of ordered) {
-      const c = colourOf(s, s.taranis ? 0 : pi++), at = new Map(s.points.map(p => [p.period, p.value]));
+      const c = colourOf(s, s.taranis || s.median || s.index ? 0 : pi++), at = new Map(s.points.map(p => [p.period, p.value]));
       let d = '', pen = false, last = null, area = '';
       periods.forEach((p, i) => { const v = at.get(p); if (isNum(v)) { d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(Number(v)).toFixed(1) + ' '; pen = true; last = { i, v: Number(v) }; } else pen = false; });
       if (o.area && !/M.*M/.test(d)) area = '<path d="' + d.trim() + ' L' + X(last.i).toFixed(1) + ' ' + Y(0).toFixed(1) + ' L' + X(periods.indexOf(s.points.find(p => isNum(p.value)).period)).toFixed(1) + ' ' + Y(0).toFixed(1) + ' Z" fill="' + c + '" fill-opacity="' + (s.taranis ? 0.16 : 0) + '" stroke="none"/>';
       body += '<g class="pc-mark' + (s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(s.id) + '">' + area
-        + '<path d="' + d.trim() + '" fill="none" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 1.8) + '" stroke-linejoin="round"' + (s.dashed ? ' stroke-dasharray="5 3"' : '') + '/>';
+        + '<path d="' + d.trim() + '" fill="none" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 1.8) + '" stroke-linejoin="round"' + (s.dashed || s.median ? ' stroke-dasharray="6 4"' : s.dotted ? ' stroke-dasharray="2 3"' : '') + '/>';
       periods.forEach((p, i) => { const v = at.get(p); if (isNum(v)) body += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(Number(v)).toFixed(1) + '" r="' + (s.taranis ? 3 : 2.2) + '" fill="' + c + '"><title>' + esc(s.label + ', ' + monthLabel(p) + ' ' + p.slice(0, 4) + ': ' + pct(Number(v))) + '</title></circle>'; });
       if (last) ends.push({ x: X(last.i) + 6, y: Y(last.v) + 4, c, t: pct(last.v), b: s.taranis });
       body += '<title>' + esc(s.label) + '</title></g>';
@@ -494,12 +500,12 @@
     // end labels, spread apart so that close values stay readable (12 px at least)
     ends.sort((a, b) => a.y - b.y);
     for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
-    for (const e of ends) body += '<text x="' + e.x + '" y="' + e.y.toFixed(1) + '" font-size="10" font-weight="' + (e.b ? 700 : 500) + '" fill="' + e.c + '">' + e.t + '</text>';
+    for (const e of ends) body += '<text' + (e.b ? ' class="pc-taranis-t"' : '') + ' x="' + e.x + '" y="' + e.y.toFixed(1) + '" font-size="10" font-weight="' + (e.b ? 700 : 500) + '" fill="' + e.c + '">' + e.t + '</text>';
     let lx = PAD.l, ly = 330 + 6; pi = 0;
     series.forEach((s, i) => {
-      const c = colourOf(s, s.taranis ? 0 : pi++);
+      const c = colourOf(s, s.taranis || s.median || s.index ? 0 : pi++);
       if (i && i % 3 === 0) { lx = PAD.l; ly += 16; }
-      body += '<line x1="' + lx + '" x2="' + (lx + 16) + '" y1="' + (ly - 4) + '" y2="' + (ly - 4) + '" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 2) + '"/><text x="' + (lx + 20) + '" y="' + ly + '" font-size="10.5" fill="var(--ink-2, #334155)"' + (s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(s.label).length > 36 ? String(s.label).slice(0, 35) + '…' : s.label) + '</text>';
+      body += '<line' + (s.taranis ? ' class="pc-taranis-t"' : '') + ' x1="' + lx + '" x2="' + (lx + 22) + '" y1="' + (ly - 4) + '" y2="' + (ly - 4) + '" stroke="' + c + '" stroke-width="' + (s.taranis ? 3 : 2) + '"' + (s.dashed || s.median ? ' stroke-dasharray="6 4"' : s.dotted ? ' stroke-dasharray="2 3"' : '') + '/><text x="' + (lx + 28) + '" y="' + ly + '" font-size="10.5" fill="var(--ink-2, #334155)"' + (s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(s.label).length > 36 ? String(s.label).slice(0, 35) + '…' : s.label) + '</text>';
       lx += 215;
     });
     return { svg: frame(h, o.title, o.asOf, body, null, o.yLabel || 'Return (%)'), plotted: series.length, dropped: (o.series || []).length - series.length };
@@ -556,7 +562,7 @@
           const cx = X(p.v), name = p.short || shortName(p.label, 16), w = name.length * 5 + 6, x1 = cx - w / 2, x2 = cx + w / 2;
           const lvl = ['a1', 'b1', 'a2'].find(k => !lv[k].some(([l, r2]) => x1 < r2 && x2 > l)) || 'a1'; lv[lvl].push([x1, x2]);
           const ly = lvl === 'a1' ? y - 9 : lvl === 'b1' ? y + 17 : y - 20;
-          body += '<g class="pc-mark pc-dot" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + cx.toFixed(1) + '" cy="' + y + '" r="4.2" fill="var(--chart-1, #0E7490)" fill-opacity="0.85" stroke="var(--card, #fff)" stroke-width="1"/>'
+          body += '<g class="pc-mark pc-dot" data-peer="' + esc(p.id) + '" tabindex="0"><circle cx="' + cx.toFixed(1) + '" cy="' + y + '" r="4.2" fill="var(--chart-1, #0E7490)" fill-opacity="0.85"/>'
             + '<text x="' + cx.toFixed(1) + '" y="' + ly + '" font-size="9" text-anchor="middle" fill="var(--ink-2, #334155)">' + esc(name) + '</text>'
             + '<title>' + esc(p.label + ': ' + f(p.v)) + '</title></g>';
         }
@@ -564,7 +570,7 @@
       if (isNum(r.taranis)) {
         const tx = X(Number(r.taranis)), st = r.standing;
         const sub = !st ? '' : m === 'box' ? ORD(st.percentile) + ' percentile · ' + ['top', '2nd', '3rd', 'bottom'][st.quartile - 1] + ' quartile' : ORD(st.rank) + ' of ' + st.of;
-        body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 9) + ' L' + (tx + 8) + ' ' + y + ' L' + tx + ' ' + (y + 9) + ' L' + (tx - 8) + ' ' + y + ' Z" fill="' + TARANIS + '" stroke="var(--card, #fff)" stroke-width="1.3"/><title>' + esc('Taranis: ' + f(Number(r.taranis)) + (sub ? ', ' + sub : '')) + '</title></g>'
+        body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="M' + tx + ' ' + (y - 9) + ' L' + (tx + 8) + ' ' + y + ' L' + tx + ' ' + (y + 9) + ' L' + (tx - 8) + ' ' + y + ' Z" fill="' + TARANIS + '"/><title>' + esc('Taranis: ' + f(Number(r.taranis)) + (sub ? ', ' + sub : '')) + '</title></g>'
           + '<text x="' + (R + 14) + '" y="' + (y - 2) + '" font-size="11" font-weight="700" fill="' + TARANIS + '">Taranis ' + f(Number(r.taranis)) + '</text>'
           + (sub ? '<text class="pc-standing" x="' + (R + 14) + '" y="' + (y + 12) + '" font-size="9.5" fill="var(--ink-2, #334155)">' + esc(sub) + '</text>' : '');
       } else body += svgLabel(R + 14, y + 3, r.taranisNote || 'Taranis: no figure', { anchor: 'start', max: 26, size: 9.5, lh: 11, italic: true, fill: 'var(--ink-3, #6B7280)' });
@@ -574,7 +580,7 @@
     let lx = PAD.l, leg = '';
     if (anyBox) { leg += '<line x1="' + lx + '" x2="' + (lx + 30) + '" y1="' + (ly - 4) + '" y2="' + (ly - 4) + '" stroke="var(--ink-3, #6B7280)"/><text x="' + (lx + 34) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">5th to 95th percentile</text>'
       + '<rect x="' + (lx + 160) + '" y="' + (ly - 10) + '" width="20" height="11" rx="3" fill="var(--chart-1, #0E7490)" fill-opacity="0.16" stroke="var(--chart-1, #0E7490)" stroke-opacity="0.55"/><text x="' + (lx + 184) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">25th to 75th, line = median</text>'; lx += 330; }
-    if (anyT) { leg += '<path d="M' + (lx + 6) + ' ' + (ly - 10) + ' l6 6 l-6 6 l-6 -6 z" fill="' + TARANIS + '"/><text x="' + (lx + 16) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Taranis</text>'; lx += 70; }
+    if (anyT) { leg += '<path class="pc-taranis-t" d="M' + (lx + 6) + ' ' + (ly - 10) + ' l6 6 l-6 6 l-6 -6 z" fill="' + TARANIS + '"/><text x="' + (lx + 16) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Taranis</text>'; lx += 70; }
     leg += anyDots ? '<circle cx="' + (lx + 4) + '" cy="' + (ly - 4) + '" r="4" fill="var(--chart-1, #0E7490)" fill-opacity="0.85"/><text x="' + (lx + 12) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">A peer</text>'
       : '<circle cx="' + (lx + 4) + '" cy="' + (ly - 4) + '" r="3" fill="var(--chart-0, #475569)" fill-opacity="0.4"/><text x="' + (lx + 12) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">A peer</text>';
     body += '<g class="pc-legend">' + leg + '</g>';
@@ -593,7 +599,7 @@
     const cw = Math.max(14, (W - PAD.r - labelW - PAD.l + 50 - years.length * yearW) / periods.length), x0 = PAD.l - 50 + labelW;
     const vals = rows.flatMap(r => periods.map(p => r.cells.get(p))).filter(isNum).map(v => Math.abs(Number(v))).sort((a, b) => a - b);
     const cap = Math.max(0.02, vals.length ? vals[Math.floor((vals.length - 1) * 0.95)] : 0.1);
-    const fill = (v) => { const a = Math.min(1, Math.abs(v) / cap); return { c: v < 0 ? 'var(--bad, #B91C1C)' : 'var(--good, #1E8A4C)', o: (0.12 + 0.78 * a).toFixed(2), dark: a > 0.55 }; };
+    const fill = (v) => { const a = Math.min(1, Math.abs(v) / cap); return { c: v < 0 ? NEG : 'var(--good, #1E8A4C)', o: (0.12 + 0.78 * a).toFixed(2), dark: a > 0.55 }; };
     let body = '<defs><pattern id="pc-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--rule, #CBD5E1)" stroke-width="1.2"/></pattern></defs>';
     periods.forEach((p, j) => { body += '<text x="' + (x0 + j * cw + cw / 2) + '" y="' + (top - 6) + '" font-size="' + (cw < 26 ? 8.5 : 10) + '" text-anchor="middle" fill="var(--ink-3, #6B7280)">' + esc(monthLabel(p) + (j === 0 || p.slice(5) === '01' ? " '" + p.slice(2, 4) : '')) + '</text>'; });
     years.forEach((y, k) => { body += '<text x="' + (x0 + periods.length * cw + 8 + k * yearW + yearW / 2) + '" y="' + (top - 6) + '" font-size="10" font-weight="600" text-anchor="middle" fill="var(--ink-2, #334155)">' + esc(y) + '</text>'; });
@@ -617,7 +623,7 @@
     });
     const ly = h - 14;
     body += '<g class="pc-legend"><rect x="' + PAD.l + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="var(--good, #1E8A4C)" fill-opacity="0.7"/><text x="' + (PAD.l + 16) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Up</text>'
-      + '<rect x="' + (PAD.l + 46) + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="var(--bad, #B91C1C)" fill-opacity="0.7"/><text x="' + (PAD.l + 62) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Down (darker = larger; % in each cell)</text>'
+      + '<rect x="' + (PAD.l + 46) + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="' + NEG + '" fill-opacity="0.7"/><text x="' + (PAD.l + 62) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Down (darker = larger; % in each cell)</text>'
       + '<rect x="' + (PAD.l + 262) + '" y="' + (ly - 10) + '" width="12" height="12" rx="2" fill="url(#pc-hatch)" stroke="var(--rule, #CBD5E1)"/><text x="' + (PAD.l + 278) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">No figure stored</text>'
       + '<text x="' + (PAD.l + 380) + '" y="' + ly + '" font-size="10" fill="var(--ink-2, #334155)">Year: compounded; * = partial year</text></g>';
     return { svg: frame(h, o.title, o.asOf, body), plotted: rows.length, dropped: 0 };
@@ -677,5 +683,5 @@
   const meta = (fn) => (o) => { const r = fn(o); if (r && o && o.asOf && !r.asOf) r.asOf = o.asOf; return r; };
   return { niceTicks, countBars: meta(countBars), lines: meta(lines), boxWhisker: meta(boxWhisker), heatmap: meta(heatmap), rankedBars: meta(rankedBars), scatter: meta(scatter),
     histogram: meta(histogram), composition: meta(composition), coverage: meta(coverage), overTime: meta(overTime), monthlyBars: meta(monthlyBars), compareBars: meta(compareBars),
-    standing: meta(standing), SERIES, BUCKET_COLOURS, TARANIS_HEX, LIGHT, MIN_BOX, downloadPng, exportSvg, footLines, resolveVars, wrapLines, svgLabel, shortName, axisOf, logTicks, tickFmt };
+    standing: meta(standing), SERIES, MEDIAN, INDEX, NEG, BUCKET_COLOURS, TARANIS_HEX, LIGHT, MIN_BOX, downloadPng, exportSvg, footLines, resolveVars, wrapLines, svgLabel, shortName, axisOf, logTicks, tickFmt };
 });
