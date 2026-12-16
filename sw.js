@@ -1,5 +1,5 @@
 /* =========================================================================
-   Taranis Console ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â service worker
+   Taranis Console: service worker
    -------------------------------------------------------------------------
    This exists for one reason: a site is only installable as an app if it has
    one. It deliberately does as little as possible.
@@ -9,7 +9,7 @@
    goes to the network; the cache is only consulted when the network fails,
    which in practice means the person is on a plane or in a lift.
 
-   Nothing from the gateway or Supabase is ever cached ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â only the app shell
+   Nothing from the gateway or Supabase is ever cached; only the app shell
    (the HTML, the script, the icons).
    ========================================================================= */
 
