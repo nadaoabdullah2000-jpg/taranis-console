@@ -239,12 +239,52 @@
     });
   }
 
+  // ---- comparable peers, month by month (Stage 4, 17 Dec 2026) -----------------------------------------------------------
+  // The months Taranis has in [from, to] are the required months. A peer is comparable only when it has every one of them
+  // (a valid stored return for each); any other peer is left out with the reason (no monthly returns stored, missing months,
+  // an invalid month). The peer median of a month is the median of the comparable peers' returns that month (all of them have
+  // it, so n is the same every month); it needs minN funds. Totals compound the required months and are given only when
+  // Taranis has every month of the window (otherwise the months are not one continuous period). The median total is the
+  // median of the comparable funds' totals (the median fund), not the compounded monthly medians.
+  // o: { taranis: series, peers: [{ id, label, series }], from, to, minN } -> { periods, required, tMissing, rows, left, median,
+  //    medianTotal, medianWhy, taranisTotal, totalWhy }
+  function comparableMonths(o) {
+    const from = o.from, to = o.to, need = isNum(o.minN) ? o.minN : MIN_MEDIAN;
+    const periods = from && to && MONTH.test(from) && MONTH.test(to) && from <= to ? S.monthsBetween(from, to) : [];
+    const tc = cleanSeries(o.taranis), tAt = new Map(tc.months.map(m => [m.period, m.value]));
+    const required = periods.filter(p => tAt.has(p)), tMissing = periods.filter(p => !tAt.has(p));
+    const whole = required.length > 0 && !tMissing.length;
+    const out = { periods, required, tMissing, rows: [], left: [], median: [], medianTotal: null, medianWhy: null, taranis: tAt, taranisTotal: null, totalWhy: null };
+    if (!required.length) { out.totalWhy = 'Taranis has no monthly return stored in this window.'; out.medianWhy = out.totalWhy; return out; }
+    if (whole) out.taranisTotal = S.compound(required.map(p => tAt.get(p)));
+    else out.totalWhy = 'Taranis has no return stored for ' + listMonths(tMissing) + ': no total over the same months.';
+    for (const f of o.peers || []) {
+      const c = cleanSeries(f.series), at = new Map(c.months.map(m => [m.period, m.value]));
+      const inv = c.invalid.filter(x => required.includes(x.period)).map(x => x.period), miss = required.filter(p => !at.has(p) && !inv.includes(p));
+      if (!c.months.length && !c.invalid.length) { out.left.push({ id: f.id, label: f.label, kind: 'none', why: 'No monthly returns stored.' }); continue; }
+      if (inv.length) { out.left.push({ id: f.id, label: f.label, kind: 'invalid', months: inv, why: 'Invalid monthly return in ' + listMonths(inv) + '.' }); continue; }
+      if (miss.length) { out.left.push({ id: f.id, label: f.label, kind: 'missing', months: miss, why: (miss.length === required.length ? 'No return stored for ' : 'Missing ') + listMonths(miss) + '.' }); continue; }
+      out.rows.push({ id: f.id, label: f.label, values: new Map(required.map(p => [p, at.get(p)])), total: whole ? S.compound(required.map(p => at.get(p))) : null });
+    }
+    const n = out.rows.length;
+    if (n < need) out.medianWhy = 'Fewer than ' + need + ' comparable funds (' + n + '): no peer median.';
+    else {
+      out.median = required.map(p => ({ period: p, value: median(out.rows.map(r => r.values.get(p))), n }));
+      if (whole) out.medianTotal = median(out.rows.map(r => r.total));
+    }
+    return out;
+  }
+
   // ---- SVG -------------------------------------------------------------------------------------------------------------
   const W = 720, PAD = { l: 64, r: 16, t: 40, b: 48 };
   const TARANIS = 'var(--pc-taranis, #D97706)';
-  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #2563EB)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
+  // Stage 4: the same colour roles as peers-charts.js (Taranis orange; chosen funds violet, magenta, teal, plum, indigo-violet,
+  // rose; the peer median a dashed neutral; never a bucket colour or the index blue for a single fund)
+  const SERIES = ['var(--pc-s1, #7C3AED)', 'var(--pc-s2, #BE185D)', 'var(--pc-s3, #0E7490)', 'var(--pc-s4, #A21CAF)', 'var(--pc-s5, #5B21B6)', 'var(--pc-s6, #9F1239)'];
+  const MEDIAN = 'var(--pc-median, #1F2937)';
+  const BUCKET = { High: 'var(--bk-high, #047857)', Medium: 'var(--bk-medium, #0369A1)', Low: 'var(--bk-low, #64748B)' };
   const INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)';
-  const GOOD = 'var(--good, #1E8A4C)', BAD = 'var(--bad, #B91C1C)';
+  const GOOD = 'var(--good, #1E8A4C)', BAD = 'var(--pc-neg, #B42318)';
   function frame(h, title, asOf, body, yLabel) {
     return '<svg xmlns="http://www.w3.org/2000/svg" class="pc-svg pf-svg" viewBox="0 0 ' + W + ' ' + h + '" width="100%" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' + esc(title) + '">'
       + '<title>' + esc(title) + '</title>'
@@ -272,7 +312,7 @@
       return { svg: frame(110, title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="12.5" fill="' + INK2 + '">' + esc(o.emptyText || 'Nothing to draw: no fund has every month of this window.') + '</text>'), plotted: 0, dropped };
     }
     let fi = 0;
-    const lines = ser.map(s => ({ s, colour: s.taranis ? TARANIS : (s.colour || SERIES[fi++ % SERIES.length]), at: new Map(s.points.filter(p => isNum(p.value)).map(p => [p.period, p])) }));
+    const lines = ser.map(s => ({ s, colour: s.taranis ? TARANIS : s.median ? MEDIAN : (s.colour || SERIES[fi++ % SERIES.length]), at: new Map(s.points.filter(p => isNum(p.value)).map(p => [p.period, p])) }));
     // legend layout (wraps)
     const items = lines.map(l => ({ l, w: 34 + Math.min(40, String(l.s.label).length) * 6.2 }));
     const legRows = []; let row = [], used = 0;
@@ -293,7 +333,7 @@
     for (const l of lines) {
       let d = '', pen = false;
       periods.forEach((p, i) => { const pt = l.at.get(p); if (pt) { d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(pt.value).toFixed(1) + ' '; pen = true; } else pen = false; });
-      body += '<g class="pc-mark pf-line' + (l.s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(l.s.id) + '"><path d="' + d.trim() + '" fill="none" stroke="' + l.colour + '" stroke-width="' + (l.s.taranis ? 3 : 1.9) + '" stroke-linejoin="round"' + (l.s.dashed ? ' stroke-dasharray="6 4"' : '') + '/><title>' + esc(l.s.label) + '</title></g>';
+      body += '<g class="pc-mark pf-line' + (l.s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(l.s.id) + '"><path d="' + d.trim() + '" fill="none" stroke="' + l.colour + '" stroke-width="' + (l.s.taranis ? 3 : 1.9) + '" stroke-linejoin="round"' + (l.s.dashed || l.s.median ? ' stroke-dasharray="6 4"' : '') + '/><title>' + esc(l.s.label) + '</title></g>';
     }
     // hover bands: one per month, listing every line's value that month
     const bw = n === 1 ? R - L : (R - L) / (n - 1);
@@ -305,7 +345,7 @@
     // points
     for (const l of lines) periods.forEach((p, i) => {
       const pt = l.at.get(p); if (!pt) return;
-      body += '<circle class="pc-mark" data-peer="' + esc(l.s.id) + '" cx="' + X(i).toFixed(1) + '" cy="' + Y(pt.value).toFixed(1) + '" r="' + (l.s.taranis ? 3.2 : 2.4) + '" fill="' + l.colour + '"><title>' + esc(l.s.label + ', ' + mLabel(p) + ': ' + pct(pt.value) + (isNum(pt.n) ? ' (' + pt.n + ' funds this month)' : '')) + '</title></circle>';
+      body += '<circle class="pc-mark' + (l.s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(l.s.id) + '" cx="' + X(i).toFixed(1) + '" cy="' + Y(pt.value).toFixed(1) + '" r="' + (l.s.taranis ? 3.2 : 2.4) + '" fill="' + l.colour + '"><title>' + esc(l.s.label + ', ' + mLabel(p) + ': ' + pct(pt.value) + (isNum(pt.n) ? ' (' + pt.n + ' funds this month)' : '')) + '</title></circle>';
     });
     // the overall highest and lowest point, named
     let hiP = null, loP = null;
@@ -320,7 +360,7 @@
     legRows.forEach((r, ri) => {
       let x = L; const y = bottom + 34 + ri * 18;
       for (const it of r) {
-        body += '<g class="pc-mark" data-peer="' + esc(it.l.s.id) + '"><line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y - 4) + '" y2="' + (y - 4) + '" stroke="' + it.l.colour + '" stroke-width="' + (it.l.s.taranis ? 3 : 2) + '"' + (it.l.s.dashed ? ' stroke-dasharray="5 3"' : '') + '/>'
+        body += '<g class="pc-mark' + (it.l.s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(it.l.s.id) + '"><line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y - 4) + '" y2="' + (y - 4) + '" stroke="' + it.l.colour + '" stroke-width="' + (it.l.s.taranis ? 3 : 2) + '"' + (it.l.s.dashed || it.l.s.median ? ' stroke-dasharray="6 4"' : '') + '/>'
           + '<text x="' + (x + 28) + '" y="' + y + '" font-size="10.5" fill="' + INK2 + '"' + (it.l.s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(it.l.s.label).slice(0, 40)) + '</text><title>' + esc(it.l.s.label) + '</title></g>';
         x += it.w + 10;
       }
@@ -383,7 +423,7 @@
     + '.pf-ctl select:disabled{opacity:.55}.pf-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}.pf-seg button{border:0;background:var(--card);color:var(--ink-2);padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}'
     + '.pf-seg button.on{background:color-mix(in srgb,var(--ink-2) 16%,var(--card));color:var(--ink);font-weight:650}.pf-seg button:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:-2px}'
     + '.pf-note{font-size:12.5px;line-height:1.5;color:var(--ink-2);margin:6px 0 10px}.pf-note ul{margin:4px 0 0;padding-left:18px}'
-    + '.pf-warn{border:1px solid var(--rule);border-left:3px solid var(--signal,#946500);background:var(--signal-soft,#FAF0DA);color:var(--ink);border-radius:8px;padding:9px 12px;margin:0 0 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}'
+    + '.pf-warn{border:1px solid var(--rule);border-left:3px solid var(--ink-3);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 12px;margin:0 0 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}'
     + '.pf-mt .pz-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}.pf-svg{display:block;max-width:100%;height:auto}'
     + '.pf-sub{font-size:14px;font-weight:650;margin:16px 0 8px;color:var(--ink)}'
     + '.pf-table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}.pf-table th,.pf-table td{padding:6px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card))}'
@@ -394,7 +434,19 @@
     + '.pf-table tr.pf-cum td{border-top:2px solid var(--rule);font-weight:650}.pf-na{color:var(--ink-3);font-style:italic;cursor:help}'
     + '.pf-tag{display:inline-block;font-size:9.5px;font-weight:700;line-height:13px;padding:0 3px;margin-left:4px;border-radius:3px;border:1px solid currentColor;text-decoration:none;color:var(--ink-3);cursor:help;vertical-align:1px}'
     + '.pf-tag.pf-r{color:var(--ink-2)}.pf-two{display:flex;flex-direction:column;align-items:flex-end;gap:2px}'
-    + '@media (max-width:640px){.pf-ctl{gap:8px 12px}.pf-ctl label{flex-wrap:wrap}.pf-ctl select{max-width:calc(100vw - 60px)}.pf-table{font-size:12px}.pf-table th,.pf-table td{padding:5px 5px}}';
+    // Stage 4 (17 Dec 2026): the comparable-peers table, compact; the method behind an "i"; flat (no shadows)
+    + '.pf-mt-head{display:flex;align-items:center;gap:8px;margin:16px 0 4px}.pf-mt-head .pf-sub{margin:0}.pf-mt-count{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;line-height:1.45}'
+    + '.pf-i{position:relative;display:inline-block}.pf-i>summary{list-style:none;cursor:help;width:18px;height:18px;border-radius:50%;border:1px solid var(--ink-3);color:var(--ink-2);font:italic 600 11px/16px Georgia,serif;text-align:center}.pf-i>summary::-webkit-details-marker{display:none}'
+    + '.pf-i>summary:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pf-i-pop{position:absolute;z-index:20;left:0;top:24px;width:min(420px,calc(100vw - 40px));background:var(--card);color:var(--ink);border:1px solid var(--ink-3);border-radius:8px;padding:8px 12px;font-size:12px;line-height:1.45;box-shadow:none}'
+    + '.pf-i-pop ul{margin:4px 0 0;padding-left:16px}.pf-i-pop li{margin:2px 0}'
+    + '.pf-cmp{width:auto;min-width:100%;font-size:12px}.pf-cmp th,.pf-cmp td{padding:4px 6px}.pf-cmp .pf-fund{max-width:240px;min-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}.pf-cmp td.pf-basis,.pf-cmp th.pf-basis{text-align:center;padding:4px 2px;width:22px}'
+    + '.pf-cmp .pf-fund .pz-open{font-weight:500;color:var(--ink);max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;display:inline-block}.pf-cmp .pf-fund .pz-badge,.pf-cmp .pf-fund .chip{margin-left:6px;font-size:10px}'
+    + '.pf-cmp tr.pf-row-t th,.pf-cmp tr.pf-row-t td{font-weight:650;border-bottom:1px solid var(--rule)}.pf-cmp tr.pf-row-t th.pf-fund{color:var(--pc-taranis,#D97706);box-shadow:inset 3px 0 0 var(--pc-taranis,#D97706)}'
+    + '.pf-cmp tr.pf-row-med th,.pf-cmp tr.pf-row-med td{border-bottom:2px solid var(--rule)}.pf-medkey{display:inline-block;width:16px;height:0;border-top:2px dashed var(--pc-median,#1F2937);vertical-align:middle;margin-right:6px}'
+    + '.pf-cmp tr.pf-band th{text-align:left;font-size:11px;font-weight:600;color:var(--ink-3);background:var(--card);text-transform:uppercase;letter-spacing:.04em}.pf-off{font-size:11px;font-weight:500;color:var(--ink-2)}.pf-none{text-align:left!important;color:var(--ink-3);font-style:italic}'
+    + '.pf-cmp td.pf-miss{color:var(--ink-3);text-align:center}.pf-mt-foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start;margin:6px 0 0;font-size:12.5px}.pf-left summary{cursor:pointer;color:var(--ink-2);font-weight:600}.pf-left ul{margin:4px 0;padding-left:18px;max-height:220px;overflow:auto}.pf-left li{overflow-wrap:anywhere}'
+    + '.pf-bk{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}.pf-bk-none{border:1px dashed var(--ink-3);width:6px;height:6px}.pf-cmp .pf-tag{font-size:8.5px;line-height:11px;margin-left:3px}.pf-mt-scroll{max-width:100%}'
+    + '@media (max-width:640px){.pf-cmp .pf-fund{min-width:110px;max-width:130px}.pf-cmp .pf-fund .pz-open{max-width:120px}.pf-cmp .pf-fund .pz-badge{display:none}.pf-i-pop{position:fixed;left:16px;right:16px;top:auto;width:auto}.pf-ctl{gap:8px 12px}.pf-ctl label{flex-wrap:wrap}.pf-ctl select{max-width:calc(100vw - 60px)}.pf-table{font-size:12px}.pf-table th,.pf-table td{padding:5px 5px}}';
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('pf-css')) return;
     const s = document.createElement('style'); s.id = 'pf-css'; s.textContent = CSS; document.head.appendChild(s);
@@ -438,7 +490,8 @@
     const rescaleFrom = g.rescale ? g.rescaleFrom : null, start = rescaleFrom || win.from, periods = S.monthsBetween(start, win.to);
 
     host.appendChild(el('div', { class: 'pf-ctl' },
-      checkEl('Peer median line', g.showMedian && !noPeer, (v) => { g.showMedian = v; redraw(); }, noPeer, noPeer ? 'Needs peers\' monthly returns' : 'Median of the peers\' monthly returns each month (at least ' + MIN_MEDIAN + ' funds), compounded'),
+      checkEl('Peer median line', g.showMedian && !noPeer, (v) => { g.showMedian = v; redraw(); }, noPeer, noPeer ? 'Needs peers\' monthly returns' : 'Each month, the median of the cumulative returns of the selected funds with every month of the window (at least ' + MIN_MEDIAN + ' funds)'),
+      !ids.length && ctx.bucketOf ? checkEl('Bucket medians', g.bucketMedians !== false && !noPeer, (v) => { g.bucketMedians = v; redraw(); }, noPeer, 'One median line per TMS bucket (High, Medium, Low), in the bucket\'s colour, when the selection spans several buckets') : null,
       checkEl('Re-scale to 0% at the start of the window', g.rescale, (v) => { g.rescale = v; redraw(); }),
       selectEl('Start at', winMonths.slice(0, -1).concat(winMonths.length === 1 ? winMonths : []).map(p => [p, mLabel(p)]), g.rescaleFrom, (v) => { g.rescaleFrom = v; redraw(); }, !g.rescale)));
     if (noPeer) host.appendChild(noPeerNote(A));
@@ -452,75 +505,97 @@
     });
     if (g.showMedian && !noPeer) {
       const med = medianGrowth({ seriesList: universe.map(id => seriesOf(A, id)), from: win.from, to: win.to, rescaleFrom });
-      if (med.path) series.push({ id: 'peer-median', label: 'Peer median (' + med.funds + ' funds)', dashed: true, colour: 'var(--ink-3, #64748b)', points: med.path });
+      if (med.path) series.push({ id: 'peer-median', label: 'Peer median (' + med.complete + ' funds with every month)', median: true, points: med.path });
       else left.push(['Peer median', med.why]);
+    }
+    // Stage 4: without chosen funds, a median line per bucket in the bucket's colour, when the selection spans several buckets
+    if (g.bucketMedians !== false && !ids.length && !noPeer && ctx.bucketOf) {
+      const groups = new Map();
+      for (const id of universe) { const b = ctx.bucketOf(id); if (BUCKET[b]) { if (!groups.has(b)) groups.set(b, []); groups.get(b).push(id); } }
+      if (groups.size > 1) for (const b of Object.keys(BUCKET)) {
+        if (!groups.has(b)) continue;
+        const m = medianGrowth({ seriesList: groups.get(b).map(id => seriesOf(A, id)), from: win.from, to: win.to, rescaleFrom });
+        if (m.path) series.push({ id: 'bucket-' + b, label: b + ' median (' + m.complete + ')', colour: BUCKET[b], points: m.path });
+        else left.push([b + ' median', m.why]);
+      }
     }
     const span = mLabel(start) + (start === win.to ? '' : ' to ' + mLabel(win.to));
     host.appendChild(A.chartBox('Growth', growthChart({ periods, series, title: 'Cumulative return, ' + span + (g.rescale ? ' (re-based to 0% at ' + mLabel(start) + ')' : ''), asOf: mLabel(win.to),
       emptyText: 'Nothing to draw for ' + span + ': no fund has every month of the window.' }),
     'Compounded month by month (C). A line is drawn only for a fund with every month of the window and at least ' + MIN_MONTHS + ' months; missing months are never filled. Hover a month to see every line.'));
     if (left.length) host.appendChild(el('div', { class: 'pf-note', role: 'note' }, el('b', null, 'Not drawn'), el('ul', null, left.map(([n, w]) => el('li', null, n + ': ' + w)))));
-    host.appendChild(monthlyTable(A, ids, universe, win, noPeer, redraw));
+    host.appendChild(comparableTable(A, ctx, win, redraw));
   }
 
-  function monthlyTable(A, ids, universe, win, noPeer, redraw) {
-    const t = ST.table, wrap = el('section', { class: 'pf-mt', 'aria-label': 'Monthly returns table' });
-    const fundIds = ['taranis'].concat(noPeer ? [] : ids.filter(id => hasMonths(A, id)));
-    if (!fundIds.includes(t.fund)) t.fund = 'taranis';
-    if (!t.cmp) t.cmp = [noPeer ? '' : 'median', ''];
-    const cmpOpts = [['', 'None']].concat(noPeer ? [] : [['median', 'Peer median']]).concat(fundIds.filter(id => id !== t.fund).map(id => [id, nameOf(A, id)]));
-    t.cmp = t.cmp.map(c => (cmpOpts.some(o => o[0] === c) ? c : ''));
-    wrap.appendChild(el('h3', { class: 'pf-sub' }, 'Monthly returns'));
-    wrap.appendChild(el('div', { class: 'pf-ctl' },
-      selectEl('Fund', fundIds.map(id => [id, nameOf(A, id)]), t.fund, (v) => { t.fund = v; redraw(); }),
-      selectEl('Compare with', cmpOpts, t.cmp[0], (v) => { t.cmp[0] = v; redraw(); }, noPeer && fundIds.length < 2),
-      selectEl('and', cmpOpts, t.cmp[1], (v) => { t.cmp[1] = v; redraw(); }, noPeer && fundIds.length < 2)));
-    let medSeries = null;
-    const src = (id) => {
-      if (id !== 'median') return seriesOf(A, id);
-      if (!medSeries) medSeries = medianMonthly(universe.map(u => seriesOf(A, u)), null, MIN_MEDIAN);
-      return medSeries;
-    };
-    const opts = { from: win.from, to: win.to };
-    const main = { id: t.fund, label: nameOf(A, t.fund), yt: yearTable(src(t.fund), opts) };
-    const cmps = [...new Set(t.cmp.filter(Boolean))].map(id => ({ id, label: nameOf(A, id), yt: yearTable(src(id), opts) }));
-    const cols = [main].concat(cmps);
-    const bench = A.data().bench || {}, refM = S.toMonth(bench.period), T = A.taranis() || {}, ofYtd = T.values && T.values.ytd;
-    const ytdBasis = (T.b && T.b.ytd_basis) || (T.bases && T.bases.ytd) || 'Stated';
-    if (!main.yt.rows.length) { wrap.appendChild(empty('No monthly returns stored', main.label + ' has no monthly returns yet.')); return wrap; }
-    const valTd = (v, cls, title) => el('td', { class: [cls || '', v > 0 ? 'pos' : v < 0 ? 'neg' : ''].join(' ').trim() || null, title: title || null }, pct(v, 2));
-    const totalTd = (c, year) => {
-      const r = c.yt.rows.find(x => x.year === year);
-      const calc = r && isNum(r.total) ? el('span', { title: (r.totalLabel === year ? year + ', 12 months compounded' : r.totalLabel + ' ' + year + ', compounded') }, pct(r.total, 2), ' ', r.totalLabel !== year ? el('small', null, r.totalLabel) : null, tagEl('c')) : naEl(r ? r.totalWhy : 'No months stored in ' + year + '.');
-      if (c.id === 'taranis' && refM && refM.slice(0, 4) === year && S.isNum(ofYtd)) {
-        return el('td', { class: 'pf-tot' }, el('div', { class: 'pf-two' }, calc, el('span', { title: 'Official YTD to ' + mLabel(refM) + ' (' + ytdBasis + '). Shown as stated; the months are never adjusted to match it.' }, pct(Number(ofYtd), 2), ' ', el('small', null, 'official'), tagEl('r', 'Reported: official YTD to ' + mLabel(refM)))));
-      }
-      return el('td', { class: 'pf-tot' + (r && isNum(r.total) ? (r.total < 0 ? ' neg' : ' pos') : '') }, calc);
-    };
-    const head = el('tr', null, el('th', { scope: 'col' }, 'Year'), MON.map(m => el('th', { scope: 'col' }, m)), cols.map(c => el('th', { scope: 'col', title: c.label + ': year total, compounded' }, c.label.length > 22 ? c.label.slice(0, 21) + '…' : c.label)));
+  // The monthly returns of Taranis, the peer median and every comparable peer (Stage 4, 17 Dec 2026): one row each, one column
+  // per month of the window, then the total. Only peers with every month Taranis has are listed (comparableMonths); the others
+  // are counted and named with the reason. The peers are those of the page's current selection (categories, single funds,
+  // "only the funds in the comparison"): ctx.universeIds. Each figure is tagged R (reported) or C (calculated here).
+  const TABLE_ROWS = 12;
+  function infoTip(label, items) {
+    const d = el('details', { class: 'pf-i' });
+    d.append(el('summary', { 'aria-label': label, title: label }, 'i'), el('div', { class: 'pf-i-pop', role: 'note' }, el('b', null, label), el('ul', null, items.map(t => el('li', null, t)))));
+    return d;
+  }
+  function comparableTable(A, ctx, win, redraw) {
+    const t = ST.table, wrap = el('section', { class: 'pf-mt', 'aria-label': 'Monthly returns: Taranis, the peer median and comparable peers' });
+    const universe = [...new Set(ctx.universeIds || [])].filter(id => id !== 'taranis'), chosen = new Set(ctx.chosenIds || []);
+    const byId = (A.data() && A.data().byId) || new Map();
+    const cm = comparableMonths({ taranis: seriesOf(A, 'taranis'), peers: universe.map(id => ({ id, label: nameOf(A, id), series: seriesOf(A, id) })), from: win.from, to: win.to });
+    const span = mLabel(win.from) + (win.from === win.to ? '' : ' to ' + mLabel(win.to));
+    const T = A.taranis() || {}, refM = S.toMonth((A.data().bench || {}).period), ofYtd = T.values && T.values.ytd, ytdBasis = (T.b && T.b.ytd_basis) || (T.bases && T.bases.ytd) || 'stated';
+    const officialFits = S.isNum(ofYtd) && refM && win.to === refM && win.from === refM.slice(0, 4) + '-01';
+    const left = cm.left, nNone = left.filter(x => x.kind === 'none').length, nMiss = left.filter(x => x.kind === 'missing').length, nInv = left.filter(x => x.kind === 'invalid').length;
+    wrap.appendChild(el('div', { class: 'pf-mt-head' }, el('h3', { class: 'pf-sub' }, 'Monthly returns: Taranis, the peer median and comparable peers'),
+      infoTip('How this table is built', [
+        'Comparable peers: the funds of the current selection (categories, single funds left in or out) that have a stored return for every month Taranis has in ' + span + '. Any other fund is left out and counted below, never filled in.',
+        'R = reported: the monthly return as the source gives it (Taranis\'s own figures; the peers\' stored monthly returns). C = calculated here.',
+        'Peer median (C): for each month, the median of the comparable peers\' returns that month; needs at least ' + MIN_MEDIAN + ' funds. Its total is the median of the funds\' totals, not the compounded monthly medians.',
+        'Totals (C) compound the months: (1 + r1)(1 + r2)… − 1, never added up. A total is given only when Taranis has every month of the window.',
+        officialFits ? 'Taranis\'s official YTD (R, ' + ytdBasis + ') is shown as stated under its compounded total; the months are never adjusted to match it.' : 'Taranis\'s official YTD is shown only when the window is the year to its reporting month.',
+        'A month with no stored return shows "–" (hover for the reason); it is never read as 0. A stored 0.0% is a figure.'])));
+    if (!cm.required.length) { wrap.appendChild(empty('No monthly returns', 'Taranis has no monthly return stored for ' + span + '.')); return wrap; }
+    // the count line: who is in, who is left out and why
+    wrap.appendChild(el('p', { class: 'pf-mt-count', role: 'status' }, el('b', null, cm.rows.length + ' of ' + universe.length), ' funds in the selection have every month Taranis has (' + cm.required.length + ' month' + (cm.required.length === 1 ? '' : 's') + ', ' + span + ').',
+      left.length ? ' ' + left.length + ' left out: ' + [nMiss && nMiss + ' with missing months', nNone && nNone + ' with no monthly returns stored', nInv && nInv + ' with an invalid month'].filter(Boolean).join(', ') + '.' : '',
+      cm.tMissing.length ? ' Taranis has no return for ' + listMonths(cm.tMissing) + '.' : ''));
+    const cols = cm.periods;
+    const tag = (k, title) => tagEl(k, title);
+    const cellOf = (v, title, kind) => (isNum(v) ? el('td', { class: v > 0 ? 'pos' : v < 0 ? 'neg' : null, title, 'data-basis': kind }, pct(v, 1)) : el('td', { class: 'pf-miss', title, 'data-basis': 'na' }, '–'));
+    const head = el('tr', null, el('th', { scope: 'col', class: 'pf-fund' }, 'Fund'), el('th', { scope: 'col', class: 'pf-basis', title: 'R = reported, C = calculated here' }, ''),
+      cols.map(p => el('th', { scope: 'col' }, shortMonth(p))), el('th', { scope: 'col', class: 'pf-tot', title: 'Compounded over ' + span + ' (C)' }, 'Total'));
     const tb = el('tbody');
-    for (const r of main.yt.rows) {
-      const tr = el('tr', null, el('th', { scope: 'row' }, r.year));
-      for (let m = 1; m <= 12; m++) {
-        const p = ym(r.year, m);
-        if (r.invalid[m]) tr.appendChild(el('td', { class: 'pf-inv', title: mLabel(p) + ': ' + (isNum(r.invalid[m].value) ? pct(r.invalid[m].value, 2) + ' stored. ' : '') + r.invalid[m].why + '. Not used in any total.' }, 'invalid'));
-        else if (r.months[m] === null) tr.appendChild(el('td', { class: 'pf-miss', title: 'No return stored for ' + mLabel(p) + (p > main.yt.latest ? ' (after the latest stored month)' : '') + '. Never read as 0.' }, ''));
-        else tr.appendChild(valTd(r.months[m], null, main.label + ', ' + mLabel(p) + ': ' + pct(r.months[m], 2) + (t.fund === 'median' ? ' (median)' : '')));
-      }
-      for (const c of cols) tr.appendChild(totalTd(c, r.year));
-      tb.appendChild(tr);
+    // Taranis
+    const tTot = isNum(cm.taranisTotal) ? el('span', { title: 'Compounded from Taranis\'s ' + cm.required.length + ' monthly returns, ' + span }, pct(cm.taranisTotal, 1), tag('c')) : naEl(cm.totalWhy);
+    tb.appendChild(el('tr', { class: 'pf-row-t', 'data-row': 'taranis' }, el('th', { scope: 'row', class: 'pf-fund' }, 'Taranis'), el('td', { class: 'pf-basis' }, tag('r', 'Reported monthly returns')),
+      cols.map(p => cellOf(cm.taranis.get(p), 'Taranis, ' + mLabel(p) + ': ' + (cm.taranis.has(p) ? pct(cm.taranis.get(p), 2) + ' (reported)' : 'no return stored'), 'r')),
+      el('td', { class: 'pf-tot' }, el('div', { class: 'pf-two' }, tTot, officialFits ? el('span', { class: 'pf-off', title: 'Official YTD to ' + mLabel(refM) + ' (' + ytdBasis + '), as stated' }, pct(Number(ofYtd), 2), ' official', tag('r', 'Reported: official YTD')) : null))));
+    // peer median
+    const medAt = new Map(cm.median.map(m => [m.period, m]));
+    tb.appendChild(el('tr', { class: 'pf-row-med', 'data-row': 'median' }, el('th', { scope: 'row', class: 'pf-fund' }, el('span', { class: 'pf-medkey', 'aria-hidden': 'true' }), 'Peer median', el('small', null, cm.median.length ? ' n = ' + cm.rows.length : '')),
+      el('td', { class: 'pf-basis' }, tag('c', 'Calculated here: the median of the comparable peers each month')),
+      cols.map(p => { const m = medAt.get(p); return cellOf(m ? m.value : null, m ? 'Peer median, ' + mLabel(p) + ': ' + pct(m.value, 2) + ' (median of ' + m.n + ' funds, calculated)' : (cm.medianWhy || 'Taranis has no return for ' + mLabel(p) + ': the month is not compared.'), 'c'); }),
+      el('td', { class: 'pf-tot' }, isNum(cm.medianTotal) ? el('span', { title: 'Median of the ' + cm.rows.length + ' comparable funds\' totals' }, pct(cm.medianTotal, 1), tag('c')) : naEl(cm.medianWhy || cm.totalWhy))));
+    // the comparable peers: chosen funds first, then by total (highest first)
+    const rows = cm.rows.slice().sort((a, b) => (chosen.has(b.id) - chosen.has(a.id)) || ((isNum(b.total) ? b.total : -Infinity) - (isNum(a.total) ? a.total : -Infinity)) || String(a.label).localeCompare(String(b.label)));
+    const shown = t.all ? rows : rows.slice(0, TABLE_ROWS);
+    if (rows.length) tb.appendChild(el('tr', { class: 'pf-band' }, el('th', { scope: 'rowgroup', colspan: String(cols.length + 3) }, 'Comparable peers (' + rows.length + ')' + (chosen.size ? ', funds in the comparison first' : '') + ', then by total')));
+    for (const r of shown) {
+      const p = byId.get(r.id) || {};
+      tb.appendChild(el('tr', { 'data-row': r.id }, el('th', { scope: 'row', class: 'pf-fund', title: r.label + (p.manager ? ' (' + p.manager + ')' : '') },
+        BUCKET[p.bucket] ? el('i', { class: 'pf-bk', style: 'background:' + BUCKET[p.bucket], title: 'TMS bucket: ' + p.bucket, 'aria-label': p.bucket + ' bucket' }) : el('i', { class: 'pf-bk pf-bk-none', title: 'Not classified', 'aria-label': 'Not classified' }),
+        A.openDrawer ? el('button', { type: 'button', class: 'pz-open', onclick: () => A.openDrawer(r.id) }, r.label) : r.label),
+        el('td', { class: 'pf-basis' }, tag('r', 'Reported monthly returns (stored)')),
+        cols.map(pp => cellOf(r.values.has(pp) ? r.values.get(pp) : null, r.label + ', ' + mLabel(pp) + ': ' + (r.values.has(pp) ? pct(r.values.get(pp), 2) + ' (reported)' : 'Taranis has no return for this month: not compared'), 'r')),
+        el('td', { class: 'pf-tot' + (isNum(r.total) ? (r.total < 0 ? ' neg' : ' pos') : '') }, isNum(r.total) ? el('span', { title: 'Compounded over ' + span }, pct(r.total, 1), tag('c')) : naEl(cm.totalWhy))));
     }
-    const cu = el('tr', { class: 'pf-cum' }, el('th', { scope: 'row', colspan: '13' }, 'Cumulative, ' + mLabel(win.from) + ' to ' + mLabel(win.to)));
-    for (const c of cols) {
-      const v = c.yt.cumulative;
-      cu.appendChild(isNum(v.value) ? el('td', { class: 'pf-tot ' + (v.value < 0 ? 'neg' : 'pos'), title: c.label + ', ' + v.label + ' (compounded)' }, pct(v.value, 2), tagEl('c')) : el('td', { class: 'pf-tot' }, naEl(v.why)));
-    }
-    tb.appendChild(cu);
-    wrap.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pf-table' }, el('thead', null, head), tb)));
-    const inv = cols.flatMap(c => c.yt.invalid.map(x => c.label + ' ' + mLabel(x.period)));
-    wrap.appendChild(el('p', { class: 'pf-note' }, 'Year totals compound the months (C) and need all 12; the current year shows "YTD to <month>" when every month from January is stored. A blank cell means no return is stored; 0.00% is shown only when 0 is stored.'
-      + (main.id === 'taranis' || cmps.some(c => c.id === 'taranis') ? ' Taranis\'s official YTD (R) is shown as stated next to the compounded figure; the months are never adjusted.' : '')
-      + (inv.length ? ' Invalid months left out: ' + inv.join(', ') + '.' : '')));
+    if (!rows.length) tb.appendChild(el('tr', null, el('td', { colspan: String(cols.length + 3), class: 'pf-none' }, 'No fund in the selection has every month Taranis has in ' + span + '.')));
+    wrap.appendChild(el('div', { class: 'pz-scroll pf-mt-scroll' }, el('table', { class: 'pf-table pf-cmp' }, el('thead', null, head), tb)));
+    const more = el('div', { class: 'pf-mt-foot' });
+    if (rows.length > TABLE_ROWS) more.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { t.all = !t.all; redraw(); } }, t.all ? 'Show the first ' + TABLE_ROWS : 'Show all ' + rows.length + ' comparable funds'));
+    if (left.length) more.appendChild(el('details', { class: 'pf-left' }, el('summary', null, left.length + ' left out, and why'),
+      el('ul', null, left.slice().sort((a, b) => a.kind.localeCompare(b.kind) || String(a.label).localeCompare(String(b.label))).map(x => el('li', null, el('b', null, x.label), ': ' + x.why)))));
+    if (more.childNodes.length) wrap.appendChild(more);
     return wrap;
   }
 
@@ -552,7 +627,7 @@
     const latest = [...cleanSeries(a).months, ...(b ? cleanSeries(b).months : [])].map(m => m.period).sort().pop();
     host.appendChild(A.chartBox('Performance heatmap', perfHeatmap({ rows, mode: h.mode, diff: kind === 'd', title, asOf: latest ? mLabel(latest) : '',
       emptyText: kind === 'd' ? 'No month where both have a return.' : 'No monthly returns stored for ' + aLabel + '.' }),
-    'Totals compound the ' + (h.mode === 'Q' ? 'quarters\' months' : 'months') + ' (C) and need every month; a difference is shown only for months both have. Hatched: not stored (hover for the reason).'));
+    'Totals compound the ' + (h.mode === 'Q' ? 'quarters\' months' : 'months') + ' (C) and need every month; a difference is shown only for months both have. Hatched: not stored (hover for the reason).', ctx.tipAll ? { tipAll: true } : undefined));
     const cov = (label, s) => {
       const c = cleanSeries(s), ms = c.months;
       if (!ms.length && !c.invalid.length) return label + ': no monthly returns stored.';
@@ -564,5 +639,5 @@
   }
 
   return { MIN_MONTHS, MIN_MEDIAN, MAX_FUNDS, cleanSeries, invalidMonths, invalidFromApi, medianMonthly, compoundPath, growthSeries, medianGrowth,
-    yearTable, quarterize, diffSeries, heatmapRows, growthChart, perfHeatmap, renderGrowth, renderPerfHeatmap, fmtPct: pct, _state: ST };
+    yearTable, quarterize, diffSeries, comparableMonths, heatmapRows, growthChart, perfHeatmap, renderGrowth, renderPerfHeatmap, fmtPct: pct, _state: ST };
 });
