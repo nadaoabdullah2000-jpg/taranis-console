@@ -19,7 +19,7 @@ const PEERS = [tms('a', 16), tms('b', 100), wi('c', 499.9), tms('d', 500, { buck
   wi('g', 4999), tms('h', 5000), wi('i', 12000, { bucket: 'Medium' }), fund('j'), fund('k', { bucket: 'Low' }), tms('l', 250, { aum_wi: 900, aum_wi_as_of: '2026-11-30' })];
 
 test('band edges 100 / 500 / 1000 / 5000 land in exactly one band, the card\'s rule', () => {
-  for (const v of [0, 0.1, 16.6, 99.999, 100, 100.001, 499.99, 500, 999.99, 1000, 4999.99, 5000, 5000.01, 250000]) {
+  for (const v of [0, 0.1, 21.4, 99.999, 100, 100.001, 499.99, 500, 999.99, 1000, 4999.99, 5000, 5000.01, 250000]) {
     const inBands = PA.BANDS.filter(b => v >= b.lo && v < b.hi);
     assert.equal(inBands.length, 1, 'value ' + v);
     assert.equal(labelOf(PA.bandOf(v)), cardBand(v), 'value ' + v);
@@ -62,13 +62,13 @@ test('no AUM -> noAum list, never in a band, never drawn', () => {
 });
 
 test('card counts always equal the tiles per band (and Taranis is drawn but not counted)', () => {
-  const taranis = { aum: 16.6, aumAsOf: '2023-12-31' };
+  const taranis = { aum: 21.4, aumAsOf: '2024-06-30' };
   for (const opts of [{}, { buckets: ['High'] }, { sources: 'TMS' }, { sources: ['WI'] }, { buckets: ['n/a', 'Low'], sources: 'TMS' }]) {
     const { rows } = PA.aumRows(PEERS, opts), bc = PA.bandCounts(rows);
     let total = 0;
     for (const b of PA.BANDS) {
       const res = PA.aumTiles({ rows, taranis, band: b.key, refDate: '2026-11' });
-      const tInBand = PA.bandOf(16.6) === b.key ? 1 : 0;
+      const tInBand = PA.bandOf(21.4) === b.key ? 1 : 0;
       assert.equal(countPeers(res.svg) - tInBand, bc.counts[b.key], JSON.stringify(opts) + ' ' + b.key);
       assert.equal(res.svg.includes('data-peer="taranis"'), !!tInBand);
       total += bc.counts[b.key];
@@ -125,12 +125,12 @@ test('source and bucket filters change counts and median', () => {
 
 test('Taranis line: computed rank and percentile, or null with a reason', () => {
   const { rows } = PA.aumRows(PEERS, {});
-  const tl = PA.taranisLine(16.6, rows);
+  const tl = PA.taranisLine(21.4, rows);
   assert.deepEqual(tl.standing, { rank: 10, of: 11, n: 10, percentile: 10, band: 'u100' });
-  assert.match(PA.taranisText(16.6, tl), /^Taranis: 16\.6m, 10 of 11 .*10th percentile/);
+  assert.match(PA.taranisText(21.4, tl), /^Taranis: 21\.4m, 10 of 11 .*10th percentile/);
   const none = PA.taranisLine(null, rows);
   assert.equal(none.standing, null); assert.match(none.why, /no AUM/);
-  const empty = PA.taranisLine(16.6, []);
+  const empty = PA.taranisLine(21.4, []);
   assert.equal(empty.standing, null); assert.match(empty.why, /No fund/);
   assert.match(PA.taranisText(null, none), /^Taranis: not placed\./);
   // Taranis without AUM: no Taranis tile

@@ -55,7 +55,7 @@ test('round tick labels on ranked bars, scatter (linear and log) and histogram',
   const rows = [0.111, 0.246, -0.031, 0.077].map((v, i) => ({ id: 'f' + i, name: 'F' + i, v, aum: [12, 340, 2900, 75][i] }));
   for (const svg of [C.rankedBars({ rows, valueKey: 'v', labelKey: 'name', idKey: 'id', title: 'R' }).svg,
     C.scatter({ rows, xKey: 'aum', yKey: 'v', idKey: 'id', labelKey: 'name', logX: true, xFmt: 'm', title: 'S' }).svg,
-    C.histogram({ values: rows.map(r => r.v), taranis: -0.147, title: 'H' }).svg]) {
+    C.histogram({ values: rows.map(r => r.v), taranis: -0.118, title: 'H' }).svg]) {
     const t = ticksOf(svg); assert.ok(t.length >= 3, 'ticks drawn');
     for (const x of t) assert.match(x, ROUND, 'not a round tick: ' + x);
   }
@@ -65,7 +65,7 @@ test('drawdown axis: negative values, 0 at the right end; quadrants, medians and
   const rows = [-0.35, -0.12, -0.22, -0.05].map((x, i) => ({ id: 'f' + i, name: 'Fund ' + i, x, y: [0.1, 0.3, -0.05, 0.2][i], b: ['High', 'Low', 'High', 'Low'][i] }));
   const r = C.scatter({ rows, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'b', refX: -0.17, refY: 0.15, better: 'Better ↗', labels: 'auto',
     quadrants: { tr: 'Higher return, smaller drawdown', tl: 'Higher return, deeper drawdown', br: 'Lower return, smaller drawdown', bl: 'Lower return, deeper drawdown' },
-    taranis: { x: -0.3499, y: -0.0907 }, title: 'YTD vs max drawdown' });
+    taranis: { x: -0.2752, y: -0.0542 }, title: 'YTD vs max drawdown' });
   const xt = [...r.svg.matchAll(/class="pc-tick" x="([\d.]+)" y="[\d.]+" font-size="10" text-anchor="middle"[^>]*>([^<]+)</g)].map(m => [Number(m[1]), m[2]]);
   const last = xt.reduce((a, b) => (b[0] > a[0] ? b : a));
   assert.equal(last[1], '0%', '0 is the right end of the drawdown axis');

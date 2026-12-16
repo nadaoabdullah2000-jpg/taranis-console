@@ -14,9 +14,9 @@ test('null shows "n/a", never 0; a real zero is shown; returns are decimals', ()
   assert.equal(P.fmtPct(''), 'n/a');
   assert.equal(P.fmtPct(0), '0.00%');
   assert.equal(P.fmtPct(0.0412), '+4.12%');
-  assert.equal(P.fmtPct(-0.166), '-16.60%');
+  assert.equal(P.fmtPct(-0.131), '-13.10%');
   assert.equal(P.fmtAumM(null), 'n/a');
-  assert.equal(P.fmtAumM(16.6), '16.6m');
+  assert.equal(P.fmtAumM(21.4), '21.4m');
   assert.equal(P.fmtAumM(14000), '14bn');
   assert.equal(P.text('  '), 'n/a');
 });

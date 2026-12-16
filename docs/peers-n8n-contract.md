@@ -28,9 +28,9 @@ node code, a repository or a log.
   "as_of": "2026-11-30",
   "dry_run": true,
   "plan_id": null,
-  "peers": [ { "id": "wi-37798", "name": "...", "wi_id": "37798", "nov": 0.121, "ytd": null, "as_of": "2026-11-30" } ],
+  "peers": [ { "id": "wi-00000", "name": "...", "wi_id": "00000", "nov": 0.0123, "ytd": null, "as_of": "2026-11-30" } ],
   "profiles": [ { "name": "...", "strategy": "...", "exposure": "...", "watch_points": "..." } ],
-  "benchmark": { "period": "2026-11", "nov": -0.147, "sep_nov": -0.2434, "ytd": -0.0917 },
+  "benchmark": { "period": "2026-11", "nov": -0.0123, "sep_nov": -0.0456, "ytd": -0.0789 },
   "sources": [ { "subject": "...", "url": "https://..." } ]
 }
 ```

@@ -11,7 +11,8 @@ const PC = req('../peers-compare.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, a + ' vs ' + b);
 
-const TAR = { values: { nov: -0.147, sep_nov: -0.25, ytd: -0.0917, r2025: 0.30, ann3y: 0.12, max_dd: -0.35, aum: 16.6 } };
+// Taranis's figures here are invented (release 2026-12: no real return or AUM in this public repository)
+const TAR = { values: { nov: -0.118, sep_nov: -0.25, ytd: -0.0618, r2025: 0.30, ann3y: 0.12, max_dd: -0.27, aum: 21.4 } };
 const OPTS = { taranisMonth: '2026-11' };
 const fund = (id, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', style: 'Tech L/S', nov: 0.01, sep_nov: 0.02,
   ytd: 0.05, ytd_as_of: '2026-11-30', r2025: 0.1, ann3y: 0.08, max_dd: -0.2, aum_tms: 100, aum_tms_level: 'Fund' }, o || {});
@@ -29,14 +30,14 @@ test('every fund gets a row and Taranis is pinned first; a record named Taranis 
 });
 
 test('pp difference = the fund minus Taranis; colour from Taranis\'s side; drawdown: a smaller loss is ahead; AUM no colour', () => {
-  const [, a, b] = PC.allPeersRows([fund('a', { nov: -0.115, max_dd: -0.20, aum_tms: 50 }), fund('b', { nov: -0.20, max_dd: 0.40, aum_tms: null, aum_wi: 1000 })], TAR, OPTS);
+  const [, a, b] = PC.allPeersRows([fund('a', { nov: -0.086, max_dd: -0.12, aum_tms: 50 }), fund('b', { nov: -0.171, max_dd: 0.32, aum_tms: null, aum_wi: 1000 })], TAR, OPTS);
   near(a.diff.nov, 3.2, 1e-9); assert.equal(a.side.nov, 'behind');          // the fund 3.2 pp above Taranis: Taranis behind
   near(b.diff.nov, -5.3, 1e-9); assert.equal(b.side.nov, 'ahead');
   assert.equal(PC.fmtDiff('nov', a.diff.nov), '(+3.2 pp)'); assert.equal(PC.fmtDiff('nov', b.diff.nov), '(−5.3 pp)');
-  // drawdown: Taranis −35%; a −20% (smaller loss) -> Taranis behind; b stored as +0.40 reads −40% (bigger loss) -> Taranis ahead
+  // drawdown: Taranis −27%; a −12% (smaller loss) -> Taranis behind; b stored as +0.32 reads −32% (bigger loss) -> Taranis ahead
   near(a.diff.max_dd, 15); assert.equal(a.side.max_dd, 'behind');
-  assert.equal(b.max_dd, -0.4); near(b.diff.max_dd, -5); assert.equal(b.side.max_dd, 'ahead');
-  near(a.diff.aum, 50 - 16.6); assert.equal(a.side.aum, null); assert.equal(b.aum, 1000);
+  assert.equal(b.max_dd, -0.32); near(b.diff.max_dd, -5); assert.equal(b.side.max_dd, 'ahead');
+  near(a.diff.aum, 50 - 21.4); assert.equal(a.side.aum, null); assert.equal(b.aum, 1000);
   // equal figures: no side
   const [, c] = PC.allPeersRows([fund('c', { r2025: 0.30 })], TAR, OPTS);
   near(c.diff.r2025, 0); assert.equal(c.side.r2025, null);
@@ -44,7 +45,7 @@ test('pp difference = the fund minus Taranis; colour from Taranis\'s side; drawd
 
 test('YTD to another month: no difference, with the reason; a missing figure is never 0 and never compared', () => {
   const [, a, b, c, d] = PC.allPeersRows([fund('a'), fund('b', { ytd_as_of: '2026-10-31' }), fund('c', { ytd_as_of: null, as_of: null }), fund('d', { ytd: null, nov: '' })], TAR, OPTS);
-  near(a.diff.ytd, (0.05 + 0.0917) * 100); assert.equal(a.side.ytd, 'behind'); assert.equal(a.ytdMonth, '2026-11');
+  near(a.diff.ytd, (0.05 + 0.0618) * 100); assert.equal(a.side.ytd, 'behind'); assert.equal(a.ytdMonth, '2026-11');
   assert.equal(b.diff.ytd, null); assert.equal(b.side.ytd, null); assert.match(b.why.ytd, /Oct 2026.*Nov 2026/);
   assert.equal(c.diff.ytd, null); assert.match(c.why.ytd, /month unknown/);
   assert.equal(d.ytd, null); assert.equal(d.nov, null); assert.equal(d.diff.nov, null); assert.match(d.why.nov, /No November/);
@@ -122,12 +123,12 @@ test('CSV: Taranis and the funds, percent figures, months, pp differences; blank
   assert.deepEqual(head.slice(0, 7), ['Fund', 'Manager', 'TMS bucket', 'Nov (%)', 'Nov vs Taranis (pp)', 'Sep–Nov (%)', 'Sep–Nov vs Taranis (pp)']);
   assert.ok(head.includes('YTD month') && head.includes('AUM (USD m)') && head.includes('AUM vs Taranis (USD m)'));
   const at = (line, col) => line.split(',')[head.indexOf(col)];
-  assert.ok(lines[1].startsWith('Taranis,,Taranis,-14.7,,'));
+  assert.ok(lines[1].startsWith('Taranis,,Taranis,-11.8,,'));
   assert.equal(at(lines[1], 'YTD month'), '2026-11');
   assert.ok(lines.some(l => l.startsWith('"\'=HYPERLINK(""x"")"')), 'a formula-looking name is quoted and prefixed');
   const b = lines.find(l => l.startsWith('Fund b'));
   assert.equal(at(b, 'YTD (%)'), ''); assert.equal(at(b, 'YTD vs Taranis (pp)'), '');
-  assert.equal(at(b, 'Nov vs Taranis (pp)'), '15.7');
+  assert.equal(at(b, 'Nov vs Taranis (pp)'), '12.8');
 });
 
 test('virtualisation: only a window of rows is rendered, with spacers for the rest', () => {
@@ -214,10 +215,10 @@ test('changing the period recomputes the period values, differences, summary and
   near(ya.ptot, compound(Array(11).fill(0.01))); assert.equal(ya.pkind.ptot, 'c');
   near(qa.ptot, compound([0.01, 0.01, 0.01])); assert.equal(qa.pkind.ptot, 'c');
   // Taranis: YTD = its official figure (R) with the compounded months in the title; 3 months = compounded (C)
-  assert.equal(y[0].ptot, -0.0917); assert.equal(y[0].pkind.ptot, 'r'); assert.match(y[0].ptitle.ptot, /Official YTD to Nov 2026 \(R\).*\(C\)/);
+  assert.equal(y[0].ptot, -0.0618); assert.equal(y[0].pkind.ptot, 'r'); assert.match(y[0].ptitle.ptot, /Official YTD to Nov 2026 \(R\).*\(C\)/);
   near(y[0].pcalc, compound(TM.map(m => m.value)));
   near(q[0].ptot, compound([-0.04, -0.05, -0.0147])); assert.equal(q[0].pkind.ptot, 'c');
-  near(ya.diff.ptot, (ya.ptot + 0.0917) * 100); assert.equal(ya.side.ptot, 'behind');
+  near(ya.diff.ptot, (ya.ptot + 0.0618) * 100); assert.equal(ya.side.ptot, 'behind');
   near(qa.diff.ptot, (qa.ptot - q[0].ptot) * 100);
   const qb = q.find(r => r.id === 'b'); near(qb.ptot, compound([0.05, 0.05, -0.08]));
   assert.notEqual(ya.diff.ptot, qa.diff.ptot);
@@ -268,7 +269,7 @@ test('reported figures stand in only for exactly the window: YTD to the same mon
   // Taranis without months: its reported November / Sep–Nov stand in for 1 and 3 months ending in its own month
   const T0 = { values: TAR.values, months: [] };
   const t1 = PC.allPeersRows(peers, T0, { taranisMonth: '2026-11', months: none, win: winOf(['1m']) })[0];
-  assert.equal(t1.ptot, -0.147); assert.equal(t1.pkind.ptot, 'r');
+  assert.equal(t1.ptot, -0.118); assert.equal(t1.pkind.ptot, 'r');
   // a custom window has no reported stand-in: N/A without months; 6 months: no reported figure either
   const cu = PC.allPeersRows(peers, TAR_M, { taranisMonth: '2026-11', months: none, win: winOf(['custom', '2026-09', '2026-11']) });
   assert.equal(cu.find(r => r.id === 'rn').ptot, null); assert.ok(cu.find(r => r.id === 'rn').why.ptot);
@@ -332,7 +333,7 @@ test('browser: ~376 rows render as a window, Taranis pinned, sort with aria-sort
         nov: i % 9 ? (i - 188) / 2000 : null, ytd: (i - 100) / 1000, ytd_as_of: i % 5 ? '2026-11-30' : '2026-10-31', aum_tms: i * 10 + 1, max_dd: -(i % 50) / 100 }));
       const F = { bucket: [], style: [], aum: { min: null, max: null }, ax: [], cmp: [] };
       const A = { data: () => ({ peers, byId: new Map(peers.map(p => [p.id, p])), bench: { period: '2026-11' }, months: new Map() }), filters: () => F,
-        setFilter: (k, v) => { F[k] = v; }, passes: () => true, taranis: () => ({ values: { nov: -0.147, ytd: -0.0917, max_dd: -0.35, aum: 16.6 }, months: [], bases: {} }),
+        setFilter: (k, v) => { F[k] = v; }, passes: () => true, taranis: () => ({ values: { nov: -0.118, ytd: -0.0618, max_dd: -0.27, aum: 21.4 }, months: [], bases: {} }),
         CMP_MAX: () => 6, openDrawer: () => {}, openTab: () => {} };
       window.A = A; window.F = F;
       const host = document.getElementById('host');
@@ -347,7 +348,7 @@ test('browser: ~376 rows render as a window, Taranis pinned, sort with aria-sort
     assert.match(out.first, /^Taranis/);
     assert.equal(out.rowcount, '378');
     // default sort: the period return (YTD to Nov 2026 here); only the 300 funds whose reported YTD runs to Nov count
-    assert.equal(out.sum, 'Taranis is ahead of 7 of 300 peers with a return over Jan 2026 to Nov 2026.');
+    assert.equal(out.sum, 'Taranis is ahead of 31 of 300 peers with a return over Jan 2026 to Nov 2026.');
     assert.ok(out.css); assert.equal(out.sw, 2);
     // scroll: another window, Taranis still first
     const scrolled = await page.evaluate(async () => {
@@ -409,7 +410,7 @@ test('browser: the period selector recomputes the table, summary and chart; keep
       const TM = MS.map((m, k) => ({ period: m, value: [0.02, -0.01, 0.03, -0.02, 0.01, 0.0, -0.03, 0.02, -0.04, -0.05, -0.0147][k] }));
       const F = { bucket: ['Medium'], style: [], aum: { min: null, max: null }, ax: [], cmp: ['f1'], per: [] };   // Medium: the odd funds (Sep–Nov only)
       const A = { data: () => ({ peers, byId: new Map(peers.map(p => [p.id, p])), bench: { period: '2026-11' }, months }), filters: () => F,
-        setFilter: (k, v) => { F[k] = v; }, passes: () => true, taranis: () => ({ values: { nov: -0.0147, sep_nov: -0.10, ytd: -0.0917, max_dd: -0.35, aum: 16.6 }, months: TM, bases: { ytd: 'Stated' } }),
+        setFilter: (k, v) => { F[k] = v; }, passes: () => true, taranis: () => ({ values: { nov: -0.0147, sep_nov: -0.10, ytd: -0.0618, max_dd: -0.27, aum: 21.4 }, months: TM, bases: { ytd: 'Stated' } }),
         CMP_MAX: () => 6, openDrawer: () => {}, openTab: () => {} };
       window.F = F;
       const host = document.getElementById('host'), inner = document.createElement('div'); host.appendChild(inner);
@@ -437,7 +438,7 @@ test('browser: the period selector recomputes the table, summary and chart; keep
     assert.equal(before.per, 'ytd');
     assert.ok(before.th.some(t => t.startsWith("Return, Jan '26–Nov '26")), before.th.join('|'));
     assert.ok(before.th.includes('Nov (R)') && before.th.includes('YTD (R)'));
-    assert.match(before.taranis, /^−9\.2%R/); assert.match(before.taranisTitle, /Official YTD to Nov 2026 \(R\).*\(C\)/);
+    assert.match(before.taranis, /^−6\.2%R/); assert.match(before.taranisTitle, /Official YTD to Nov 2026 \(R\).*\(C\)/);
     assert.match(before.sum, /peers with a return over Jan 2026 to Nov 2026\.$/);
     assert.match(before.chart, /Jan 2026 to Nov 2026/);
     assert.match(before.foot, /Measurement period: Jan 2026 to Nov 2026 \(11 months\)/);

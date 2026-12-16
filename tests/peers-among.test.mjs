@@ -9,23 +9,23 @@ const P = req('../peers-core.js');
 const M = '−';
 
 test('formatting: 2 decimals, a true minus, a leading + on positive values, 0 without a sign', () => {
-  assert.equal(AM.fmtPct(-0.147), M + '14.70%');
+  assert.equal(AM.fmtPct(-0.118), M + '11.80%');
   assert.equal(AM.fmtPct(0.048), '+4.80%');
   assert.equal(AM.fmtPct(0), '0.00%');
   assert.equal(AM.fmtPct(-0.00001), '0.00%');                       // rounds to zero: no sign
   assert.equal(AM.fmtPct(null), null); assert.equal(AM.fmtPct(''), null); assert.equal(AM.fmtPct('n/a'), null);
-  assert.equal(AM.fmtPp(-14.69), M + '14.69 pp');
+  assert.equal(AM.fmtPp(-11.79), M + '11.79 pp');
   assert.equal(AM.fmtPp(2.5), '+2.50 pp');
   assert.ok(!AM.fmtPct(-0.2).includes('-'), 'no hyphen-minus');
 });
 
 test('gap vs median in pp: + is better for Taranis; for drawdown a smaller fall is better', () => {
-  const g = AM.gap(-0.147, -0.0001);
-  assert.equal(g.verdict, 'worse'); assert.equal(AM.fmtPp(g.pp), M + '14.69 pp');
+  const g = AM.gap(-0.118, -0.0001);
+  assert.equal(g.verdict, 'worse'); assert.equal(AM.fmtPp(g.pp), M + '11.79 pp');
   assert.equal(AM.gap(0.05, 0.02).verdict, 'better');
   assert.equal(AM.gap(0.0200001, 0.02).verdict, 'equal');
-  const dd = AM.gap(-0.3499, -0.1172, true);
-  assert.equal(dd.verdict, 'worse'); assert.equal(AM.fmtPp(dd.pp), M + '23.27 pp');
+  const dd = AM.gap(-0.2699, -0.1172, true);
+  assert.equal(dd.verdict, 'worse'); assert.equal(AM.fmtPp(dd.pp), M + '15.27 pp');
   assert.equal(AM.gap(-0.05, -0.20, true).verdict, 'better');
   assert.equal(AM.gap(0.05, -0.20, true).verdict, 'better');        // a drawdown stored as a positive number reads as a fall
   assert.equal(AM.gap(null, 0.1), null); assert.equal(AM.gap(0.1, null), null);
@@ -58,8 +58,8 @@ test('position: range mode with the quartiles of the same values; by-rank fallba
 test('rows: same median and rank as before, labels from the reporting month, R / C tags, N/A with a reason', () => {
   const peers = [{ nov: 0.01, sep_nov: 0.02, ytd: 0.05, max_dd: -0.1 }, { nov: -0.02, sep_nov: null, ytd: 0.10, max_dd: -0.3 },
     { nov: 0.03, sep_nov: -0.01, ytd: null, max_dd: null }, { nov: 0, sep_nov: 0.04, ytd: -0.02, max_dd: -0.2 }];
-  const tv = { nov: -0.147, sep_nov: -0.2434, ytd: -0.0917, max_dd: null };
-  const rs = AM.rows({ tv, bench: { nov: -0.147, ytd: -0.0917 }, period: '2026-11', peers });
+  const tv = { nov: -0.118, sep_nov: -0.1899, ytd: -0.0618, max_dd: null };
+  const rs = AM.rows({ tv, bench: { nov: -0.118, ytd: -0.0618 }, period: '2026-11', peers });
   assert.deepEqual(rs.map(r => r.label), ['November 2026', 'Sep–Nov 2026', 'YTD to Nov 2026', 'Max drawdown']);
   for (const r of rs) {
     const vals = peers.map(p => p[r.key]);
@@ -67,10 +67,10 @@ test('rows: same median and rank as before, labels from the reporting month, R /
   }
   assert.equal(rs[0].kind, 'r'); assert.equal(rs[1].kind, 'c'); assert.equal(rs[2].kind, 'r');   // sep_nov not stated: C
   assert.equal(rs[0].rankText, '5 / 5'); assert.equal(rs[2].rankText, '4 / 4');                    // funds without a figure left out
-  assert.equal(rs[0].tText, M + '14.70%');
+  assert.equal(rs[0].tText, M + '11.80%');
   assert.equal(rs[3].tText, null); assert.equal(rs[3].kind, null); assert.match(rs[3].why.t, /Not available: .*monthly return/);
   assert.equal(rs[3].gap, null); assert.equal(rs[3].rank, null); assert.match(rs[3].why.rank, /Taranis has no figure/);
-  assert.match(rs[0].tip, /^Taranis: .14\.70% · Median: \+0\.50% · Percentile: 0$/);
+  assert.match(rs[0].tip, /^Taranis: .11\.80% · Median: \+0\.50% · Percentile: 0$/);
   const none = AM.rows({ tv, bench: {}, period: '2026-11', peers: [] });
   assert.equal(none[0].med, null); assert.match(none[0].why.med, /no peer has this figure/);
 });

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const Y = createRequire(import.meta.url)('../peers-ytd.js');
 
 const fund = (id, ytd, o) => Object.assign({ id, name: 'Fund ' + id, manager: 'Mgr ' + id, bucket: 'High', ytd, ytd_as_of: '2026-11-30', aum_tms: 100, aum_tms_level: 'Fund', aum_as_of: '2026-11-30', source_name: 'Factsheet' }, o || {});
-const TARANIS = { name: 'Taranis', ytd: -0.0917, month: '2026-11', aum: 16.6, aumAsOf: '2023-12-31' };
+const TARANIS = { name: 'Taranis', ytd: -0.0618, month: '2026-11', aum: 21.4, aumAsOf: '2024-06-30' };   // invented (release 2026-12: no real Taranis figure here)
 const noNaN = (svg) => assert.ok(!/NaN|undefined|Infinity/.test(svg), 'svg has NaN/undefined/Infinity');
 
 test('different YTD months: sameMonth on leaves them out with reasons, off keeps them', () => {
@@ -35,7 +35,7 @@ test('a fund with no YTD goes to noYtd and is never ranked or drawn', () => {
   const r = Y.ytdRows(peers, {});
   assert.deepEqual(r.noYtd.map(x => x.id), ['b', 'c']);
   assert.ok(!r.rows.some(x => x.id === 'b' || x.id === 'c'));
-  const st = Y.taranisStanding(-0.0917, r.rows);
+  const st = Y.taranisStanding(-0.0618, r.rows);
   assert.deepEqual(st, { rank: 3, of: 3, percentile: 0, n: 2 });       // ranked among the 2 funds with a YTD only
   const t = Y.ytdTiles({ items: r.rows, taranis: TARANIS, dropped: r.noYtd.length });
   assert.equal(t.plotted, 3); assert.equal(t.dropped, 2);
@@ -88,8 +88,8 @@ test('an extreme +80% outlier: colour capped at the 95th percentile, printed val
   const t = Y.ytdTiles({ items: rows, taranis: TARANIS });
   assert.match(t.svg, />\+80\.0%</);
   noNaN(t.svg);
-  // centred on Taranis: a fund at -5% is above Taranis (-9.17%), so green
-  const ct = Y.colourScale(rows.map(r => r.ytd), { centre: -0.0917 });
+  // centred on Taranis: a fund at -5% is above Taranis (-6.18%), so green
+  const ct = Y.colourScale(rows.map(r => r.ytd), { centre: -0.0618 });
   assert.equal(ct.colour(-0.05).side, 'above');
 });
 
@@ -101,7 +101,7 @@ test('Taranis is outlined, its tile carries data-peer, tooltips carry the detail
   assert.match(t.svg, /Manager: Mgr a/); assert.match(t.svg, /TMS bucket: High/);
   assert.match(t.svg, /YTD: \+10\.00% \(R, reported\) to Nov 2026/); assert.match(t.svg, /AUM: \$1\.2bn as of 2026-11-30/);
   assert.match(t.svg, /Source: Factsheet/);
-  assert.match(t.svg, /\$16\.6m as of 2023-12-31 \(older than the YTD month\)/);
+  assert.match(t.svg, /\$21\.4m as of 2024-06-30 \(older than the YTD month\)/);
   assert.match(t.svg, />\*</);                                          // the dated mark on Taranis's tile
   assert.match(t.svg, /viewBox="0 0 720 \d+"/);
   noNaN(t.svg);
@@ -141,7 +141,7 @@ test('generic tiles: groups, filterGroup, highlight, custom colour / value / tip
   const one = Y.tiles(Object.assign({}, o, { filterGroup: 'big' }));
   assert.equal(one.plotted, 1); assert.ok(!one.svg.includes('Under 100m'));
   noNaN(t.svg); noNaN(one.svg);
-  assert.deepEqual([Y.fmtAum(16.6), Y.fmtAum(507), Y.fmtAum(1234), Y.fmtAum(12000), Y.fmtAum(null)], ['16.6m', '507m', '1.2bn', '12bn', 'n/a']);
+  assert.deepEqual([Y.fmtAum(21.4), Y.fmtAum(507), Y.fmtAum(1234), Y.fmtAum(12000), Y.fmtAum(null)], ['21.4m', '507m', '1.2bn', '12bn', 'n/a']);
 });
 
 test('aumScale: log, ticks in $m / $bn, no AUM -> null', () => {
@@ -153,17 +153,17 @@ test('aumScale: log, ticks in $m / $bn, no AUM -> null', () => {
 });
 
 test('CSV: hover columns, escaping, no formula, missing stays empty', () => {
-  const rows = [{ name: 'Fund "A", Ltd', manager: '=HYPERLINK("x")', bucket: null, ytd: -0.0917, month: '2026-11', aum: null, aumAsOf: null, source: 'Line1\nLine2' }];
+  const rows = [{ name: 'Fund "A", Ltd', manager: '=HYPERLINK("x")', bucket: null, ytd: -0.0618, month: '2026-11', aum: null, aumAsOf: null, source: 'Line1\nLine2' }];
   const csv = Y.toCsv(rows);
   const [head, line] = csv.split('\r\n');
   assert.equal(head, 'Fund,Manager,TMS bucket,YTD (%),YTD month,AUM (USD m),AUM date,Source');
-  assert.ok(line.startsWith('"Fund ""A"", Ltd","\'=HYPERLINK(""x"")",Not classified,-9.17,2026-11,,,"Line1'));
+  assert.ok(line.startsWith('"Fund ""A"", Ltd","\'=HYPERLINK(""x"")",Not classified,-6.18,2026-11,,,"Line1'));
   assert.ok(csv.includes('Line1\nLine2"'));
   assert.equal(Y.toCsv([{ k: 'a;b' }], [['K', 'k'], ['Twice', r => r.k + r.k]]), 'K,Twice\r\n"a;b","a;ba;b"\r\n');
 });
 
 test('formatting: true minus, sign, no negative zero', () => {
-  assert.equal(Y.fmtPct(-0.0917, 2), '−9.17%'); assert.equal(Y.fmtPct(0.8, 1), '+80.0%');
+  assert.equal(Y.fmtPct(-0.0618, 2), '−6.18%'); assert.equal(Y.fmtPct(0.8, 1), '+80.0%');
   assert.equal(Y.fmtPct(-0.00001, 1), '0.0%'); assert.equal(Y.fmtPct(null), 'n/a');
   assert.equal(Y.shortName('Alpha Tech Fund LP (USD)'), 'Alpha Tech');
 });

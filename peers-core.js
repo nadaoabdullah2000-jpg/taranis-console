@@ -28,7 +28,7 @@
     const d = digits === undefined ? 2 : digits, s = (n * 100).toFixed(d);
     return (n > 0 && Number(s) !== 0 ? '+' : '') + s + '%';
   }
-  // AUM in millions as stored in the files ("16.6m", "1.2bn").
+  // AUM in millions as stored in the files ("21.4m", "1.2bn").
   function fmtAumM(v) {
     const n = num(v); if (n === null) return 'n/a';
     if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'bn';

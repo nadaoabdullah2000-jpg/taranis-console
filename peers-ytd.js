@@ -30,7 +30,7 @@
     if (Number(s) === 0) s = s.replace('-', '');
     return (Number(s) > 0 ? '+' : '') + s.replace('-', MINUS) + '%';
   }
-  // AUM in USD millions: '16.6m', '507m', '1.2bn', '12bn'; null -> 'n/a'
+  // AUM in USD millions: '21.4m', '507m', '1.2bn', '12bn'; null -> 'n/a'
   function fmtAum(m) {
     if (!isNum(m)) return 'n/a';
     const n = Number(m);

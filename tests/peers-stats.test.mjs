@@ -1,33 +1,33 @@
 /* Run with: npm test
    Taranis's Peers statistics (peers-stats.js, 15 Dec 2026). Expected figures were computed separately (Python, by hand), not
-   with the module itself. Taranis's 2026 months are the figures the team gave on 14 Dec 2026; the official YTD stays -9.17%
-   and is never derived from them (the months compound to -9.07%). */
+   with the module itself. Taranis's 2026 months here are invented figures (release 2026-12: no real return in this public
+   repository); a stated official YTD (-6.18% in these tests) is never derived from them (the months compound to -5.42%). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const S = createRequire(import.meta.url)('../peers-stats.js');
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, a + ' vs ' + b);
 
-const TARANIS = { '2026-01': 0.003, '2026-02': -0.019, '2026-03': -0.112, '2026-04': 0.342, '2026-05': 0.193, '2026-06': -0.064,
-  '2026-07': -0.127, '2026-08': 0.051, '2026-09': 0.064, '2026-10': -0.166, '2026-11': -0.147 };
+const TARANIS = { '2026-01': 0.008, '2026-02': -0.024, '2026-03': -0.087, '2026-04': 0.261, '2026-05': 0.152, '2026-06': -0.049,
+  '2026-07': -0.098, '2026-08': 0.043, '2026-09': 0.057, '2026-10': -0.131, '2026-11': -0.118 };
 
 test('Taranis 2026: compounded, never added; drawdown, duration, recovery and volatility', () => {
   const s = S.series(TARANIS);
   assert.equal(s.length, 11);
   const st = S.stats(s);
-  near(st.total, -0.09066190813);                                 // compounded; the simple sum would be -0.082
-  assert.notEqual(Number(st.total.toFixed(4)), -0.0917);          // the official YTD is a separate, stated figure
-  near(st.maxDD, -0.34994587540);
+  near(st.total, -0.05423463685);                                 // compounded; the simple sum would be +0.014
+  assert.notEqual(Number(st.total.toFixed(4)), -0.0618);          // the official YTD is a separate, stated figure
+  near(st.maxDD, -0.27517241713);
   assert.equal(st.ddPeak, '2026-05'); assert.equal(st.ddTrough, '2026-11');
   assert.equal(st.ddDuration, 6); assert.equal(st.ddRecovered, null); assert.equal(st.ddRecovery, null);
-  near(st.currentDD, -0.34994587540);
-  near(st.vol, 0.540205011588614);
+  near(st.currentDD, -0.27517241713);
+  near(st.vol, 0.42086223183105675);
   assert.equal(st.shortHistory, true);                            // 11 months: volatility flagged as a short history
   assert.equal(st.annReturn, null); assert.match(st.why.annReturn, /12 months/);
   assert.equal(st.sharpe, null); assert.match(st.why.sharpe, /12 months/);
-  near(st.best, 0.342); near(st.worst, -0.166);
+  near(st.best, 0.261); near(st.worst, -0.131);
   const dd = S.drawdowns(s).path.map(p => Number(p.value.toFixed(6)));
-  assert.deepEqual(dd, [0, -0.019, -0.128872, 0, 0, -0.064, -0.182872, -0.141198, -0.086235, -0.23792, -0.349946]);
+  assert.deepEqual(dd, [0, -0.024, -0.108912, 0, 0, -0.049, -0.142198, -0.105313, -0.054315, -0.1782, -0.275172]);
 });
 
 test('a drawdown that recovers: duration, recovery time and time under water', () => {
@@ -94,7 +94,7 @@ test('percentiles, the five-point summary and where Taranis stands', () => {
 test('calendar years: compounded when complete, flagged partial otherwise; reported periods are read, not guessed', () => {
   const y = S.calendarYears(S.series(TARANIS));
   assert.deepEqual(y.map(x => [x.year, x.months, x.complete]), [['2026', 11, false]]);
-  near(y[0].value, -0.09066190813);
+  near(y[0].value, -0.05423463685);
   assert.equal(S.toMonth('Nov 2026'), '2026-11'); assert.equal(S.toMonth('September 2026'), '2026-09');
   assert.equal(S.toMonth('2026-11-30'), '2026-11'); assert.equal(S.toMonth('end of year'), null); assert.equal(S.toMonth(null), null);
   assert.equal(S.figurePeriod({ ytd_as_of: 'September 2026', as_of: '2026-11-30' }, 'ytd'), '2026-09');

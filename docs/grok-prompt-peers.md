@@ -14,7 +14,7 @@ the sources, fill what a source states, and return **one JSON object per fund** 
 1. **Never estimate or make up a value.** If no source states it, send `null`. Never send 0 for "unknown".
 2. **Every figure needs a source and its reporting date.** Put them in `field_sources` for that field. A figure you cannot
    source is `null`.
-3. **Performance as decimals**: +4.12% is `0.0412`, −16.6% is `-0.166`.
+3. **Performance as decimals**: +4.12% is `0.0412`, −12.5% is `-0.125`.
 4. **AUM in millions of USD.** Convert other currencies only when the source gives the rate or the USD figure; otherwise
    `null` and say so in `notes_for_reviewer`.
 5. **Dates `YYYY-MM-DD`.** For a month-end figure use the last day of that month.

@@ -14,7 +14,7 @@ const rows = [
 const marks = (svg) => (svg.match(/data-peer="[^"]+"/g) || []).map(s => s.slice(11, -1));
 
 test('ranked bars: a null is left out (not drawn at 0), Taranis is a highlighted bar, the median line is drawn', () => {
-  const r = C.rankedBars({ rows, valueKey: 'nov', labelKey: 'name', idKey: 'id', taranis: { label: 'Taranis', value: -0.147 }, median: 0.015, title: 'Nov 2026 return', asOf: '2026-11-30' });
+  const r = C.rankedBars({ rows, valueKey: 'nov', labelKey: 'name', idKey: 'id', taranis: { label: 'Taranis', value: -0.118 }, median: 0.015, title: 'Nov 2026 return', asOf: '2026-11-30' });
   assert.equal(r.dropped, 1); assert.equal(r.plotted, 3);
   assert.deepEqual(marks(r.svg), ['a', 'b', 'taranis'], 'sorted by return, highest first');
   assert.match(r.svg, /pc-taranis/); assert.match(r.svg, /pc-median/); assert.match(r.svg, /As of 2026-11-30/);
@@ -29,8 +29,8 @@ test('scatter: only rows with both values; log AUM axis drops non-positive AUM; 
 });
 
 test('histogram ignores nulls and marks Taranis', () => {
-  const r = C.histogram({ values: [0.01, null, -0.05, 0.03, undefined], taranis: -0.147, title: 'Nov distribution', asOf: '2026-11-30' });
-  assert.equal(r.plotted, 3); assert.equal(r.dropped, 2); assert.match(r.svg, /Taranis -14\.7%/);
+  const r = C.histogram({ values: [0.01, null, -0.05, 0.03, undefined], taranis: -0.118, title: 'Nov distribution', asOf: '2026-11-30' });
+  assert.equal(r.plotted, 3); assert.equal(r.dropped, 2); assert.match(r.svg, /Taranis -11\.8%/);
 });
 
 test('coverage counts a null as missing, never as a value', () => {
@@ -39,7 +39,7 @@ test('coverage counts a null as missing, never as a value', () => {
 });
 
 test('over time: a missing month breaks the line instead of dropping to 0', () => {
-  const r = C.overTime({ periods: ['2026-09', '2026-10', '2026-11'], series: [{ name: 'Taranis', taranis: true, points: [{ period: '2026-09', value: 0.0636 }, { period: '2026-11', value: -0.147 }] }], title: 'Over time', asOf: '2026-11-30' });
+  const r = C.overTime({ periods: ['2026-09', '2026-10', '2026-11'], series: [{ name: 'Taranis', taranis: true, points: [{ period: '2026-09', value: 0.0571 }, { period: '2026-11', value: -0.118 }] }], title: 'Over time', asOf: '2026-11-30' });
   const d = r.svg.match(/<path d="([^"]+)"/)[1];
   assert.equal((d.match(/M/g) || []).length, 2, 'two separate segments');
   assert.equal(C.overTime({ periods: [], series: [], title: 't' }).plotted, 0);
@@ -50,7 +50,7 @@ test('an empty chart says so instead of drawing zeros', () => {
 });
 
 test('17 Dec 2026: scatter legend lists only the buckets present; Taranis is a diamond in the reserved orange', () => {
-  const r = C.scatter({ rows, xKey: 'nov', yKey: 'ytd', idKey: 'id', labelKey: 'name', colorKey: 'bucket', taranis: { x: -0.147, y: -0.09 }, title: 'T' });
+  const r = C.scatter({ rows, xKey: 'nov', yKey: 'ytd', idKey: 'id', labelKey: 'name', colorKey: 'bucket', taranis: { x: -0.118, y: -0.09 }, title: 'T' });
   assert.match(r.svg, />High</); assert.doesNotMatch(r.svg, />Medium</); assert.doesNotMatch(r.svg, />Low</);
   assert.match(r.svg, /pc-taranis[^>]*><path[^>]*#D97706/);
   assert.ok(!C.SERIES.some(c => /C2620E/i.test(c)) && !/C2620E/i.test(C.BUCKET_COLOURS.Medium), 'no orange peer colour');

@@ -72,7 +72,7 @@ test('a fund with 1 month in the window gets no line (MIN_MONTHS = 2)', () => {
 });
 
 test('Taranis only (no peers): no median', () => {
-  assert.deepEqual(PF.medianMonthly([{ '2026-11': -0.147 }], ['2026-11'], 3), []);
+  assert.deepEqual(PF.medianMonthly([{ '2026-11': -0.118 }], ['2026-11'], 3), []);
   const m = PF.medianGrowth({ seriesList: [], from: '2026-10', to: '2026-11' });
   assert.equal(m.path, null); assert.match(m.why, /No peer/);
   const m2 = PF.medianGrowth({ seriesList: [{ '2026-10': 0.01, '2026-11': 0.01 }, { '2026-10': 0.02, '2026-11': 0.02 }], from: '2026-10', to: '2026-11' });
@@ -125,18 +125,18 @@ test('diffSeries: only months both have', () => {
 });
 
 test('heatmap SVG prints every value (1 decimal, signed), Total first, no NaN; quarters too', () => {
-  const s = { '2025-12': 0.034, '2026-01': 0.003, '2026-02': -0.019, '2026-03': -0.112, '2026-04': 0.342, '2026-05': 0 };
+  const s = { '2025-12': 0.029, '2026-01': 0.008, '2026-02': -0.024, '2026-03': -0.087, '2026-04': 0.261, '2026-05': 0 };
   const rows = PF.heatmapRows(s, null, 'M');
   const { svg, plotted } = PF.perfHeatmap({ rows, mode: 'M', title: 'Monthly returns' });
   assert.equal(plotted, 2);
-  for (const t of ['+3.4', '+0.3', '−1.9', '−11.2', '+34.2', '>0.0<', 'Total', 'Jan', 'Dec']) assert.ok(svg.includes(t), 'missing ' + t);
+  for (const t of ['+2.9', '+0.8', '−2.4', '−8.7', '+26.1', '>0.0<', 'Total', 'Jan', 'Dec']) assert.ok(svg.includes(t), 'missing ' + t);
   assert.ok(svg.indexOf('Total') < svg.indexOf('>Jan<'));
   assert.ok(!/NaN|undefined/.test(svg));
   assert.match(svg, /No return stored for Jun 2026/);         // blank, hatched, with the reason
   assert.match(svg, /YTD to May 2026/);
   const q = PF.perfHeatmap({ rows: PF.heatmapRows(s, null, 'Q'), mode: 'Q', title: 'Quarterly' }).svg;
   assert.ok(q.includes('>Q1<') && q.includes('>Q4<')); assert.ok(!/NaN|undefined/.test(q));
-  const d = PF.perfHeatmap({ rows: PF.heatmapRows(s, { '2026-01': 0.001 }, 'M', { aLabel: 'Taranis', bLabel: 'B' }), mode: 'M', diff: true, title: 'Diff' }).svg;
+  const d = PF.perfHeatmap({ rows: PF.heatmapRows(s, { '2026-01': 0.006 }, 'M', { aLabel: 'Taranis', bLabel: 'B' }), mode: 'M', diff: true, title: 'Diff' }).svg;
   assert.match(d, /\+0\.2 pts/); assert.ok(!/NaN/.test(d));
   assert.match(PF.perfHeatmap({ rows: [], mode: 'M', title: 'x' }).svg, /No monthly returns/);
 });

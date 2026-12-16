@@ -14,9 +14,9 @@ export const SCRIPTS = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'p
 export const SCRIPTS_FULL = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-among.js', 'peers-overview.js', 'peers-universe.js',
   'peers-compare.js', 'peers-workspace.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-admin.js', 'peers-analytics.js'];
 
-// Taranis's months (the shape of a real year; the tests only check what is drawn)
-export const TARANIS_MONTHS = { '2026-01': 0.003, '2026-02': -0.019, '2026-03': -0.112, '2026-04': 0.342, '2026-05': 0.193, '2026-06': -0.064,
-  '2026-07': -0.127, '2026-08': 0.051, '2026-09': 0.064, '2026-10': -0.166, '2026-11': -0.147 };
+// Taranis's months: invented figures (release 2026-12: no real return is kept in this public repository; the tests only check what is drawn)
+export const TARANIS_MONTHS = { '2026-01': 0.008, '2026-02': -0.024, '2026-03': -0.087, '2026-04': 0.261, '2026-05': 0.152, '2026-06': -0.049,
+  '2026-07': -0.098, '2026-08': 0.043, '2026-09': 0.057, '2026-10': -0.131, '2026-11': -0.118 };
 
 // invented funds: a High group of 14 with YTD to Nov 2026 for 12 of them, a Low group of 4 (3 with YTD to Nov 2026), and others
 export function fixturePeers() {
@@ -32,7 +32,7 @@ export function fixturePeers() {
   return out;
 }
 export function fixtureBench() {
-  return [{ period: '2026-11', data: { monthly: TARANIS_MONTHS, ytd: -0.0907, ytd_basis: 'Official, Jan–Nov 2026', nov: -0.147, sep_nov: -0.2425, aum_m: 140, aum_as_of: '2026-11-30' } }];
+  return [{ period: '2026-11', data: { monthly: TARANIS_MONTHS, ytd: -0.0542, ytd_basis: 'Official, Jan–Nov 2026', nov: -0.118, sep_nov: -0.1899, aum_m: 140, aum_as_of: '2026-11-30' } }];
 }
 
 function stubHtml(css, full) {
