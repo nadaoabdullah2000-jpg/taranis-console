@@ -117,6 +117,51 @@
     return { action: 'insert', by: null, candidates: [] };
   }
 
+  // ---- Match review: "Add as a new peer" guard (16 Dec 2026) -------------------------------------------------------------
+  // An incoming review row is already a stored fund when its With Intelligence ID is an active fund's WI ID or the WI ID of a
+  // share class of an active fund, its name equals an active fund's name (case and spaces ignored), or its ISIN belongs to an
+  // active fund. Active = not deleted and not merged into another fund. Returns one hit per fund, strongest rule first
+  // ({ rule: 'wi_id'|'share_class'|'isin'|'name', peerId, value, className? }); empty = may be added as new. Nothing is merged:
+  // the page only switches "Add as a new peer" off and says why.
+  const sameName = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const isinsOf = (o) => {
+    const out = new Set();
+    if (!o) return out;
+    if (o.isin) for (const v of String(o.isin).toUpperCase().split(/[\s,;]+/)) if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(v)) out.add(v);
+    for (const t of parseIdentifiers(o.identifier)) if (t.type === 'ISIN') out.add(t.value);
+    return out;
+  };
+  const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+  const push = (m, k, v) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+  // built once per page load; newPeerDuplicates also accepts the raw lists and builds it itself
+  function dupIndex(peers, shareClasses, isinRows) {
+    const active = new Set(), wi = new Map(), cls = new Map(), isin = new Map(), name = new Map();
+    for (const p of peers || []) {
+      if (!p || !p.id || p.deleted_at || p.merged_into || String(p.status || '').toLowerCase() === 'merged') continue;
+      active.add(p.id);
+      push(wi, str(p.wi_id), p.id);
+      for (const v of isinsOf(p)) push(isin, v, p.id);
+      push(name, sameName(p.name), p.id);
+    }
+    for (const c of shareClasses || []) if (c) push(cls, str(c.wi_id), { peerId: c.peer_id, className: c.name || null });
+    for (const r of isinRows || []) if (r && String(r.id_type || '').toUpperCase() === 'ISIN') push(isin, String(r.id_value || '').toUpperCase().replace(/\s+/g, ''), r.peer_id);
+    return { _dupIndex: true, active, wi, cls, isin, name };
+  }
+  function newPeerDuplicates(incoming, peers, shareClasses, isinRows) {
+    const ix = peers && peers._dupIndex ? peers : dupIndex(peers, shareClasses, isinRows);
+    const inc = incoming || {}, hits = [], seen = new Set();
+    const add = (rule, peerId, value, extra) => { if (!ix.active.has(peerId) || seen.has(peerId)) return; seen.add(peerId); hits.push(Object.assign({ rule, peerId, value }, extra || {})); };
+    const wi = str(inc.wi_id);
+    if (wi) {
+      for (const id of ix.wi.get(wi) || []) add('wi_id', id, wi);
+      for (const c of ix.cls.get(wi) || []) add('share_class', c.peerId, wi, { className: c.className });
+    }
+    for (const v of isinsOf(inc)) for (const id of ix.isin.get(v) || []) add('isin', id, v);
+    const nm = sameName(inc.name);
+    if (nm) for (const id of ix.name.get(nm) || []) add('name', id, str(inc.name));
+    return hits;
+  }
+
   // ---- merging: no null overwrite, conflicts kept --------------------------------------------------------------------
   // dates: { existing, incoming } as ISO strings (the as-of of each side). Returns the patch, conflicts and history entries.
   function mergeValues(existing, incoming, dates) {
@@ -540,7 +585,7 @@
     return { rows: keyed.map(k => k.r), groups };
   }
 
-  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues, strategyGroup,
+  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, dupIndex, newPeerDuplicates, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });

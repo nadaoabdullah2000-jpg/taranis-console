@@ -48,7 +48,7 @@
     const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
       if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
     const opt = (t, query, key) => readAllRows(t, query, key, {}).catch(() => null);   // tables of later schemas: absent until applied
-    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months, indices] = await Promise.all([
+    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months, indices, classWi, isinRows] = await Promise.all([
       q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
       q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
       q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
@@ -59,7 +59,11 @@
       // period at a page boundary came back twice or not at all (10 May 2026 returns of 2,084 were lost, so 7 funds lost a
       // complete Jan–Nov history). The id also lets readAllRows drop a row read twice.
       opt('peer_metrics_history', 'select=id,peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc,id.asc', 'peers.months'),
-      opt('peer_indices', 'select=*&order=period.desc', 'peers.indices')]);   // 16 Dec 2026: With Intelligence index figures (absent until set up)
+      opt('peer_indices', 'select=*&order=period.desc', 'peers.indices'),   // 16 Dec 2026: With Intelligence index figures (absent until set up)
+      // 16 Dec 2026, Match review guard: share classes' WI IDs and the stored ISINs, read only, so "Add as a new peer" is switched
+      // off for a row that is already a stored fund. Paged 1,000 rows at a time in a stable order (id; peer_id + value).
+      opt('peer_share_classes', 'select=id,peer_id,wi_id,name&wi_id=not.is.null&order=id.asc', 'peers.classWi'),
+      opt('peer_identifiers', 'select=peer_id,id_type,id_value&id_type=eq.ISIN&order=peer_id.asc,id_value.asc', 'peers.isins')]);
     const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
     const byId = new Map(live.map(p => [p.id, p]));
     const set = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
@@ -70,7 +74,8 @@
       benchUpdated: (bench || [])[0] ? bench[0].updated_at : null,
       suggestions: suggestions || [], suggestionsReady: suggestions !== null,
       openSuggestion: new Map((suggestions || []).filter(x => ['requested', 'suggested', 'uncertain'].includes(x.status)).map(x => [x.peer_id, x])),
-      months: monthsByPeer(months || []), monthsReady: months !== null, indices: indices || [], indicesReady: indices !== null };
+      months: monthsByPeer(months || []), monthsReady: months !== null, indices: indices || [], indicesReady: indices !== null,
+      classWi: classWi || [], classWiReady: classWi !== null, isinRows: isinRows || [], isinReady: isinRows !== null };
   }
   // stored monthly returns of peers (peer_metrics_history, metric 'month'): the latest figure for each month
   function monthsByPeer(rows) {
@@ -1008,7 +1013,7 @@
   const label = (k) => LABELS[k] || (k.charAt(0).toUpperCase() + k.slice(1)).replace(/_/g, ' ');
   function canWrite() { return !(typeof DEMO !== 'undefined' && DEMO) && typeof supaRpc === 'function'; }
   async function decide(args) { return await supaRpc('peers_review_decide', args); }
-  function previewBox(plan, onConfirm, onCancel) {
+  function previewBox(plan, onConfirm, onCancel, opts) {
     const pl = plan.plan || {};
     const box = el('div', { class: 'pz-preview', role: 'region', 'aria-label': 'Preview of this decision' });
     if (plan.action === 'merge') {
@@ -1029,7 +1034,7 @@
     } else {
       box.append(el('p', null, 'Closes this item: the rows stay as they are and are not merged.'));
     }
-    const ok = el('button', { class: 'btn btn-sm', type: 'button' }, plan.action === 'merge' ? 'Confirm merge' : plan.action === 'approve' ? 'Confirm: add as new' : 'Confirm: not the same fund');
+    const ok = el('button', { class: 'btn btn-sm', type: 'button' }, (opts && opts.confirmText) || (plan.action === 'merge' ? 'Confirm merge' : plan.action === 'approve' ? 'Confirm: add as new' : 'Confirm: not the same fund'));
     ok.addEventListener('click', () => onConfirm(ok));
     const no = el('button', { class: 'btn btn-sm btn-quiet', type: 'button' }, 'Cancel');
     no.addEventListener('click', onCancel);
@@ -1043,13 +1048,20 @@
     const rows = (r.kind === 'proposed_merge' ? [inc.wi_id].concat(r.candidates) : r.candidates).filter(Boolean);
     const slot = el('div', { class: 'pz-rv-slot', 'aria-live': 'polite' });
     const actions = el('div', { class: 'pz-rv-actions' });
-    const card = el('article', { class: 'card pz-rv', 'data-queue': String(r.id) },
-      el('div', { class: 'pz-rv-h' }, el('b', null, title), el('span', { class: 'pz-badge' }, r.kind === 'proposed_merge' ? 'Possible duplicate' : 'Ambiguous match')),
+    // 16 Dec 2026: "Add as a new peer" is switched off when the row is already a stored fund (same WI ID, a share class's WI ID,
+    // the same ISIN or the same name as an active fund). Nothing is merged for the person; the card names the fund and the way on.
+    const dups = r.kind === 'peer' ? dupHits(inc) : [];
+    const dup = dups[0] || null, dupId = dup ? 'pz-dup-' + r.id : null;
+    const card = el('article', { class: 'card pz-rv', 'data-queue': String(r.id), 'data-dup': dup ? dup.rule : null },
+      el('div', { class: 'pz-rv-h' }, el('b', null, title), el('span', { class: 'pz-badge' }, r.kind === 'proposed_merge' ? 'Possible duplicate' : 'Ambiguous match'),
+        dup ? el('span', { class: 'pz-badge pz-b-check' }, 'Already stored') : null),
       el('p', { class: 'pz-muted' }, r.reason),
       el('p', null, 'Rows involved: ', ...rows.map((id, i) => [i ? ' · ' : '', DATA.byId.has(id) ? el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(id) }, nameOf(id)) : el('span', null, id)]).flat()),
+      dup ? dupNotice(r, dups, dupId) : null,
       actions, slot);
     if (!canWrite()) { actions.appendChild(el('p', { class: 'pz-muted' }, 'Sample mode: decisions are made when signed in.')); return card; }
-    const ask = async (action, target, b0) => {
+    const ask = async (action, target, b0, opts) => {
+      if (action === 'approve' && dup) return;   // never written: the button is off, this is the second lock
       clear(slot); b0.disabled = true;
       try {
         const plan = await decide({ p_queue_id: r.id, p_action: action, p_target: target || null });
@@ -1057,25 +1069,62 @@
           b.disabled = true;
           try {
             await decide({ p_queue_id: r.id, p_action: action, p_target: target || null, p_dry_run: false, p_plan: plan.plan_id });
-            toast(action === 'merge' ? 'Merged. Undo is under "Recent decisions".' : action === 'approve' ? 'Added as a new peer.' : 'Marked as not the same fund.');
+            toast((opts && opts.done) || (action === 'merge' ? 'Merged. Undo is under "Recent decisions".' : action === 'approve' ? 'Added as a new peer.' : 'Marked as not the same fund.'));
             go('peers', { keepScroll: true });
           } catch (e) { b.disabled = false; slot.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, String((e && e.message) || e))); }
-        }, () => clear(slot)));
+        }, () => clear(slot), opts));
       } catch (e) { slot.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, String((e && e.message) || e))); }
       b0.disabled = false;
     };
-    const btn = (text, action, target, quiet) => {
+    const btn = (text, action, target, quiet, opts) => {
       const b = el('button', { class: 'btn btn-sm' + (quiet ? ' btn-quiet' : ''), type: 'button' }, text);
-      b.addEventListener('click', () => ask(action, target, b)); return b;
+      b.addEventListener('click', () => ask(action, target, b, opts)); return b;
     };
     for (const c of r.candidates) actions.appendChild(btn('Preview merge with ' + nameOf(c), 'merge', c));
-    if (r.kind !== 'proposed_merge') actions.appendChild(btn('Add as a new peer', 'approve'));
-    actions.appendChild(btn(r.kind === 'proposed_merge' ? 'Not the same fund' : 'Reject', 'reject', null, true));
+    if (r.kind !== 'proposed_merge') {
+      if (dup) {
+        actions.appendChild(el('button', { class: 'btn btn-sm', type: 'button', disabled: 'disabled', 'aria-disabled': 'true', 'aria-describedby': dupId,
+          'data-act': 'approve', title: 'Off: ' + dupWhy(dup) }, 'Add as a new peer'));
+        const what = dup.rule === 'share_class' ? 'already a share class of ' + nameOf(dup.peerId) : 'already stored as ' + nameOf(dup.peerId);
+        actions.appendChild(btn('Close: ' + what, 'reject', null, true, { confirmText: 'Confirm: close, ' + what, done: 'Closed: ' + what + '. Nothing was added.' }));
+      } else {
+        actions.appendChild(btn('Add as a new peer', 'approve'));
+        actions.appendChild(btn('Reject', 'reject', null, true));
+      }
+    } else actions.appendChild(btn('Not the same fund', 'reject', null, true));
     return card;
+  }
+  function dupHits(inc) {
+    if (!DATA.dupIx) DATA.dupIx = P.dupIndex(DATA.peers, DATA.classWi, DATA.isinRows);   // once per load (DATA is rebuilt on reload)
+    return P.newPeerDuplicates(inc, DATA.dupIx);
+  }
+  function dupWhy(h) {
+    const f = nameOf(h.peerId);
+    if (h.rule === 'wi_id') return 'With Intelligence ID ' + h.value + ' is already ' + f + '\'s WI ID.';
+    if (h.rule === 'share_class') return 'With Intelligence ID ' + h.value + ' is already a share class of ' + f + (h.className ? ' (' + h.className + ')' : '') + '.';
+    if (h.rule === 'isin') return 'ISIN ' + h.value + ' already belongs to ' + f + '.';
+    return 'The name is the same as the stored fund ' + f + '.';
+  }
+  // what the card says when the row is already stored: the fund (opens its record), why, and the safe way on
+  function dupNotice(r, dups, id) {
+    const h = dups[0], f = nameOf(h.peerId), inCands = (r.candidates || []).includes(h.peerId);
+    const open = (pid) => el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(pid) }, 'Open ' + nameOf(pid));
+    const way = inCands
+      ? 'To add this row\'s figures to it, use "Preview merge with ' + f + '": it fills blanks only and shows a preview first. Or close the item.'
+      : h.rule === 'share_class'
+        ? 'If this row is that share class, close the item: nothing is added and the fund keeps its share class. ' + f + ' is not among this item\'s candidates, so it cannot be merged from here.'
+        : f + ' is not among this item\'s candidates, so it cannot be merged from here. If it is the same fund, close the item: nothing is added.';
+    return el('div', { class: 'pz-dup', id, role: 'note' },
+      el('p', null, el('b', null, '"Add as a new peer" is off: '), dupWhy(h), ' Adding it would store the fund twice. ', open(h.peerId)),
+      dups.length > 1 ? el('p', { class: 'pz-muted' }, 'Also matches: ', ...dups.slice(1).map((x, i) => [i ? ' · ' : '', dupWhy(x), ' ', open(x.peerId)]).flat()) : null,
+      el('p', { class: 'pz-muted' }, way));
   }
   function drawReview(host) {
     const pending = DATA.review.filter(r => r.status === 'pending');
     host.appendChild(el('p', { class: 'pz-muted' }, pending.length + ' item' + (pending.length === 1 ? '' : 's') + ' waiting for a person. Nothing here is merged automatically; every decision shows a preview first.'));
+    const stored = pending.filter(r => r.kind === 'peer' && dupHits(r.incoming || {}).length).length;
+    if (stored) host.appendChild(el('p', { class: 'pz-muted' }, stored + (stored === 1 ? ' item is' : ' items are') + ' already a stored fund (same WI ID, share-class WI ID, ISIN or name): "Add as a new peer" is off on ' + (stored === 1 ? 'it' : 'them') + '.'));
+    if (!DATA.classWiReady || !DATA.isinReady) host.appendChild(el('p', { class: 'pz-warn' }, 'The ' + [!DATA.classWiReady ? 'share classes' : null, !DATA.isinReady ? 'stored ISINs' : null].filter(Boolean).join(' and ') + ' could not be read: the check for funds already stored covers the funds\' own WI IDs, ISINs and names only.'));
     if (!pending.length) host.appendChild(empty('Nothing to review', 'Ambiguous matches from the seed, an Excel import or n8n land here.'));
     else { const list = el('div', { class: 'pz-review' }); for (const r of pending) list.appendChild(reviewCard(r)); host.appendChild(list); }
     const done = DATA.review.filter(r => r.status !== 'pending').sort((a, b) => String(b.decided_at || '').localeCompare(String(a.decided_at || ''))).slice(0, 20);
@@ -1411,7 +1460,7 @@
       + '.pz-dr-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pz-dr-head h2{margin:0;font-size:18px}.pz-dr-links,.pz-dr-badges{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}'
       + '.pz-dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;font-size:12.5px}.pz-dl dt{color:var(--ink-3,#64748b)}.pz-dl dd{margin:0;overflow-wrap:anywhere}'
       + '.pz-charts{display:grid;grid-template-columns:minmax(0,1000px);gap:14px}.pz-chart{margin:0}.pz-svg-holder{overflow-x:auto}.pz-svg-holder svg{width:100%;height:auto;max-width:920px;display:block}.pz-svg-holder [data-peer]{cursor:pointer}'
-      + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-lk-broken{color:var(--bad,#b91c1c)}.pz-lk-error,.pz-lk-blocked{color:var(--signal,#946500)}.pz-lk-redirected{color:var(--ink-2,#334155)}.pz-url{max-width:360px;overflow-wrap:anywhere}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
+      + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-lk-broken{color:var(--bad,#b91c1c)}.pz-lk-error,.pz-lk-blocked{color:var(--signal,#946500)}.pz-lk-redirected{color:var(--ink-2,#334155)}.pz-url{max-width:360px;overflow-wrap:anywhere}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-dup{border:1px solid color-mix(in srgb,var(--signal,#946500) 45%,var(--rule,#e2e8f0));border-left-width:4px;border-radius:8px;padding:8px 10px;margin:6px 0;background:color-mix(in srgb,var(--signal,#946500) 7%,var(--card,#fff))}.pz-dup p{margin:3px 0}.pz-dup .pz-open{margin-left:4px}.pz-rv-actions .btn[disabled]{opacity:.55;cursor:not-allowed}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
       + '.pz-tms{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-tms textarea,.pz-prompt{width:100%}.pz-prompt{margin-top:8px;font-family:ui-monospace,monospace;font-size:12px}'
       + '.pz-strip-perf{display:grid;grid-template-columns:1fr;gap:10px 18px;margin-top:10px;align-items:start}.pz-strip-perf.has-chart{grid-template-columns:minmax(0,1fr) minmax(260px,420px)}.pz-strip-sub{display:block;font-size:11px;color:var(--ink-3,#64748b);margin-bottom:4px}.pz-rc-key{font-size:11px;color:var(--ink-3,#64748b);margin-left:10px}@media (max-width:760px){.pz-strip-perf.has-chart{grid-template-columns:1fr}}'
       + '.pz-months{display:flex;flex-wrap:wrap;gap:4px;margin-top:0}.pz-mon{display:flex;flex-direction:column;align-items:center;min-width:46px;padding:3px 4px;border-radius:6px;background:var(--paper,#F2F8F9);font-variant-numeric:tabular-nums}'

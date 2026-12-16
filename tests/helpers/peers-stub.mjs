@@ -78,6 +78,7 @@ export async function openPeers(browser, o = {}) {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const tables = Object.assign({ peers: o.peers || fixturePeers(), peer_benchmark: fixtureBench() }, o.tables || {});
   await page.addInitScript((t) => { window.__FIXTURE = t; }, tables);
+  if (o.init) await page.addInitScript(o.init);   // e.g. a supaRpc stub, so the write buttons are drawn (nothing leaves the page)
   await page.goto('http://127.0.0.1:' + s.address().port + '/peers-stub.html' + (o.full ? '?full=1' : '') + (o.hash ? '#peers?' + o.hash : ''));
   await page.waitForSelector('.pz-pane', { timeout: 10000 });
   page.__errors = errors;
