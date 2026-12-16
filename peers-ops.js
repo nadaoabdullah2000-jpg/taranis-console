@@ -235,6 +235,10 @@
       if (dupOf) { rec.duplicateOf = dupOf; rec.match = { action: 'duplicate', reason: 'Same fund as row ' + dupOf + ' (' + dupWhy + '): not imported.' }; records.push(rec); return; }
       for (const k of keys) seen.set(k, rowNo);
       if (nn) { if (!seenName.has(nn)) seenName.set(nn, []); seenName.get(nn).push({ m: nm, row: rowNo }); }
+      // 16 Dec 2026: a new id that is a numbered copy of a stored id (<id>-2, ...; wi-<n> excluded) is refused: it would store the
+      // fund twice under an artificial id. The row is listed, not imported; a person matches it (or the sender gives it a real id).
+      const copyOf = rec.data.id && !byId.has(rec.data.id) ? P.suffixCopyOf(rec.data.id, byId) : null;
+      if (copyOf) { rec.match = { action: 'duplicate', copyOf, reason: 'Its id ' + rec.data.id + ' is a numbered copy of the stored fund ' + copyOf + ': not imported. If it is that fund, use id ' + copyOf + '; if it is a different fund, give it its own id.' }; records.push(rec); return; }
       // matching: id, then the server's rules (wi_id, identifier), then the exact fund name
       let match = null;
       if (rec.data.id && byId.has(rec.data.id)) match = { action: 'update', by: 'id', peerId: rec.data.id };
