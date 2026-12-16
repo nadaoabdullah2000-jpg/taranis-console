@@ -1,5 +1,6 @@
--- schema-51: With Intelligence index figures for the Peers Overview "Index benchmarking" card (16 Dec 2026).
--- DRAFT, NOT APPLIED. Apply only after explicit approval. Additive only: one new table, no change to any existing table or row.
+-- schema-52 (drafted as schema-51; renumbered because schema-51 is peer_share_class_months): With Intelligence index figures
+-- for the Peers Overview "Index benchmarking" card (16 Dec 2026).
+-- APPLIED 16 Dec 2026 with the user's approval. Additive only: one new table, no change to any existing table or row.
 -- The app reads this table when it exists (peers.js loadAll, optional) and shows "Awaiting setup" until then, "Awaiting data"
 -- while it is empty. Figures are entered as published by the index provider; nothing is estimated.
 -- Returns are decimal fractions (0.0123 = 1.23%), the same convention as peers.nov / peers.ytd.
