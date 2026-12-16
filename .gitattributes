@@ -1,0 +1,11 @@
+# Text files are checked out with LF on every OS. The tests compare files byte for byte
+# (schema.sql sections against their migrations, function bodies cut out of app.js at "\n}\n"),
+# so a CRLF checkout (Windows core.autocrlf=true) made them fail although the files were right.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.xlsx binary
+*.bundle binary
+*.woff binary
+*.woff2 binary
