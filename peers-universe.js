@@ -220,7 +220,7 @@
       const tip = s.label + ': ' + plural(s.n, 'fund') + ', ' + pcts[i] + '% of ' + total + (s.members && s.members.length && (s.key === OTHER_KEY || o.membersAll) ? '\nIncludes: ' + membersText(s.members) : '');
       body += '<g class="pu-slice" data-key="' + esc(s.key) + '" tabindex="0"><path d="' + d + '" fill="' + fill + '" fill-rule="evenodd" stroke="var(--card, #ffffff)" stroke-width="1.5"' + (f.na ? ' stroke-opacity="1"' : '') + '/>'
         + (shown ? '<text x="' + (cx + rm * Math.cos(mid)).toFixed(2) + '" y="' + (cy + rm * Math.sin(mid) + 4).toFixed(2) + '" font-size="12.5" font-weight="700" text-anchor="middle" fill="' + f.on + '"'
-          + (f.na ? ' stroke="var(--card, #ffffff)" stroke-width="3" paint-order="stroke"' : '') + '>' + pcts[i] + '%</text>' : '')
+          + '' + '>' + pcts[i] + '%</text>' : '')
         + '<title>' + esc(tip) + '</title></g>';
       a0 = a1;
       return Object.assign({}, s, { share, pct: pcts[i], shown, fill, tip });
