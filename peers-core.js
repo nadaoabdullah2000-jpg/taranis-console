@@ -144,6 +144,9 @@
   //   3. vehicle: equal, or one side unknown. "ETF" in the name means ETF; else the vehicle field; if that is empty or "Other",
   //      "UCITS" in the name means UCITS, otherwise unknown. This keeps
   //      an offshore fund and its UCITS twin (same manager, near-same name) apart.
+  //   4. (v2.1) no distinguishing word, see distinguishingWord: two sub-funds of one manager whose core names differ by a
+  //      region (European vs UK) or a variant (Absolute vs Extended) are not raised; nor is a pair where only one side names a
+  //      variant of its own (Adaptive, Delphi, ...).
   const CORE_DROP = /\b(ucits|fund|funds|sicav|plc|ltd|limited|the|class|acc|dis|inst|institutional|usd|eur|gbp|chf|sek|nok|jpy|hedged|portfolio|equities|equity)\b/g;
   const SIMILAR_MIN = 0.6, CORE_MIN = 6;
   // Pairs a person ruled different funds (peers proposals 16 Dec 2026, section 4a): the similar-name review is not raised between
@@ -198,6 +201,31 @@
     if (/\bucits\b/.test(n)) return 'UCITS';
     return '';
   }
+  // Distinguishing words (16 Dec 2026, v2.1): words that name a different sub-fund of the same manager. Two groups, each word
+  // mapped to one spelling. A pair is told apart when
+  //   - each core name has a word of the same group that the other lacks (European vs UK; Absolute vs Extended), or
+  //   - only one core name has a NAMED_VARIANT word (AQR Adaptive Equity Market Neutral vs AQR Equity Market Neutral).
+  // A word the two names share does not count, and a region on one side only does not count (WI names often leave it out).
+  const DISTINCT_WORDS = {
+    region: { europe: 'europe', european: 'europe', eurozone: 'europe', uk: 'uk', british: 'uk', us: 'us', usa: 'us', america: 'us', american: 'us',
+      asia: 'asia', asian: 'asia', pacific: 'pacific', japan: 'japan', japanese: 'japan', china: 'china', chinese: 'china', india: 'india',
+      emerging: 'emerging', global: 'global', world: 'global', nordic: 'nordic', italia: 'italy', italy: 'italy', german: 'germany', germany: 'germany',
+      swiss: 'switzerland', switzerland: 'switzerland', france: 'france', french: 'france' },
+    variant: { absolute: 'absolute', extended: 'extended', adaptive: 'adaptive', aggressive: 'aggressive', dynamic: 'dynamic', delphi: 'delphi', enhanced: 'enhanced' }
+  };
+  const NAMED_VARIANT = new Set(['extended', 'adaptive', 'aggressive', 'dynamic', 'delphi', 'enhanced']);
+  // the word that tells two core names apart, or null
+  function distinguishingWord(coreA, coreB) {
+    const words = (c, g) => new Set(String(c || '').split(' ').map(w => DISTINCT_WORDS[g][w]).filter(Boolean));
+    for (const g of Object.keys(DISTINCT_WORDS)) {
+      const A = words(coreA, g), B = words(coreB, g);
+      const onlyA = [...A].filter(w => !B.has(w)), onlyB = [...B].filter(w => !A.has(w));
+      if (onlyA.length && onlyB.length) return onlyA[0] + ' / ' + onlyB[0];
+      const named = onlyA.concat(onlyB).find(w => NAMED_VARIANT.has(w));
+      if (named) return named;
+    }
+    return null;
+  }
   // the facts the similar-name rule compares, for one fund or one incoming row
   function nameFacts(o) {
     o = o || {};
@@ -212,6 +240,7 @@
     const sim = trigramSimilarity(x.tri, y.tri);
     const how = x.core === y.core ? 'same' : (x.core.includes(y.core) || y.core.includes(x.core)) ? 'contains' : sim >= SIMILAR_MIN ? 'similar' : null;
     if (!how) return null;
+    if (how !== 'same' && distinguishingWord(x.core, y.core)) return null;   // a different sub-fund of the same manager
     const inText = (tok, txt) => tok.length >= 3 && txt.includes(' ' + tok + ' ');
     const manager = !x.mtok || !y.mtok ? 'unknown' : x.mtok === y.mtok ? 'same' : (inText(x.mtok, y.txt) || inText(y.mtok, x.txt)) ? 'related' : null;
     if (!manager) return null;
@@ -713,7 +742,7 @@
     return { rows: keyed.map(k => k.r), groups };
   }
 
-  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, dupIndex, newPeerDuplicates, dupCheck, coreName, trigramSimilarity, managerToken, vehicleOf, similarName, overrideReasonOk, suffixCopyOf, KNOWN_DIFFERENT, mergeValues, strategyGroup,
+  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, dupIndex, newPeerDuplicates, dupCheck, coreName, trigramSimilarity, managerToken, vehicleOf, similarName, distinguishingWord, overrideReasonOk, suffixCopyOf, KNOWN_DIFFERENT, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });

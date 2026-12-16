@@ -117,6 +117,30 @@ test('core names, trigram similarity (pg_trgm\'s), manager token, vehicle', () =
   assert.equal(P.similarName({ name: 'Aldgate Value Fund', manager: 'Brook Capital' }, { name: 'Aldgate Value Fund', manager: 'Marlow Partners' }), null, 'unrelated managers');
   assert.equal(P.similarName({ name: 'Aldgate Value Fund', manager: 'Aldgate' }, { name: 'Aldgate Value', manager: '' }).manager, 'unknown');
 });
+test('v2.1 distinguishing words: sub-funds of one manager that differ by a region or a named variant are not raised', () => {
+  const ix = P.dupIndex([
+    { id: 'tst-51', name: 'Merlin UK Equity Absolute Return Fund', manager: 'Merlin', status: 'active' },
+    { id: 'tst-52', name: 'Merlin American Extended Alpha UCITS Fund', manager: 'Merlin Invest', status: 'active' },
+    { id: 'tst-53', name: 'Merlin American Absolute Alpha UCITS', manager: 'Merlin Invest', veh: 'UCITS', status: 'active' },
+    { id: 'tst-54', name: 'Corvid Adaptive Equity Market Neutral UCITS Fund', manager: 'Corvid Capital Management', veh: 'UCITS', status: 'active' },
+    { id: 'tst-55', name: 'Corvid Delphi Long-Short Equity UCITS', manager: 'Corvid Capital Management', veh: 'UCITS', status: 'active' },
+    { id: 'tst-56', name: 'Corvid Quant Fund', manager: 'Corvid Capital Management', veh: 'HF / LP', status: 'active' }], [], []);
+  const hits = (inc) => P.dupCheck(inc, ix).hits.map(h => h.peerId);
+  // European vs UK (both sides name a region the other lacks): a different sub-fund
+  assert.deepEqual(hits({ name: 'Merlin European Absolute Return Fund', manager: 'Merlin' }), []);
+  // Absolute vs Extended: only the Absolute Alpha fund is raised, not the Extended Alpha one
+  assert.deepEqual(hits({ name: 'Merlin American Absolute Alpha UCITS Fund - Institutional Class A (USD)', manager: 'Merlin Invest' }), ['tst-53']);
+  // a named variant on one side only (Adaptive, Delphi): a different fund
+  assert.deepEqual(hits({ name: 'Corvid Equity Market Neutral Fund', manager: 'Corvid Capital Management' }), []);
+  assert.deepEqual(hits({ name: 'Corvid Long-Short Equity Fund', manager: 'Corvid Capital Management' }), []);
+  // the same variant on both sides, or a region on one side only, is still raised (WI names often leave the region out)
+  assert.deepEqual(hits({ name: 'Corvid Adaptive Equity Market Neutral - Class IAU1 USD', manager: 'Corvid Capital Management' }), ['tst-54']);
+  assert.deepEqual(hits({ name: 'Corvid Global Quant Fund', manager: 'Corvid Capital Management' }), ['tst-56']);
+  assert.equal(P.distinguishingWord('merlin european absolute return', 'merlin uk absolute return'), 'europe / uk');
+  assert.equal(P.distinguishingWord('corvid market neutral', 'corvid adaptive market neutral'), 'adaptive');
+  assert.equal(P.distinguishingWord('corvid europe long short', 'corvid european long short'), null, 'Europe and European are one region');
+  assert.equal(P.distinguishingWord('corvid absolute return', 'corvid return'), null, '"Absolute" alone is a strategy word, not a named variant');
+});
 test('override reason: required, at least a short sentence', () => {
   for (const s of ['', '   ', 'no', 'different']) assert.equal(P.overrideReasonOk(s), false, JSON.stringify(s));
   assert.equal(P.overrideReasonOk('Separate UCITS vehicle'), true);
