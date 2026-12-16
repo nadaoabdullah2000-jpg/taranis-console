@@ -181,13 +181,21 @@ function buildInvitation(lang: Lang, a: { inviteeName: string; title: string; wh
   return { subject: 'Meeting — ' + a.title, body };
 }
 
+/* The sender address comes only from the SMTP_FROM secret (v44). There is no fallback address in the code: without
+   the secret nothing is sent from a default, the call is refused with SMTP_FROM_MISSING instead. Only whether it is
+   set is ever logged, never the address. */
+const smtpFrom = () => String(Deno.env.get('SMTP_FROM') ?? '').trim();
+const SMTP_FROM_MISSING = 'Email is not configured on the server: the SMTP_FROM secret is not set, so nothing was sent.';
+console.log('create-meeting: SMTP_FROM is ' + (smtpFrom() ? 'set' : 'NOT set'));
+
 async function sendEmail(args: { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; ics: string; }): Promise<string> {
   const host = Deno.env.get('SMTP_HOST');
   const user = Deno.env.get('SMTP_USER');
   const pass = Deno.env.get('SMTP_PASS');
   const port = Number(Deno.env.get('SMTP_PORT') || '587');
-  const from = Deno.env.get('SMTP_FROM') || 'nada.osama@taranis.net';
+  const from = smtpFrom();
   if (!host || !user || !pass) return 'Email is not configured on the server (set SMTP_HOST, SMTP_USER, SMTP_PASS).';
+  if (!from) return SMTP_FROM_MISSING;
   if (!args.to.length && !args.cc.length && !args.bcc.length) return 'No recipients.';
   try {
     const { SMTPClient } = await import('https://deno.land/x/denomailer@1.6.0/mod.ts');
@@ -289,6 +297,11 @@ Deno.serve(async (req) => {
   const bcc = addresses(body.bcc);
 
   if (!PLATFORM[provider] && !reuseId) return refuse('Taranis books on Zoom, Microsoft Teams or Google Meet. It was asked for "' + provider + '".');
+  // An email or a Fireflies invitation needs a sender. Without SMTP_FROM, stop before anything is booked or sent.
+  if (((send && (invite.length || cc.length || bcc.length)) || addFireflies) && !smtpFrom()) {
+    console.error('create-meeting: refused, SMTP_FROM is not set.');
+    return json({ ok: false, message: SMTP_FROM_MISSING }, 503);
+  }
 
   let issued: Issued;
   let rowId: string | null = null;
@@ -300,7 +313,7 @@ Deno.serve(async (req) => {
   // A row that is in the diary but was never issued ("Issue the link"). The
   // meeting created for it is written back onto that row, not onto a new one.
   const pendingRow = reuseRow && !reuseRow.meet_url ? reuseRow : null;
-  const fromAddr = Deno.env.get('SMTP_FROM') || 'nada.osama@taranis.net';
+  const fromAddr = smtpFrom();
   const ffCalendar = firefliesCalendar();
   const ff = firefliesPlan({ requested: addFireflies, alreadyInvited: reuseRow?.fireflies === true,
     provider: String(reuseRow?.meet_url ? (reuseRow.provider ?? provider) : provider), isReuse: !!reuseRow?.meet_url,

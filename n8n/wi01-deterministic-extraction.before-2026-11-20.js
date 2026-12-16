@@ -121,7 +121,7 @@ if (ann) namedSubject = ann[1];
 if (!namedSubject && /profile has been added/i.test(readable)) {
   const after = readable.split(/profile has been added to With Intelligence/i)[1] || readable;
   // The definition opens with the name and then qualifies it - "The Fukutake
-  // Foundation, established in 2004...", "Pangaea Wealth Pte Ltd ("Pangaea
+  // Foundation, established in 2004...", "Xivemo Wealth Pte Ltd ("Pangaea
   // Wealth") is a..." - so the name ends at the first comma, bracket or verb.
   const lead = after.match(/^\s*([A-Z][^,(.|]{2,88}?)\s*(?:,|\(|\s+(?:is|was|are)\s)/);
   const pm = lead || after.match(/^\s*([A-Z][^.|]{2,90}?)\s+is\s+(?:the|a|an|based|headquartered)\b/);

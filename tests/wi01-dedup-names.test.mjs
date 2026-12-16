@@ -43,14 +43,14 @@ test('a real update to the same record is never taken for a copy', () => {
   assert.notEqual(added.item, updated.item, 'an update on the same day is a new item');
 });
 
-test('different items in one email never share a key (Mariner: 7 intentions, own links)', () => {
+test('different items in one email never share a key (one firm: 7 intentions, own links)', () => {
   const keys = new Set();
-  for (let i = 0; i < 7; i++) keys.add(keyOf(item({ head: 'Considers emerging managers and new strategies from established firms', intention: tracker('MARINERINTENTION' + i + 'XXXX', 'aaaa', 'r') }, '<m1>', 9 + i, '2026-11-19'), 'Mariner Wealth Advisors (MWA)').item);
+  for (let i = 0; i < 7; i++) keys.add(keyOf(item({ head: 'Considers emerging managers and new strategies from established firms', intention: tracker('HARROWINTENTION' + i + 'XXXXX', 'aaaa', 'r') }, '<m1>', 9 + i, '2026-11-19'), 'Harrow Wealth Advisors (HWA)').item);
   assert.equal(keys.size, 7);
 });
 
 test('an item with no link is keyed by its own text: same text same key, different text different key', () => {
-  const t = (asset, msg, idx) => keyOf(item({ head: 'Hammersmith & Fulham Pension Fund', asset }, msg, idx, '2026-11-19'), 'Hammersmith & Fulham Pension Fund').item;
+  const t = (asset, msg, idx) => keyOf(item({ head: 'Carver & Lowe Pension Fund', asset }, msg, idx, '2026-11-19'), 'Carver & Lowe Pension Fund').item;
   assert.equal(t('Equity', '<m1>', 19), t('Equity', '<m2>', 8));
   assert.notEqual(t('Equity', '<m1>', 19), t('Fixed Income', '<m1>', 19));
   assert.match(t('Equity', '<m1>', 19), /^T:[0-9a-f]{16}$/);
@@ -58,30 +58,30 @@ test('an item with no link is keyed by its own text: same text same key, differe
 
 test('firm names out of news headlines (19 Nov examples)', () => {
   const name = (head) => det({ raw_block: block({ head }), source_email_date: '2026-11-19T13:00:00Z' }).det_investor_from_headline;
-  assert.equal(name('DL Family Office plots shift into Euro corporate hybrids and Asia credit'), 'DL Family Office');
-  assert.equal(name('Firethorn Wealth looking at affordable housing, multi-family real estate'), 'Firethorn Wealth');
-  assert.equal(name('DAI Advisors tilting towards infra and digital assets'), 'DAI Advisors');
-  assert.equal(name('Ballast Rock keen on PE aerospace, defense funds'), 'Ballast Rock');
-  assert.equal(name("Swansea Pension Fund's"), 'Swansea Pension Fund');
-  assert.equal(name("St James's Place taps bfinance for SAA head"), "St James's Place", 'an inner possessive stays');
+  assert.equal(name('Brackenfield Family Office plots shift into Euro corporate hybrids and Asia credit'), 'Brackenfield Family Office');
+  assert.equal(name('Tidewell Wealth looking at student housing, multi-family real estate'), 'Tidewell Wealth');
+  assert.equal(name('RVX Advisors tilting towards infra and digital assets'), 'RVX Advisors');
+  assert.equal(name('Larchmont Partners keen on NATO aerospace, defense funds'), 'Larchmont Partners');
+  assert.equal(name("Kestrel County Pension Fund's"), 'Kestrel County Pension Fund');
+  assert.equal(name("Old Miller's Yard taps a consultant for SAA head"), "Old Miller's Yard", 'an inner possessive stays');
   assert.equal(name('Global multi-family office seeks private credit strategies'), 'Global multi-family office', 'a description stays whole');
   assert.equal(name('Scout Investments plans hedge fund push'), 'Scout Investments', 'a capitalised name is never cut at a new verb');
   assert.equal(name('Keen Capital Partners hires new CIO for its fund programme'), 'Keen Capital Partners');
 });
 
 test('"Mandate has been updated - X" is read like "...has been added - X"', () => {
-  const d = det({ raw_block: '<p>Profile alert</p><p>Mandate has been updated - Massachusetts Pension Reserves Investment Management Board (MassPRIM) The board approved a commitment.</p><p>Asset class: Hedge Funds</p>', source_email_date: '2026-11-19T13:00:00Z' });
-  assert.equal(d.det_investor_from_headline, 'Massachusetts Pension Reserves Investment Management Board (MassPRIM)');
+  const d = det({ raw_block: '<p>Profile alert</p><p>Mandate has been updated - Northgate Pension Reserves Investment Board (NPRIB) The board approved a commitment.</p><p>Asset class: Hedge Funds</p>', source_email_date: '2026-11-19T13:00:00Z' });
+  assert.equal(d.det_investor_from_headline, 'Northgate Pension Reserves Investment Board (NPRIB)');
   const y = det({ raw_block: '<p>Mandate has been updated - Yellow Umbrella Mutual Aid Fund (YUMA) No additional updates were identified for this mandate.</p><p>Asset class: Hedge Funds</p>', source_email_date: '2026-11-19T13:00:00Z' });
   assert.equal(y.det_investor_from_headline, 'Yellow Umbrella Mutual Aid Fund (YUMA)');
 });
 
 test('a headline fragment never outranks the clean name of the same firm; a fuller real name still does', () => {
   const d = (head) => item({ head, intention: tracker('X1234567890', 'aaaa', 'r') }, '<m1>', 0, '2026-11-19');
-  const frag = { ...d('DL Family Office shift'), det_investor_from_headline: 'DL Family Office plots' };
-  assert.equal(norm({ investor_name: 'DL Family Office' }, frag).investor_name, 'DL Family Office');
-  const full = { ...d('Mariner Wealth Advisors plans'), det_investor_from_headline: 'Mariner Wealth Advisors' };
-  assert.equal(norm({ investor_name: 'Mariner Wealth Advisors (MWA)' }, full).investor_name, 'Mariner Wealth Advisors (MWA)');
+  const frag = { ...d('Brackenfield Family Office shift'), det_investor_from_headline: 'Brackenfield Family Office plots' };
+  assert.equal(norm({ investor_name: 'Brackenfield Family Office' }, frag).investor_name, 'Brackenfield Family Office');
+  const full = { ...d('Harrow Wealth Advisors plans'), det_investor_from_headline: 'Harrow Wealth Advisors' };
+  assert.equal(norm({ investor_name: 'Harrow Wealth Advisors (HWA)' }, full).investor_name, 'Harrow Wealth Advisors (HWA)');
 });
 
 test('the item key survives "Apply Taranis Hard Criteria" (it is kept in evidence)', () => {

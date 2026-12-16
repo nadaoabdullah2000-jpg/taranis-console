@@ -2,3 +2,12 @@
 
 # dependencies (1 Dec 2026: Playwright is a dev dependency for the browser tests)
 node_modules/
+
+# v44: never committed again (public repository). Screenshots and generated fixtures may show investor names;
+# patches, diffs and bundles carry author addresses.
+screenshots/
+tests/fixtures/iconnections-sample.xlsx
+_site/
+*.patch
+*.bundle
+*.diff

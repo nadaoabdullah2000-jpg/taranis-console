@@ -114,8 +114,8 @@ const fuller = (a, b) => {
   const x = String(a || '').trim(), y = String(b || '').trim();
   if (!x) return y;
   if (!y) return x;
-  // 20 Nov 2026: the longer name wins only when what it adds is part of a name ("Mariner Wealth Advisors (MWA)").
-  // When it only adds lower-case words ("DL Family Office" + "plots"), it is a headline fragment: keep the shorter.
+  // 20 Nov 2026: the longer name wins only when what it adds is part of a name ("Qazupo Wealth Advisors (XUNEZO)").
+  // When it only adds lower-case words ("QAPOZU Family Office" + "plots"), it is a headline fragment: keep the shorter.
   const [s, l] = y.length > x.length ? [x, y] : [y, x];
   if (l.toLowerCase().startsWith(s.toLowerCase() + ' ') && /^[a-z]/.test(l.slice(s.length).trim())) return s;
   return l;

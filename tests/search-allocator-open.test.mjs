@@ -74,7 +74,7 @@ for (const [w, h] of [[1280, 900], [390, 844]]) {
       await start();
       await p.evaluate(() => go('search'));
       await p.waitForFunction(() => current === 'search' && document.querySelector('#pg-body .srch input'));
-      await p.fill('#pg-body .srch input', 'Mira');
+      await p.fill('#pg-body .srch input', 'Rive');
       await p.waitForSelector('#srch-list .srch-opt');
       await p.locator('#srch-list .srch-opt').first().dispatchEvent('mousedown');
       await p.waitForFunction(() => [...document.querySelectorAll('#pg-body .srch-card')].some(e => /Sample Family Office/.test(e.textContent)));

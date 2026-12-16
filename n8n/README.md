@@ -4,7 +4,17 @@
 workflow "WI 01 v2 — Intake, Split, Extract, Qualify" (id PXfQqCr3fR7H9YQr). Keep it the same
 rule as the console's `rescore()` in `app.js`.
 
-## 10 Nov 2026 (approved by research@taranis.net)
+## 17 Dec 2026 (v44, public-repository clean-up): NOT PUBLISHED, nothing live changed
+- `wi01b-profile-fill.js` ("Profile wins", WI 01b): the Telegram chat id is no longer written in the code. It is read
+  from the n8n variable `TARANIS_TELEGRAM_CHAT_ID` (or a `chat_id` column on "Read Auth"); without one, the token
+  reminder is skipped. The live node keeps its own value. To publish: set the variable first, then show the diff and
+  publish only with the owner's approval (CLAUDE.md rule 8).
+- Comments only: investor and firm names in code comments of the WI 01 copies (`wi01-apply-hard-criteria*.js`,
+  `wi01-deterministic-extraction*.js`, `wi01-normalize-record-key.js`) and staff addresses in approval notes are
+  replaced by placeholders, so these copies differ from the published nodes in comments only. Executable code is
+  unchanged.
+
+## 10 Nov 2026 (approved by staff7@example.org)
 Published as workflow version b29d8838-e45e-42ea-8ff7-6ec09c45f3db; only this node changed.
 - Strategy tags read as words (`equity_long_short` -> long/short).
 - CTA / macro / market-neutral low fit only from the mandate's own text, or its tags when 3 or fewer.
@@ -21,11 +31,11 @@ reach only a manager or fund page, or when it has no investor page, no investor 
 manager-event headline (launch, startup, hire, flows, returns). In both cases it applies only if
 the headline doesn't speak of placing money (search, seed, backs, invest, commit...).
 Dry run on the 850 alert rows of the last 30 days: 8 more rows caught, all already rejected,
-including the 4 untagged copies that had reached Opportunities (HF Ranch 3011, Convexa 3005,
+including the 4 untagged copies that had reached Opportunities (XAMIGO Xadiza 3011, Convexa 3005,
 JonesTrading 3006, First NY 3007). No open row would change.
 Previous code: `wi01-apply-hard-criteria.before-2026-11-11.js` (= published version b29d8838).
 Tests: `tests/wi01-manager-news.test.mjs`.
-Published 11 Nov 2026 (approved by research@taranis.net) as version 7a60e603-8238-4a02-b297-b29be135b0c7.
+Published 11 Nov 2026 (approved by staff7@example.org) as version 7a60e603-8238-4a02-b297-b29be135b0c7.
 Undo: publish b29d8838-e45e-42ea-8ff7-6ec09c45f3db again.
 
 ## 11 Nov 2026: Matched needs long/short AND technology (published)
@@ -101,7 +111,7 @@ Test: `tests/wi01-split-digest.test.mjs`.
 Published 18 Nov 2026 (approved by the user) as version 7e204dd6-c51a-4b49-86f8-ed479139b1c3.
 Undo: publish 322d1d3e-4762-4cd9-975c-9744f1276def again.
 
-## WI 01c (OlWe4Wi6flt7bDtv) "Investor Enrichment Backfill": PAUSED 12 Nov 2026 (research@taranis.net)
+## WI 01c (OlWe4Wi6flt7bDtv) "Investor Enrichment Backfill": PAUSED 12 Nov 2026 (staff7@example.org)
 Unpublished (it ran every 3 hours). It re-enriched every row with `wi_enriched_at` null and OVERWROTE
 type, city, country, asset classes, tickets, AUM, AUM band, evidence (family names) and the investor
 name, writing AUM in millions and logging nothing. Its country fallback takes the first two letters of a
@@ -111,7 +121,7 @@ in full, and log to wi_fill_log. Repair: `repair-aum-units-2026-11-12.sql`.
 WI 01b (9Zqd98cdXXPqI0oO, live, called by WI 01) has the same country fallback, and its units fix only
 covers AUM bands of $100m and up (a "< $30m" or "$30m - $100m" profile keeps millions). Not changed.
 
-## 12 Nov 2026: enrichment fixed (approved by research@taranis.net)
+## 12 Nov 2026: enrichment fixed (approved by staff7@example.org)
 - WI 01b published as 4c25f319 (undo: 49e2bf27): money x 1,000,000 always, countries from the full ISO list,
   fill blanks only; the investor name is still corrected from the profile, the alert's name kept in
   evidence.name_from_alert. Copies: `wi01b-profile-fill.js`, `wi01b-units-and-link.js`. Tests: `tests/wi01b-profile-fill.test.mjs`.
@@ -124,13 +134,13 @@ covers AUM bands of $100m and up (a "< $30m" or "$30m - $100m" profile keeps mil
   every 3 hours, NOT published yet: unenriched alerts only, blanks only (guarded in SQL), dollars, ISO countries,
   name correction kept and logged, every value in wi_fill_log, wi_enriched_at stamped once.
 
-## 13 Nov 2026: checked, no matching strategy -> low fit (approved by research@taranis.net)
+## 13 Nov 2026: checked, no matching strategy -> low fit (approved by staff7@example.org)
 - WI 01 "Apply Taranis Hard Criteria" published as 7c8f1215 (undo: publish 299df613): hedge-fund strategies
   stated (3 or fewer tags, or an alert text about hedge funds naming one) and none long/short, quant, tech or
   space -> band low, not needs_data. Same rule as the console's noMatchingStrategy.
   Copy: `wi01-apply-hard-criteria.js`; previous code: `wi01-apply-hard-criteria.before-2026-11-13.js`.
 
-## 13 Nov 2026: WI 01 scores like the console (approved by research@taranis.net) - step 1 PUBLISHED 17 Nov 2026
+## 13 Nov 2026: WI 01 scores like the console (approved by staff7@example.org) - step 1 PUBLISHED 17 Nov 2026
 n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026 after a fresh go in session.
 - Step 1 (published 17 Nov 2026 as **0867eacd**; undo: publish 7c8f1215): "Apply Taranis Hard Criteria" <-
   `wi01-apply-hard-criteria.step1-parity-2026-11-13.js`. Check after publishing: row 3293 (MassPRIM, the newest WI 01
@@ -151,7 +161,7 @@ n8n was unreachable when this was approved. Step 1 was published on 17 Nov 2026 
   `wi01-build-mandate-sql.js` (saves is_tech_investor / tech_signal / hf_evidence, never over a value on the row, and logs
   every inherited field in wi_fill_log). Previous code: `wi01-build-mandate-sql.before-2026-11-13.js`.
 
-## 18 Nov 2026: WI 01 uses the 17 Nov score table (approved by research@taranis.net) - PUBLISHED
+## 18 Nov 2026: WI 01 uses the 17 Nov score table (approved by staff7@example.org) - PUBLISHED
 - Published 18 Nov 2026 as **322d1d3e**; undo: publish 3c1a4277.
 - "Build Mandate SQL" <- `wi01-build-mandate-sql.js` (17 Nov table: L+T+S+E 1.00, L+T+S / L+T+E 0.95, L+T 0.90;
   L+S+E 0.74, L+S 0.70, L+E 0.65, L 0.60; T+S+E 0.70, T+S 0.65, T+E 0.60, T 0.55; S+E 0.45, S 0.40; low 0.20;

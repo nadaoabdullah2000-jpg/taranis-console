@@ -11,23 +11,23 @@ const links = (...labels) => JSON.stringify(labels.map(label => ({ label, url: '
 const isMgrNews = (j) => /manager news \((With Intelligence links only|headline is a manager event)/.test(String(j.hard_fail_reasons || ''));
 
 test('untagged manager stories are manager news', () => {
-  assert.ok(isMgrNews(run({ investor_name: 'HF Ranch', intention_summary: "Ex-Citadel analyst's startup HF Ranch unveils firm leadership",
-    source_links: links('View manager', "Ex-Citadel analyst's startup HF Ranch unveils firm leadership", 'View article') })));
-  assert.ok(isMgrNews(run({ investor_name: 'Startup HF Convexa', intention_summary: 'Startup HF Convexa taps QVR founder as CIO',
-    source_links: links('View manager', 'Startup HF Convexa taps QVR founder as CIO', 'View article') })));
-  assert.ok(isMgrNews(run({ investor_name: 'X', intention_summary: 'Ex-analyst to debut small-cap fund', source_links: links('Ex-analyst to debut small-cap fund', 'View article') })));
+  assert.ok(isMgrNews(run({ investor_name: 'XAMIGO Xadiza', intention_summary: "Ex-Citadel analyst's startup XAMIGO Xadiza unveils firm leadership",
+    source_links: links('View manager', "Ex-Citadel analyst's startup XAMIGO Xadiza unveils firm leadership", 'View article') })));
+  assert.ok(isMgrNews(run({ investor_name: 'Startup XAMIGO Xefusu', intention_summary: 'Startup XAMIGO Xefusu taps QVR founder as CIO',
+    source_links: links('View manager', 'Startup XAMIGO Xefusu taps QVR founder as CIO', 'View article') })));
+  assert.ok(isMgrNews(run({ investor_name: 'X', intention_summary: 'Qigota to debut small-cap fund', source_links: links('Qigota to debut small-cap fund', 'View article') })));
 });
 
 test('allocators stay', () => {
   // an investor page, even with a hire headline
-  assert.ok(!isMgrNews(run({ investor_name: 'Heinz Endowments', intention_summary: 'Heinz Endowments taps Kresge for CIO',
-    source_links: links('View investor', 'Heinz Endowments taps Kresge for CIO', 'View article') })));
+  assert.ok(!isMgrNews(run({ investor_name: 'Qezevi Qunaku', intention_summary: 'Qezevi Qunaku taps Kresge for CIO',
+    source_links: links('View investor', 'Qezevi Qunaku taps Kresge for CIO', 'View article') })));
   // a seeder that backs startups, linked to its manager page
-  assert.ok(!isMgrNews(run({ investor_name: 'Stable Asset Management', intention_summary: 'Stable bolsters top seeding role as it backs more startups',
-    source_links: links('View manager', 'Stable bolsters top seeding role as it backs more startups') })));
+  assert.ok(!isMgrNews(run({ investor_name: 'Stable Asset Management', intention_summary: 'Stable bolsters top qabuvi role xerira it backs more startups',
+    source_links: links('View manager', 'Stable bolsters top qabuvi role xerira it backs more startups') })));
   // a search, with no investor page
-  assert.ok(!isMgrNews(run({ investor_name: "Seidor founding family's new CIO", investor_type: 'family office',
-    intention_summary: "Seidor founding family's new CIO launches l/s HF search", source_links: links("Seidor founding family's new CIO launches l/s HF search", 'View article') })));
+  assert.ok(!isMgrNews(run({ investor_name: "Qotaro founding qatogi new XUGOSA", investor_type: 'family office',
+    intention_summary: "Qotaro founding qatogi new XUGOSA launches l/s HF search", source_links: links("Qotaro founding qatogi new XUGOSA launches l/s HF search", 'View article') })));
 });
 
 test('Matched needs long/short AND technology (11 Nov 2026)', () => {

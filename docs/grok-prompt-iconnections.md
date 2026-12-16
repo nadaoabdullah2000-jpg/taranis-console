@@ -13,14 +13,14 @@ Rejected) under the same With Intelligence profile, name, website or contact per
 the items in order and send `checked` after each one.
 
 Each item gives you:
-- `investor_name`: the firm's name as I-Connections writes it (often shortened, e.g. "Temasek").
+- `investor_name`: the firm's name as I-Connections writes it (often shortened, e.g. "Xukumi").
 - `contacts`: the people at the firm in the I-Connections list, with `position` when the file has it.
 - `websites`: the firm's e-mail domains (e.g. `stifel.com`), when the file has them.
 - `hint`: an instruction from the user for this firm. Follow it before anything else.
 - `wi_id` / `wi_url` and `link_certain`: a link the app already holds. `missing` says what to fill.
 
 ### How to search With Intelligence (in this order; stop when you have a sure match)
-1. **The hint**, if there is one (e.g. search "Temasek Holdings"; look for the foundation, not the
+1. **The hint**, if there is one (e.g. search "Xukumi Holdings"; look for the foundation, not the
    retirement plan; look for the firm as an investor, not a fund it manages).
 2. **The name**: the full name, then without "LLC / Ltd / Inc / Partners / Capital / Management",
    then the name a firm is better known by (e.g. "Canada Pension Plan Investment Board" for "CPP").

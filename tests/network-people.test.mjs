@@ -58,11 +58,11 @@ test('Network lists people (name first) tied to opportunities, and Open opportun
     assert.ok(byName['Sample Analyst'], 'a person from the allocator file (an allocator card of its own)');
     assert.ok(byName['Sample Person'], 'a person from an allocator merged onto an alert record');
     assert.ok(!byName['Unlinked Contact'], 'a contact whose firm is not an opportunity is not listed');
-    assert.ok(!byName['Wealthspire Advisors'] && !byName['Cheviot Asset Management'], 'no card is titled with a firm name');
+    assert.ok(!byName['Brightline Wealth Advisors'] && !byName['Kingsgate Asset Management'], 'no card is titled with a firm name');
     assert.equal(new Set(cards.map(c => c.handle)).size, cards.length, 'one card per LinkedIn profile');
 
     const adv = byName['Sample Advisor'];
-    assert.equal(adv.opp, '482', 'Sample Advisor belongs to the Wealthspire Advisors opportunity');
+    assert.equal(adv.opp, '482', 'Sample Advisor belongs to the Brightline Wealth Advisors opportunity');
     assert.match(adv.text, /Head of Manager Research/, 'title under the name');
     assert.match(adv.text, /Mutual connection with Sample Colleague, Second Colleague/, 'how we are connected');
     assert.match(adv.text, /Contact book/, 'where the person comes from');
@@ -73,7 +73,7 @@ test('Network lists people (name first) tied to opportunities, and Open opportun
     // Open opportunity on an alert-record person: the record page of #482.
     await p.click('#pg-body .cbox[data-handle="sample-advisor-1a2b"] .cbox-btn.primary');
     await p.waitForFunction(() => current === 'mandate' && String(MANDATE_OPEN_ID) === '482');
-    assert.match(await p.evaluate(() => document.getElementById('pg-title').textContent), /Wealthspire/);
+    assert.match(await p.evaluate(() => document.getElementById('pg-title').textContent), /Brightline/);
     assert.equal(await p.evaluate(() => PROFILE_BACK), 'network', 'Back returns to Network');
 
     // Back, then Open opportunity on an allocator-file person: the allocator page.

@@ -35,8 +35,8 @@ test('a firm finds its entry by any of its rows', () => {
 
 test('a firm whose With Intelligence id is on a row of the list is that row, whatever its status', () => {
   const ctx2 = { ICONN: { wi: {
-    1: { wi_id: '2147326049', in_list: { id: 1257, name: 'Stifel, Nicolaus & Co.', verdict: 'rejected', by_you: true, row_ids: [1257, 1728] } },
-    2: { wi_id: '9564', in_list: { id: 1358, name: 'Andrew Carnegie Foundation', verdict: 'matched', row_ids: [1358] } },
+    1: { wi_id: '2147326049', in_list: { id: 1257, name: 'Stifel, Xorore & Co.', verdict: 'rejected', by_you: true, row_ids: [1257, 1728] } },
+    2: { wi_id: '9564', in_list: { id: 1358, name: 'Qoluri Carnegie Foundation', verdict: 'matched', row_ids: [1358] } },
     3: { wi_id: null } } } };
   vm.createContext(ctx2);
   vm.runInContext([grab('function iconnWiOf', 'function iconnFitCell'), grab('function iconnMatchByWi', '// "Rejected by you"'),
@@ -44,7 +44,7 @@ test('a firm whose With Intelligence id is on a row of the list is that row, wha
   const res = { firms: [
     { name: 'Stifel', row_nos: [1], bucket: 'review', matched_id: null, candidates: [{ id: 1776 }] },
     { name: 'Carnegie Corporation of New York', row_nos: [2], bucket: 'matched', matched_id: 1358 },
-    { name: 'Phoenix-5 Ltd', row_nos: [3], bucket: 'review', matched_id: null }] };
+    { name: 'Xusogu5 Ltd', row_nos: [3], bucket: 'review', matched_id: null }] };
   assert.equal(ctx2.iconnMatchByWi(res), 1);
   const [s, c, p] = res.firms;
   assert.equal(s.bucket, 'matched'); assert.equal(s.matched_id, 1257); assert.equal(s.match_method, 'wi_id');

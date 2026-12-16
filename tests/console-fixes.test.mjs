@@ -21,7 +21,7 @@ const sandbox = (code, extra) => {
 
 test('search terms are URL-encoded: "&", "#", "+" and "%" stay inside one parameter', () => {
   const ctx = sandbox(grab('function lk(term)', '\nfunction ilikeAny') + '\nthis.lk = lk;');
-  for (const term of ['Smith & Williamson', 'AT&T #1', 'a+b 100%']) {
+  for (const term of ['Smith & Xizona', 'AT&T #1', 'a+b 100%']) {
     const u = new URL('https://x/rest/v1/t?select=*&or=(name.ilike.' + ctx.lk(term) + ')');
     assert.deepEqual([...u.searchParams.keys()], ['select', 'or']);
     assert.equal(u.searchParams.get('or'), '(name.ilike."*' + term + '*")');
@@ -214,7 +214,7 @@ const techCtx = (rescoreImpl, stored) => {
     String, Number, Object, isFinite, Math,
     isTech: (t) => /technology/.test(String(t)), sigText: (m) => String(m.intention_summary || ''),
     rescore: rescoreImpl, rejectFails: () => ['Asset class excludes hedge funds'],
-    session: { email: 'a@taranis.net' }, localDay: () => '2026-11-02',
+    session: { email: 'you@example.org' }, localDay: () => '2026-11-02',
     manualVerdict: () => ({ verdict_source: 'manual', verdict_set_at: 'now' }),
     fullMandate: async () => Object.assign({}, stored),
     supaPatch: async (t, f, p) => { patches.push(p); }
@@ -236,7 +236,7 @@ test('Tech: Yes re-scores a needs-data row up and records the choice as a person
   const m = Object.assign({}, row);
   const { note } = await ctx.setTech(m, 'yes');
   assert.equal(patches[0].is_tech_investor, true);
-  assert.match(patches[0].tech_signal, /^Set by a person: a@taranis\.net/);
+  assert.match(patches[0].tech_signal, /^Set by a person: you@example\.org/);
   assert.equal(patches[0].new_qualification, 'uncertain');
   assert.equal(patches[0].new_fit_score, 0.6);
   assert.equal(patches[0].verdict_source, 'manual');

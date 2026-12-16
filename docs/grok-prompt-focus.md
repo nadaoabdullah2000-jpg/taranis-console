@@ -37,7 +37,7 @@ rules as the I-Connections section). Otherwise record both fields as not stated,
   - a generic list of industries or tags (With Intelligence's industry menu) where technology is one
     item among many; an "investment themes" sentence is not a generic list (see above);
   - a market view ("the AI-driven economy") that is not a stated allocation;
-  - the name of a plan or company ("Virginia Tech Foundation", "… Technologies"); biotech or
+  - the name of a plan or company ("Qipoge Tech Foundation", "… Technologies"); biotech or
     healthcare alone.
 - **An "investment themes" line counts** (decided 11 Nov 2026): when the profile says "The investor's
   primary investment themes over the next 12-18 months focus on artificial intelligence, … financial

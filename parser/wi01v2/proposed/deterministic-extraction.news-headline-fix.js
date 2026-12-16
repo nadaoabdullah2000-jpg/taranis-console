@@ -121,7 +121,7 @@ if (ann) namedSubject = ann[1];
 if (!namedSubject && /profile has been added/i.test(readable)) {
   const after = readable.split(/profile has been added to With Intelligence/i)[1] || readable;
   // The definition opens with the name and then qualifies it - "The Fukutake
-  // Foundation, established in 2004...", "Pangaea Wealth Pte Ltd ("Pangaea
+  // Foundation, established in 2004...", "Xivemo Wealth Pte Ltd ("Pangaea
   // Wealth") is a..." - so the name ends at the first comma, bracket or verb.
   const lead = after.match(/^\s*([A-Z][^,(.|]{2,88}?)\s*(?:,|\(|\s+(?:is|was|are)\s)/);
   const pm = lead || after.match(/^\s*([A-Z][^.|]{2,90}?)\s+is\s+(?:the|a|an|based|headquartered)\b/);
@@ -152,7 +152,7 @@ if (headline) {
   // Only a known verb marks where the subject ends. Without one there is no
   // safe cut: splitting on punctuation took a headline's first word ("Pharma-
   // advisory dynasty bolsters..." became "Pharma", "ABL, distressed debt ...
-  // lead Julius Baer ..." became "ABL"). The model reads the whole block, so
+  // lead Qafulu Qadodu ..." became "ABL"). The model reads the whole block, so
   // its name stands instead of a guess.
   let cand = m ? hl.slice(0, m.index).trim() : '';
   cand = cand.replace(/^(the|a|an)\s+/i, '').replace(/[.,;:]+$/, '').trim();

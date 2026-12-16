@@ -27,7 +27,8 @@
   Content Security Policy.
   connect-src is deliberately narrow: the app may only talk to your own n8n
   gateway and your own Supabase project. Add nothing else here without a reason.
-  Replace the two placeholder origins at deploy time (see deploy.yml).
+  The gateway entry in connect-src is a placeholder token: deploy.yml replaces it with the origin of the
+  GATEWAY_URL secret, and the build stops if the token is still here. The repository never holds the gateway host.
 -->
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'none';
@@ -37,7 +38,7 @@
   img-src 'self' data:;
   manifest-src 'self';
   worker-src 'self';
-  connect-src 'self' https://quantcairo.app.n8n.cloud https://*.supabase.co wss://*.supabase.co;
+  connect-src 'self' __GATEWAY_ORIGIN__ https://*.supabase.co wss://*.supabase.co;
   form-action 'none';
   base-uri 'none';
 ">
@@ -1245,7 +1246,7 @@ h4.grok-sec-h.grok-sec-gap{margin-top:24px}
     <h1 class="gate-mark"><img class="wm" src="./taranis-logo.svg" alt="Taranis" width="296" height="78"></h1>
     <p class="gate-sub">Customer relationship management</p>
     <label class="field"><span>Work email</span>
-      <input id="gate-email" type="email" autocomplete="username" placeholder="you@taranis.net"></label>
+      <input id="gate-email" type="email" autocomplete="username" placeholder="you@example.org"></label>
     <label class="field"><span>Password</span>
       <input id="gate-pass" type="password" autocomplete="current-password" placeholder="••••••••"></label>
     <button class="btn" id="gate-go" style="width:100%">Sign in</button>

@@ -7,7 +7,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { call, reset, state } from './helpers/edge-harness.mjs';
+import { call, reset, state, env } from './helpers/edge-harness.mjs';
 import { buildICS, foldLine } from '../supabase/functions/create-meeting/invite.js';
 
 const require = createRequire(import.meta.url);
@@ -15,7 +15,7 @@ const { zonedTimeToUtc } = require('../meeting-time.js');
 
 beforeEach(reset);
 
-const SENDER = 'sender@taranis.net';
+const SENDER = 'staff6@example.org';
 const mail = () => state().mail;
 const calPart = (m) => (m.mimeContent || []).find((c) => c.mimeType.startsWith('text/calendar'));
 const raw = (m) => (calPart(m) || {}).content || '';
@@ -46,6 +46,26 @@ for (const [tz, start, end] of [
   });
 }
 
+/* ------------------------------------------------- no default sender (v44) */
+
+test('without the SMTP_FROM secret nothing is booked or sent, and the reason is clear', async () => {
+  for (const blank of [undefined, '', '   ']) {
+    reset();
+    if (blank === undefined) delete env.SMTP_FROM; else env.SMTP_FROM = blank;
+    const r = await call(booking('Africa/Cairo'));
+    assert.equal(r.ok, false);
+    assert.match(r.message, /SMTP_FROM secret is not set, so nothing was sent/);
+    assert.equal(mail().length, 0, 'no email from a default address');
+    assert.equal(state().calls.filter((c) => c.url.includes('zoom')).length, 0, 'no meeting booked');
+  }
+});
+
+test('the create-meeting code holds no sender address of its own', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../supabase/functions/create-meeting/index.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /SMTP_FROM'\)\s*\|\|/, 'no fallback after SMTP_FROM');
+});
+
 /* ------------------------------------------------- a proper invitation */
 
 test('the email carries a text/calendar; method=REQUEST part and invite.ics', async () => {
@@ -65,7 +85,7 @@ test('the email carries a text/calendar; method=REQUEST part and invite.ics', as
   assert.equal(prop(m, 'URL'), 'https://zoom.us/j/123');
   assert.match(prop(m, 'DESCRIPTION'), /https:\/\/zoom\.us\/j\/123/);
   assert.match(prop(m, 'DESCRIPTION'), /Passcode: pw/);
-  assert.match(cal, /^ORGANIZER;CN="Taranis":mailto:sender@taranis\.net$/m);
+  assert.match(cal, /^ORGANIZER;CN="Taranis":mailto:staff6@example\.org$/m);
   assert.match(cal, /^ATTENDEE;CN="Guest One";[^\r\n]*RSVP=TRUE:mailto:guest@gmail\.com$/m);
 });
 
@@ -145,7 +165,7 @@ test('Google Meet: BCC is not on the Google event and gets its own invite for th
   assert.ok(!JSON.stringify(create.body).includes('hidden'));
   const own = mail().find((m) => m.to[0] === 'hidden@example.com');
   assert.equal(prop(own, 'UID'), 'ev1@google.com', 'Google\'s own event UID');
-  assert.match(ics(own), /^ORGANIZER;CN="Taranis":mailto:calendar-owner@taranis\.net$/m);
+  assert.match(ics(own), /^ORGANIZER;CN="Taranis":mailto:staff2@example\.org$/m);
   assert.deepEqual(attendees(own), ['guest@gmail.com', 'hidden@example.com']);
 });
 

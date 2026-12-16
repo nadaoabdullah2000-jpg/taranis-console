@@ -77,8 +77,23 @@ jobs:
           sed -i "s|<script src=\"./meeting-time.js\"></script>|<script src=\"./meeting-time.js?v=${BUILD}\"></script>|" index.html
           sed -i "s|<script src=\"./app.js\"></script>|<script src=\"./config.js?v=${BUILD}\"></script><script src=\"./app.js?v=${BUILD}\"></script>|" index.html
           # every Peers script carries the build stamp (release 2026-12: peers-overview, -compare, -workspace changed with peers.js)
-          for f in peers-core peers-charts peers-stats peers-ytd peers-aum peers-among peers-overview peers-universe peers-compare peers-workspace peers-perf peers-ops peers peers-admin peers-analytics; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
+          # v44: frame-guard, theme and pwa carry it too, so every script tag in index.html is stamped (21)
+          for f in frame-guard theme pwa peers-core peers-charts peers-stats peers-ytd peers-aum peers-among peers-overview peers-universe peers-compare peers-workspace peers-perf peers-ops peers peers-admin peers-analytics; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
+          if grep -Eo '<script src="\./[^"]+\.js"' index.html | grep -q .; then echo "::error::A script tag in index.html has no build stamp. Stopping."; grep -Eo '<script src="\./[^"]+\.js"' index.html; exit 1; fi
           echo "Built ${BUILD}"; grep -o 'config.js?v=[a-f0-9]*' index.html
+          # CSP connect-src (v44): index.html holds the placeholder __GATEWAY_ORIGIN__, never the gateway host. Only the
+          # origin (scheme + host + optional port) of the GATEWAY_URL secret goes in; the path stays out of the page. The
+          # origin is masked in the log like the secret itself.
+          GATEWAY_ORIGIN="$(printf '%s' "${GATEWAY_URL}" | sed -E 's#^(https://[^/?#]+).*$#\1#')"
+          if ! printf '%s' "${GATEWAY_ORIGIN}" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
+            echo "::error::GATEWAY_URL is missing or is not an https URL, so the CSP gateway origin cannot be set. Stopping."
+            exit 1
+          fi
+          echo "::add-mask::${GATEWAY_ORIGIN}"
+          sed -i "s|__GATEWAY_ORIGIN__|${GATEWAY_ORIGIN}|g" index.html
+          if grep -q '__GATEWAY_ORIGIN__' index.html; then echo "::error::The CSP placeholder is still in index.html. Stopping."; exit 1; fi
+          grep -Fq "connect-src 'self' ${GATEWAY_ORIGIN} " index.html || { echo "::error::The CSP connect-src does not hold the gateway origin. Stopping."; exit 1; }
+          echo "CSP gateway origin set"
 
       # Fail the build rather than publish a private key or bot token by accident.
       - name: Refuse to ship secrets

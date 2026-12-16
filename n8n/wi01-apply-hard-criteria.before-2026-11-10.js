@@ -49,7 +49,7 @@ if (RAISES_CAPITAL.test(String(m.investor_name || ''))) {
 // placing money. People items about an allocator stay. Same as the console.
 // Hedge Fund Alert is WI's hedge-fund industry desk (launches, hires, new
 // firms, performance): manager news too, unless the item has an investor
-// type or speaks of placing money ("Ex-analyst to debut small-cap fund" was
+// type or speaks of placing money ("Qigota to debut small-cap fund" was
 // matched on its own launch strategy, 29 Oct 2026). The guard reads "search
 // for" / "manager search", not any "search", so a new executive-search firm
 // stays manager news.
@@ -120,7 +120,7 @@ const strong = STRONG.test(txtN) || (sysOk && /systematic/.test(txtN)) || tagStr
 // Technology as whole words: not biotech, techniques or technician. Clauses
 // that turn tech away ("avoid funds overly exposed to software and
 // technology") and plan or firm names ("Information Technology Industry",
-// "Virginia Tech Foundation") are dropped first; plain "technologies" is
+// "Qipoge Tech Foundation") are dropped first; plain "technologies" is
 // nearly always a firm's name, so only "emerging/innovative/... technologies"
 // counts. Same rule as the console (isTech) and the gateway's topic filter.
 const TECH = /\b(?:tech|technology|software|semiconductors?|tmt|internet|saas|fintech)\b/;

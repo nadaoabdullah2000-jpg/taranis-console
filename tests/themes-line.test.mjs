@@ -16,13 +16,13 @@ const wi01 = readFileSync(new URL('../n8n/wi01-apply-hard-criteria.js', import.m
 const THEME_TECH = eval(wi01.match(/const THEME_TECH = (\/.*\/i);/)[1]);
 const SPACE = eval(wi01.match(/const SPACE = (\/.*\/i);/)[1]);
 
-const UTIMCO = "the investor's investment theme over the next 12-18 months includes artificial intelligence.";
+const QOMEDE = "the investor's investment theme over the next 12-18 months includes artificial intelligence.";
 const GTF = "the investor's primary investment themes over the next 12-18 months focus on healthcare and longevity, and security and defense.";
 const MIX = "the investor's primary investment themes include energy transition, blockchain and digital infrastructure.";
 const CAUTION = "consultant, aon, expressed caution over ai-driven investment themes and recommended diversifying away from equity-linked exposures.";
 
 test('a themes line naming AI, blockchain or digital infrastructure is technology (app and WI 01)', () => {
-  for (const t of [UTIMCO, MIX]) { assert.equal(ctx.isTech(t), true, t); assert.equal(THEME_TECH.test(t), true, t); }
+  for (const t of [QOMEDE, MIX]) { assert.equal(ctx.isTech(t), true, t); assert.equal(THEME_TECH.test(t), true, t); }
 });
 test('healthcare and security & defence themes are not technology', () => {
   assert.equal(ctx.isTech(GTF), false); assert.equal(THEME_TECH.test(GTF), false);

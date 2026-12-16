@@ -14,7 +14,7 @@
    2. Every call to n8n carries the signed-in user's Supabase JWT in the
       Authorization header. The n8n gateway verifies that JWT before it
       does anything. A caller without a valid token gets 401 — the old
-      "is the Telegram user id 848084617?" check becomes a real one.
+      "is this the owner's Telegram user id?" check becomes a real one.
 
    3. Nothing from the database or the assistant is ever written with
       innerHTML. Text goes in through textContent. See el() and text().
@@ -29,7 +29,7 @@
 /* ---------------------------------------------------------------- config */
 
 const CFG = Object.assign({
-  gatewayUrl: '',        // https://quantcairo.app.n8n.cloud/webhook/console
+  gatewayUrl: '',        // https://YOUR-N8N-HOST/webhook/YOUR-GATEWAY-PATH (GATEWAY_URL secret)
   supabaseUrl: '',       // https://xxxx.supabase.co
   supabaseAnonKey: '',
   pollSeconds: 120,
@@ -124,9 +124,35 @@ const counts = { today: 0, approvals: 0, opps: 0, intake: 0, hfn: 0, tools: 0, v
 let intakeView = 'all';
 let todayView = 'opps';
 
-const OPS_REVIEWERS = ['nada.osama@taranis.net'];
+// v44: who is an ops reviewer comes from the signed-in user's own console_users row (role), never from a list of
+// addresses in this public file. The RLS policy cu_self lets a user read only their own row. Until the role has been
+// read, or when it cannot be read, nobody has reviewer powers, and a failed read says so once.
+const OPS_REVIEWER_ROLES = ['reviewer'];
+let consoleRole = { role: null, state: 'unknown' };   // state: unknown | ok | failed
 function isOpsReviewer() {
-  return OPS_REVIEWERS.indexOf(String((session && session.email) || '').toLowerCase()) !== -1;
+  return !DEMO && consoleRole.state === 'ok' && OPS_REVIEWER_ROLES.indexOf(consoleRole.role) !== -1;
+}
+// The meeting "Send" button names the signed-in user's own address (v44), not a fixed staff address.
+function sendFromLabel() {
+  const me = String((session && session.email) || '').trim();
+  return !DEMO && /^[^@\s]+@[^@\s]+$/.test(me) ? 'Send from ' + me : 'Send';
+}
+async function loadConsoleRole() {
+  consoleRole = { role: null, state: 'unknown' };
+  if (DEMO || !session || !session.token) return consoleRole;
+  const mine = session;
+  let next;
+  try {
+    const rows = await supaSelect('console_users', 'select=role,is_active&limit=1');
+    const r = Array.isArray(rows) ? rows[0] : null;
+    next = r && r.is_active !== false ? { role: String(r.role || ''), state: 'ok' } : { role: null, state: 'failed' };
+  } catch (_) { next = { role: null, state: 'failed' }; }
+  if (session !== mine) return consoleRole;   // signed out or switched user meanwhile
+  consoleRole = next;
+  if (next.state === 'failed') {
+    toast('Your console role could not be read, so reviewer actions are off for this session. Reload the page to try again.', true);
+  }
+  return consoleRole;
 }
 
 const jsonArr = (v) => {
@@ -1305,6 +1331,7 @@ function readTokenFromUrl() {
 function signOut() {
   session = null;
   DEMO = false;
+  consoleRole = { role: null, state: 'unknown' };
   try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
   try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(KEEP_KEY); } catch (_) {}
   if (pollTimer) clearInterval(pollTimer);
@@ -1905,7 +1932,7 @@ function contextLines(m) {
 // The rule scores the investor's own fields only. A report row's evidence also
 // keeps the PDF passage it was read from and the report's title; both stay
 // stored for people to read, but the passage runs on into other firms' stories
-// and a title such as "Hedge Funds in Hot Water" is about nobody, so neither is
+// and a title such as "Qizune Funds in Hot Water" is about nobody, so neither is
 // scored. Same rule as WI 01 and HFN 02. WI's profile summary (wi_summary) is
 // background on the firm, not this mandate, so it is shown but never scored.
 // The With Intelligence data attached by the profile reads (11 Nov 2026) is shown, not scored either:
@@ -1972,7 +1999,7 @@ const RE_NEGATED = /(avoid[a-z]*|exclud[a-z]*|without|\bnot\b|\bno\b)\s[^.;,]{0,
 // count. Before matching, the text loses any clause that turns tech away
 // ("avoid funds overly exposed to software and technology", "low on
 // software/tech", "excluding ... fintech") and plan or company names
-// ("Information Technology Industry", "Virginia Tech Foundation"). Plain
+// ("Information Technology Industry", "Qipoge Tech Foundation"). Plain
 // "technologies" is nearly always a firm's name (Raytheon Technologies,
 // Mcube Investment Technologies), so it only counts as "emerging/innovative/...
 // technologies". Same rule as WI 01 and the gateway's technology topic.
@@ -2332,7 +2359,7 @@ function stratWords(m) {
 }
 // The investor's newest HEDGE FUND intention no longer asks for long/short
 // (evidence.newest_intention_criteria.long_short = false). Set 11 Nov 2026 from the newest intention of any
-// asset class; since 13 Nov 2026 (decided by research@taranis.net) only a hedge fund intention can set it,
+// asset class; since 13 Nov 2026 (decided by staff7@example.org) only a hedge fund intention can set it,
 // so a newer real-estate or infrastructure note never hides an older hedge fund ask for long/short.
 function newestIntentionNoLS(m) {
   let ev = m && (m.evidence_scored || m.evidence);
@@ -2406,7 +2433,7 @@ function isStrong(m, t) {
     && w.some(s => RE_STRONG_CORE.test(s) || (sysOk && /systematic/.test(s)))) return true;
   return !!equityInHf(m);
 }
-// How strong the long/short evidence is, strongest first (13 Nov 2026, decided by research@taranis.net),
+// How strong the long/short evidence is, strongest first (13 Nov 2026, decided by staff7@example.org),
 // for "Best match first" within a verdict:
 //   1 "long/short equity" / "equity long/short" (or l/s, long-short), or quant / systematic, stated
 //   2 "equity hedge fund" / "equity hedge"
@@ -3495,7 +3522,7 @@ function dedupeInvestors(rows) {
   const better = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < ra.length; i++) { if (ra[i] !== rb[i]) return ra[i] > rb[i]; } return false; };
   // 6 Dec 2026 (Find duplicates): one card per investor entity. The key is the With Intelligence investor id when the
   // row has one; a row without one joins the card of the investor whose name is the same once legal suffixes,
-  // brackets and a leading "the" are set aside ("Tridel Capital Group Ltd" joins "... Limited"); otherwise its own
+  // brackets and a leading "the" are set aside ("Quzago Capital Group Ltd" joins "... Limited"); otherwise its own
   // name. Two different With Intelligence ids are never joined (that needs a person's review), whatever the names say.
   const nameNorm = (m) => investorKey(m).replace(/\([^)]*\)/g, ' ').replace(/^the /, '')
     .replace(/\b(s\.?a|llc|l\.?p|ltd|limited|ag|gmbh|inc|plc|corp(oration)?|co)\b\.?/g, ' ').replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -4951,7 +4978,7 @@ RENDER.contacts = function (body) {
 
 RENDER.email = function (body) {
   clear(body);
-  const to = el('input', { class: 'search', placeholder: 'Contact name, e.g. Miles Kerstein' });
+  const to = el('input', { class: 'search', placeholder: 'Contact name, e.g. Morgan Kerr' });
   const brief = el('input', { class: 'search', placeholder: 'What should it say? e.g. share the July TMS and ask for a call' });
   const go1 = el('button', { class: 'btn btn-sm' }, 'Write a draft');
   const out = el('div'); body.appendChild(out);
@@ -7018,7 +7045,7 @@ function isHedgeFundItem(m) {
     || KNOWN_MANAGERS.test(String(m.investor_name || ''));
 }
 // The fund an item is about. The intake often takes a headline's first words
-// as the name ("Ex-analyst", "Yieldpoint recoups $4m after court battle"); the
+// as the name ("Qigota", "Xemosa recoups $4xedotu after court battle"); the
 // firm the text names (evidence.other_firm_named) is better when there is one.
 // Otherwise the stored name counts only when it reads like a firm's: every
 // word capitalised (or a number, or of / & / and / the / for / de).
@@ -7809,7 +7836,7 @@ RENDER.meetings = function (body) {
       panel.appendChild(el('div', { style: 'font-size:12px;color:var(--ink-3);margin:0 0 4px' },
         '\uD83D\uDCC5 A calendar invite (.ics) is attached, so it lands in their calendar.'));
 
-      const sendNow = el('button', { class: 'btn mtg-act-mail', style: 'border-radius:10px;font-weight:600' }, 'Send from nada.osama@taranis.net');
+      const sendNow = el('button', { class: 'btn mtg-act-mail', style: 'border-radius:10px;font-weight:600' }, sendFromLabel());
       sendNow.onclick = async () => {
         const toR = resolveList(toI.value), ccR = resolveList(ccI.value), bccR = resolveList(bccI.value);
         const to = toR.emails, cc = ccR.emails, bcc = bccR.emails;
@@ -7838,14 +7865,14 @@ RENDER.meetings = function (body) {
           for (const e of to.concat(cc, bcc)) { try { await supaInsert('contacts', { email: e }); } catch (_) {} }
           if (r.emailed === false && r.email_status) {
             toast('Meeting saved, but the email did not send: ' + r.email_status, true);
-            sendNow.disabled = false; sendNow.textContent = 'Send from nada.osama@taranis.net';
+            sendNow.disabled = false; sendNow.textContent = sendFromLabel();
           } else if (askedFf && r.fireflies !== 'on') {
             panel.style.display = 'none'; toggle.style.display = '';
           } else {
             toast('Sent, with the calendar invite attached.');
             panel.style.display = 'none'; toggle.style.display = '';
           }
-        } catch (err) { toast(err.message, true); sendNow.disabled = false; sendNow.textContent = 'Send from nada.osama@taranis.net'; }
+        } catch (err) { toast(err.message, true); sendNow.disabled = false; sendNow.textContent = sendFromLabel(); }
       };
       panel.appendChild(el('div', { class: 'acts', style: 'margin-top:12px' }, sendNow));
     }
@@ -10842,7 +10869,7 @@ function grokText(s) {
   if (last < s.length) out.push(document.createTextNode(s.slice(last)));
   return out;
 }
-// Names in a sentence of the excluded list: "SCERS (1 Dec 2026) and OpenArc (1 Dec 2026) name no strategy" -> 2 names.
+// Names in a sentence of the excluded list: "SCERS (1 Dec 2026) and Qodevi (1 Dec 2026) name no strategy" -> 2 names.
 function grokExcludedNames(seg) {
   const words = seg.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().split(' '), names = [];
   let curName = [];
@@ -11678,7 +11705,7 @@ function searchTerms(q) {
 }
 
 // An ilike pattern for a PostgREST or=() filter, URL-encoded: every caller
-// pastes it into a query string, where a raw "&" ("Smith & Williamson",
+// pastes it into a query string, where a raw "&" ("Smith & Xizona",
 // "AT&T") started a new parameter and "#" cut the URL short.
 function lk(term) {
   return '"*' + encodeURIComponent(String(term == null ? '' : term)
@@ -14571,24 +14598,24 @@ function demoAllocators() {
 // Sample data for demo mode: one firm matched to a sample Opportunity, one possible match, one not matched.
 function demoSourceData(kind) {
   const ex = kind === 'iconn'
-    ? [{ name: 'Cheviot Asset Management', firm_key: 'cheviot asset management', matched_id: 479, bucket: 'matched', match_method: 'exact',
-         people: ['Sample Person', 'Second Person'], aum_text: '$1-5bn', domain: 'cheviot.co.uk', investor_type: 'Multi-Family Office', country: 'GB' },
+    ? [{ name: 'Kingsgate Asset Management', firm_key: 'kingsgate asset management', matched_id: 479, bucket: 'matched', match_method: 'exact',
+         people: ['Sample Person', 'Second Person'], aum_text: '$1-5bn', domain: 'kingsgate.example', investor_type: 'Multi-Family Office', country: 'GB' },
        { name: 'Harbour Lane Partners', firm_key: 'harbour lane partners', bucket: 'review', people: ['Sample Contact'], aum_text: '$500m-1bn',
          investor_type: 'Family Office', country: 'US' },
        { name: 'Northgate Endowment', firm_key: 'northgate endowment', bucket: 'none', aum_low: 2.5e9, aum_high: 2.5e9, aum_text: '2.5bn',
          investor_type: 'Endowment', country: 'US', people: [] }]
-    : [{ name: 'Wealthspire Advisors', firm_key: 'wealthspire advisors', matched_id: 482, bucket: 'matched', match_method: 'exact',
-         aum_text: '$10-25bn', domain: 'wealthspire.com', investor_type: 'Wealth Manager', country: 'US', people: ['Sample Person'] },
+    : [{ name: 'Brightline Wealth Advisors', firm_key: 'brightline wealth advisors', matched_id: 482, bucket: 'matched', match_method: 'exact',
+         aum_text: '$10-25bn', domain: 'brightline.example', investor_type: 'Wealth Manager', country: 'US', people: ['Sample Person'] },
        { name: 'Alder Street Pension Fund', firm_key: 'alder street pension fund', bucket: 'none', aum_low: 4e9, aum_high: 4e9, aum_text: '4bn',
          investor_type: 'Public Pension Fund', country: 'GB', strategies: ['Long/Short Equity'], ticket_min_usd: 5e6, ticket_max_usd: 25e6, people: [] }];
-  const D = { 482: { id: 482, investor_name: 'Wealthspire Advisors', investor_country: 'US', investor_city: 'New York', investor_type: 'wealth manager',
+  const D = { 482: { id: 482, investor_name: 'Brightline Wealth Advisors', investor_country: 'US', investor_city: 'New York', investor_type: 'wealth manager',
                      strategies: '["equity_long_short"]', ticket_min_usd: '500000', qualification: 'uncertain', fit_score: '0.71',
                      fit_reason: 'Eligible on strategy and domicile; appetite not stated', missing_hard_fields: '["emerging_managers"]' },
-              479: { id: 479, investor_name: 'Cheviot Asset Management', investor_country: 'GB', investor_city: 'London', investor_type: 'multi family office',
+              479: { id: 479, investor_name: 'Kingsgate Asset Management', investor_country: 'GB', investor_city: 'London', investor_type: 'multi family office',
                      strategies: '["equity_long_short"]', ticket_min_usd: '1000000', qualification: 'matched', fit_score: '0.86',
                      fit_reason: 'UK MFO, equity L/S, open to emerging managers', missing_hard_fields: '[]' } };
   return { rows: ex.map(r => ({ ...r, _key: r.firm_key })), mand: D,
-           links: kind === 'iconn' ? { 'cheviot asset management': { wi_investor_id: '12345', approved_by: 'demo' } } : {}, rej: {} };
+           links: kind === 'iconn' ? { 'kingsgate asset management': { wi_investor_id: '12345', approved_by: 'demo' } } : {}, rej: {} };
 }
 
 /* The screening line (screening_params, one row): shown as risks on every card, never scored. */
@@ -15698,42 +15725,42 @@ function demoResponse(action) {
     'today.feed': { items: [
       { kind: 'review', source: 'WI', title: 'Two opportunities need a decision',
         subtitle: 'Screened overnight, neither clean enough to publish on its own',
-        at: Date.now() - 3.2e6, fields: [{ label: 'highest', value: 'Wealthspire Advisors — 0.71' }], review_id: 'wi-482' },
+        at: Date.now() - 3.2e6, fields: [{ label: 'highest', value: 'Brightline Wealth Advisors — 0.71' }], review_id: 'wi-482' },
       { kind: 'matched', source: 'WI', title: 'Published to the team automatically',
-        subtitle: 'Cheviot Asset Management — UK MFO, equity L/S, open to emerging managers',
+        subtitle: 'Kingsgate Asset Management — UK MFO, equity L/S, open to emerging managers',
         at: Date.now() - 7.4e6, fields: [{ label: 'score', value: '0.86' }, { label: 'ticket', value: '1,000,000' }] },
       { kind: 'followup', source: 'CRM', title: 'Four people are waiting on a reply',
         subtitle: 'Oldest has been sitting eleven days', at: Date.now() - 1.1e7,
-        fields: [{ label: 'oldest', value: 'Miles Kerstein — 11 days' }] }
+        fields: [{ label: 'oldest', value: 'Morgan Kerr — 11 days' }] }
     ] },
     'wi.reviews.pending': { rows: [
-      { review_id: 'wi-482-m1x', contact_name: 'Wealthspire Advisors', company: 'Wealthspire Advisors LLC',
+      { review_id: 'wi-482-m1x', contact_name: 'Brightline Wealth Advisors', company: 'Brightline Wealth Advisors LLC',
         investor_country: 'US', investor_type: 'wealth manager', ticket_min_usd: '500000',
         fit_score: '0.71', fit_reason: 'US wealth manager, eligible strategy, emerging-manager appetite not stated' },
-      { review_id: 'wi-486-k2p', contact_name: 'Al Rajhi family office', company: '—',
+      { review_id: 'wi-486-k2p', contact_name: 'Cedar Grove family office', company: '—',
         investor_country: 'GB', investor_type: 'single family office', ticket_min_usd: '',
         fit_score: '0.63', fit_reason: 'Ticket and AUM not stated in the alert' }
     ] },
     'contacts.search': { rows: [
-      { name: 'Miles Kerstein', company: 'Pictet Wealth Management', city: 'Geneva', country: 'CH',
-        email: 'm.kerstein@example.ch', knows_us: 'yes', category: 'wealth manager',
+      { name: 'Morgan Kerr', company: 'Lakeview Wealth Management', city: 'Geneva', country: 'CH',
+        email: 'm.kerr@example.ch', knows_us: 'yes', category: 'wealth manager',
         last_interaction: Date.now() - 9.5e8, next_step: 'Send the July TMS and ask for 20 minutes',
         last_contact_note: 'He asked for the track record net of fees' },
-      { name: 'Sophie Ravel', company: 'Mirabaud', city: 'Geneva', country: 'CH',
+      { name: 'Sophie Ravel', company: 'Rivelle & Cie', city: 'Geneva', country: 'CH',
         email: 's.ravel@example.ch', knows_us: 'vaguely', category: 'EAM',
-        last_interaction: Date.now() - 1.6e9, next_step: 'Re-introduce via Antoine',
+        last_interaction: Date.now() - 1.6e9, next_step: 'Re-introduce via Jordan',
         last_contact_note: 'Intro forwarded, no reply' },
-      { name: 'Daniel Okafor', company: 'Cheviot', city: 'London', country: 'GB',
+      { name: 'Daniel Okafor', company: 'Kingsgate', city: 'London', country: 'GB',
         email: 'd.okafor@example.co.uk', knows_us: 'no', category: 'MFO',
         last_interaction: null, next_step: 'First approach', last_contact_note: '' }
     ] },
     'wi.mandates.list': { rows: [
-      { id: 482, investor_name: 'Wealthspire Advisors', organization_name: 'Wealthspire Advisors LLC',
+      { id: 482, investor_name: 'Brightline Wealth Advisors', organization_name: 'Brightline Wealth Advisors LLC',
         investor_country: 'US', investor_city: 'New York', investor_type: 'wealth manager',
         strategies: '["equity_long_short"]', ticket_min_usd: '500000', qualification: 'uncertain',
         fit_score: '0.71', fit_reason: 'Eligible on strategy and domicile; appetite not stated',
         missing_hard_fields: '["emerging_managers"]', linkedin_url: '' },
-      { id: 479, investor_name: 'Cheviot Asset Management', organization_name: 'Cheviot',
+      { id: 479, investor_name: 'Kingsgate Asset Management', organization_name: 'Kingsgate',
         investor_country: 'GB', investor_city: 'London', investor_type: 'multi family office',
         strategies: '["equity_long_short"]', ticket_min_usd: '1000000', qualification: 'matched',
         fit_score: '0.86', fit_reason: 'UK MFO, equity L/S, open to emerging managers',
@@ -15752,28 +15779,28 @@ function demoResponse(action) {
         public_url: 'https://example.com/tms-jun.pdf', is_current: false, added_on: Date.now() - 4.1e9 }
     ] },
     'li.search': { rows: [
-      { full_name: 'Miles Kerstein', profile_url: 'https://www.linkedin.com/in/example', match: 'exact' }
+      { full_name: 'Morgan Kerr', profile_url: 'https://www.linkedin.com/in/example', match: 'exact' }
     ] },
     'emails.search': { rows: [
       { id: 1, received_at: Date.now() - 9.5e8, subject: 'Re: track record net of fees',
         summary: 'He asked for the numbers after all charges before taking it further.',
-        intent: 'request', direction: 'inbound', side: 'client', counterparty_name: 'Miles Kerstein',
-        person_company: 'Pictet Wealth Management', requires_action: true, replied: false,
+        intent: 'request', direction: 'inbound', side: 'client', counterparty_name: 'Morgan Kerr',
+        person_company: 'Lakeview Wealth Management', requires_action: true, replied: false,
         has_attachments: false, embedding_ready: true },
       { id: 2, received_at: Date.now() - 1.1e9, subject: 'July TMS',
         summary: 'Sent the monthly note and offered a call in the week of the 24th.',
         intent: 'share', direction: 'outbound', side: 'client', counterparty_name: 'Sophie Ravel',
-        person_company: 'Mirabaud', requires_action: false, replied: true,
+        person_company: 'Rivelle & Cie', requires_action: false, replied: true,
         has_attachments: true, embedding_ready: true },
       { id: 3, received_at: Date.now() - 2.2e9, subject: 'Desk notes',
         summary: 'Internal handover before the Geneva trip.', intent: 'internal',
-        direction: 'inbound', side: 'internal', counterparty_name: 'Antoine Megarbane',
+        direction: 'inbound', side: 'internal', counterparty_name: 'Console Admin',
         person_company: 'Taranis', requires_action: false, replied: false,
         has_attachments: false, embedding_ready: false }
     ] },
     'li.mutual': { rows: [
-      { full_name: 'Miles Kerstein', profile_url: 'https://www.linkedin.com/in/example',
-        mutual_to: ['Nada Osama'], mutual_count: 1, in_contact_book: true, last_synced: Date.now() - 8.6e7 }
+      { full_name: 'Morgan Kerr', profile_url: 'https://www.linkedin.com/in/example',
+        mutual_to: ['Console Admin'], mutual_count: 1, in_contact_book: true, last_synced: Date.now() - 8.6e7 }
     ] },
     // 10 Dec 2026: sample data for the Network people list (networkPeople): the synced connection list and the contact
     // book's LinkedIn profiles. Made-up names only.
@@ -15782,23 +15809,23 @@ function demoResponse(action) {
         mutual_to: ['Sample Colleague', 'Second Colleague'], mutual_count: 2 }
     ] },
     'contacts.list': { rows: [
-      { id: 9001, name: 'Sample Advisor', company: 'Wealthspire Advisors', title: 'Head of Manager Research',
+      { id: 9001, name: 'Sample Advisor', company: 'Brightline Wealth Advisors', title: 'Head of Manager Research',
         email: 'advisor@example.com', linkedin_url: 'https://www.linkedin.com/in/sample-advisor-1a2b' },
       { id: 9002, name: 'Unlinked Contact', company: 'Firm Without An Opportunity', title: 'Analyst',
         linkedin_url: 'https://www.linkedin.com/in/unlinked-contact' }
     ] },
     'search.suggest': { suggestions: [
-      { name: 'Mirabaud', kind: 'mandate,contact', count: 3 },
-      { name: 'Mirabaud Asset Management', kind: 'mandate', count: 1 },
-      { name: 'Pictet Wealth Management', kind: 'contact', count: 2 },
-      { name: 'Carnegie Mellon University (CMU)', kind: 'mandate', count: 3 }
+      { name: 'Rivelle & Cie', kind: 'mandate,contact', count: 3 },
+      { name: 'Summit Ridge Asset Management', kind: 'mandate', count: 1 },
+      { name: 'Lakeview Wealth Management', kind: 'contact', count: 2 },
+      { name: 'Eastbrook University (EBU)', kind: 'mandate', count: 3 }
     ] },
-    'search.company': { name: 'Mirabaud',
+    'search.company': { name: 'Rivelle & Cie',
       mandates: [
-        { id: 0, investor_name: 'Mirabaud', organization_name: 'Mirabaud', investor_country: 'CH',
+        { id: 0, investor_name: 'Rivelle & Cie', organization_name: 'Rivelle & Cie', investor_country: 'CH',
           alert_date: '2026-08-19', new_qualification: 'matched', match: 'exact', is_tech_investor: null,
           open_to_emerging_markets: null, intention_summary: 'Eyes L/S and global macro for a $1.7bn fund of hedge funds.' },
-        { id: 0, investor_name: 'Mirabaud Asset Management (MAM)', organization_name: 'Mirabaud Asset Management (MAM)',
+        { id: 0, investor_name: 'Summit Ridge Asset Management (SRAM)', organization_name: 'Summit Ridge Asset Management (SRAM)',
           investor_country: 'CH', alert_date: '2026-08-19', new_qualification: 'matched', match: 'partial',
           intention_summary: 'Looking at long/short equity and global macro managers.' }
       ],
@@ -15811,25 +15838,25 @@ function demoResponse(action) {
           iconn_url: 'https://app.iconnections.io/list/external/allocators/2', preqin_url: null }
       ],
       contacts: [
-        { name: 'Sophie Ravel', title: 'Head of Manager Selection', company: 'Mirabaud', city: 'Geneva',
+        { name: 'Sophie Ravel', title: 'Head of Manager Selection', company: 'Rivelle & Cie', city: 'Geneva',
           country: 'CH', email: 's.ravel@example.ch', last_contact_at: Date.now() - 1.1e9, match: 'exact' }
       ],
       documents: [],
       network: [
         { full_name: 'Sophie Ravel', profile_url: 'https://www.linkedin.com/in/example', via: 'contact',
-          mutual_to: ['Nada Osama'], mutual_count: 1 }
+          mutual_to: ['Console Admin'], mutual_count: 1 }
       ] },
     'zoom.upcoming': { rows: [] },
-    'crm.email.draft': { draft_id: 'drf-9931', contact_name: 'Miles Kerstein', to_addr: 'm.kerstein@example.ch',
+    'crm.email.draft': { draft_id: 'drf-9931', contact_name: 'Morgan Kerr', to_addr: 'm.kerr@example.ch',
       subject: 'July TMS, and twenty minutes if you have them',
-      body: 'Miles,\n\nJuly\u2019s Taranis Market Sentiment is attached. The section on positioning into the\nAugust roll is the part I think answers your question about the track record net\nof fees \u2014 the numbers there are after all charges.\n\nWould twenty minutes in the week of the 24th suit you?\n\nAntoine' },
+      body: 'Morgan,\n\nJuly\u2019s Taranis Market Sentiment is attached. The section on positioning into the\nAugust roll is the part I think answers your question about the track record net\nof fees \u2014 the numbers there are after all charges.\n\nWould twenty minutes in the week of the 24th suit you?\n\nJordan' },
     'assistant.ask': { sources: ['contacts', 'crm_emails'], answer:
       'Three people in Geneva know us, and one of them is worth calling this morning.\n\n' +
-      '\u25CF <b>Miles Kerstein</b> \u2014 Pictet Wealth Management\n' +
+      '\u25CF <b>Morgan Kerr</b> \u2014 Lakeview Wealth Management\n' +
       '     Last email 11 days ago. He asked for the track record net of fees and you have not\n' +
       '     sent it. July\u2019s TMS answers him directly.\n\n' +
-      '\u25CF <b>Sophie Ravel</b> \u2014 Mirabaud\n' +
-      '     Only knows us vaguely. Antoine\u2019s introduction went out in March and never landed.\n\n' +
+      '\u25CF <b>Sophie Ravel</b> \u2014 Rivelle & Cie\n' +
+      '     Only knows us vaguely. Jordan\u2019s introduction went out in March and never landed.\n\n' +
       'This is a sample answer. Connect the gateway and it queries the real book.' }
   };
   return wait(D[action] || { ok: true, rows: [], items: [] });
@@ -15845,6 +15872,7 @@ function start() {
   go('opps');
   mountRefresh();
   if (!DEMO) {
+    loadConsoleRole();
     poll();
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(poll, Math.max(60, CFG.pollSeconds) * 1000);

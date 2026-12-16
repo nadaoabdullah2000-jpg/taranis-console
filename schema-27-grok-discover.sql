@@ -10,7 +10,7 @@
 --    tool (With Intelligence id first, then name): in Opportunities, only in Rejected, or new.
 -- Gateway (n8n MO9CD19ZeKB3YGfQ, node Parse Request; copy in n8n/grok-gateway-parse-request.js): actions
 -- discover (write connection) and discover_status (read-only connection). Published as version 973df23d.
--- Status: APPLIED 11 Nov 2026 (requested by research@taranis.net); the table starts empty.
+-- Status: APPLIED 11 Nov 2026 (requested by staff7@example.org); the table starts empty.
 -- Undo: drop function grok_fn.discover(jsonb, boolean, text); drop function grok_fn.discover_status(integer, integer);
 -- the table can stay (rename it to keep its data); republish gateway version f3808fd3.
 
@@ -216,7 +216,7 @@ end $function$;
 reset role;
 revoke create on schema grok_fn from grok_reader;
 
--- 11 Nov 2026 (requested by research@taranis.net): discover_known, the baseline in the database. Returns
+-- 11 Nov 2026 (requested by staff7@example.org): discover_known, the baseline in the database. Returns
 -- the With Intelligence ids already staged (with name, presets, first/last seen), so a scheduled run can
 -- send only investors not yet staged instead of relying on Grok remembering a list. Read-only.
 grant create on schema grok_fn to grok_reader;
@@ -244,7 +244,7 @@ end $function$;
 reset role;
 revoke create on schema grok_fn from grok_reader;
 
--- 11 Nov 2026 (requested by research@taranis.net): recapture for Technology. The first pass stored
+-- 11 Nov 2026 (requested by staff7@example.org): recapture for Technology. The first pass stored
 -- industries for only 4 of 99 finds, so Technology could not be judged. New field investment_themes
 -- (the profile's "primary investment themes ..." line, as written); discover accepts and updates it;
 -- discover_status counts the finds still missing industries, themes or intentions.

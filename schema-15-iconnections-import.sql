@@ -94,7 +94,7 @@ revoke all on public.investor_aliases from anon;
 -- ---------------------------------------------------------------------
 -- 2. NORMALISERS
 --    iconn_norm_name: lower case, accents folded, bracketed text dropped
---      ("Utah Retirement Systems (URS)" -> "utah retirement systems"),
+--      ("Qokasa Retirement Systems (URS)" -> "utah retirement systems"),
 --      & -> and, dots and apostrophes joined ("L.P." -> "lp"), other
 --      punctuation -> space, short forms written out (mgmt, intl, hldgs,
 --      grp, ptnrs, assoc, svcs, fdn, univ, fo / mfo / sfo), then legal /
@@ -127,8 +127,8 @@ as $$
              '[^[:alnum:]]+', ' ', 'g')) as s
   )
   , w as (
-    -- Common short forms, written out so "Cresset Capital Mgmt" is the same
-    -- name as "Cresset Capital Management".
+    -- Common short forms, written out so "Qagase Capital Mgmt" is the same
+    -- name as "Qagase Capital Management".
     select regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(' ' || s || ' ',
              ' (?:mgmt|mgt)(?= )', ' management', 'g'),
              ' intl(?= )', ' international', 'g'),
@@ -524,7 +524,7 @@ begin
           -- Candidates: close on the full name or on the core (both through
           -- the trigram indexes), or the file's name opening a longer one
           -- ("stifel" -> "stifel nicolaus"). Not the other way round: a
-          -- stored "yale" (Yale University, normalised) must not pull in
+          -- stored "yale" (Xilame University, normalised) must not pull in
           -- "Yale New Haven Health". Normalised
           -- names hold only letters, digits and spaces, so these LIKEs have
           -- no wildcards but their own.

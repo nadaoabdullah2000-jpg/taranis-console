@@ -87,8 +87,8 @@ for (const [name, [parts, q, s]] of Object.entries(additive)) {
 }
 
 test('a new alert for an enriched investor inherits its stored evidence and gets the card verdict (13 Nov 2026)', () => {
-  // Wyoming-like: the alert itself says nothing about long/short or technology.
-  const alert = Object.assign({}, base, { asset_classes: ['Hedge Funds', 'Equity'], intention_summary: 'Wyoming Retirement System names a new deputy CIO.', investor_tag: 'Intentions' });
+  // Qivida-like: the alert itself says nothing about long/short or technology.
+  const alert = Object.assign({}, base, { asset_classes: ['Hedge Funds', 'Equity'], intention_summary: 'Qivida Retirement System names a new deputy CIO.', investor_tag: 'Intentions' });
   const stored = { inherit_from_id: 1375,
     inherit_evidence: { equity_long_short: '"commitments to event driven and equity hedge funds" (hedge fund intention, 2026-05-12)' },
     inherit_is_tech: true, inherit_tech_signal: 'With Intelligence profile (Grok): "Primary themes include artificial intelligence."' };
@@ -107,7 +107,7 @@ test('a new alert for an enriched investor inherits its stored evidence and gets
 
 test('wired as in n8n: the input is the Load Investor Evidence row and the alert comes from Key Fields Present? (17 Nov 2026)', () => {
   const alert = Object.assign({}, base, { asset_classes: JSON.stringify(['Hedge Funds', 'Equity']), strategies: JSON.stringify([]),
-    intention_summary: 'Wyoming Retirement System names a new deputy CIO.', investor_tag: 'Intentions' });
+    intention_summary: 'Qivida Retirement System names a new deputy CIO.', investor_tag: 'Intentions' });
   const run = (dbRow) => new Function('$json', '$', code)(dbRow, (n) => { assert.equal(n, 'Key Fields Present?'); return { item: { json: alert } }; }).json;
   const stored = { inherit_from_id: 1375,
     inherit_evidence: { equity_long_short: '"commitments to event driven and equity hedge funds" (hedge fund intention, 2026-05-12)' },
@@ -121,7 +121,7 @@ test('wired as in n8n: the input is the Load Investor Evidence row and the alert
     inherit_is_space: null, inherit_space_signal: null, inherit_hf_evidence: null });
   assert.equal(none.investor_name, 'Some Pension'); assert.equal(none._inherited, undefined);
   assert.equal(none.score_band, wi01(Object.assign({}, base, { asset_classes: ['Hedge Funds', 'Equity'], strategies: [],
-    intention_summary: 'Wyoming Retirement System names a new deputy CIO.', investor_tag: 'Intentions' })).score_band);
+    intention_summary: 'Qivida Retirement System names a new deputy CIO.', investor_tag: 'Intentions' })).score_band);
 });
 
 // 4 Dec 2026: representative cases, each on both the console and WI 01 end to end, with the expected verdict.
@@ -133,7 +133,7 @@ const expected = {
   'equity tag counts as long/short': [[{ strategies: ['equity'] }], 'uncertain', 0.40],
   'explicit long-only (checked)': [[{ strategies: ['equity'], evidence: { wi_investor_id: '1', equity_not_long_short: 'long-only' } }], null, null],
   'manager news by headline': [[{ evidence: {}, investor_type: null, intention_summary: '', ...link('Acme Capital launches new macro fund', false) }], 'rejected', 0],
-  'allocator evaluating new HF hires': [[{ evidence: {}, investor_type: null, intention_summary: 'System looking for opportunities to increase returns with up to two hires possible', ...link('Sacramento evaluating new HF hires next year', false) }], 'needs_data', null],
+  'allocator evaluating new HF hires': [[{ evidence: {}, investor_type: null, intention_summary: 'System looking for opportunities to increase returns with up to two hires possible', ...link('Xalugu evaluating new XAMIGO hires next year', false) }], 'needs_data', null],
   'hedge fund evidence: not an allocator': [[LS, TECH, { hf_evidence: 'not_allocator' }], 'rejected', 0],
   'hedge fund evidence: confirmed match': [[LS, TECH, { hf_evidence: 'confirmed' }], 'matched', 0.85],
   'no data': [[{ intention_summary: 'Plans new hedge fund commitments.' }], 'needs_data', null]

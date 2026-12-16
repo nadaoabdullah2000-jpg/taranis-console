@@ -122,7 +122,7 @@ if (ann) namedSubject = ann[1];
 if (!namedSubject && /profile has been added/i.test(readable)) {
   const after = readable.split(/profile has been added to With Intelligence/i)[1] || readable;
   // The definition opens with the name and then qualifies it - "The Fukutake
-  // Foundation, established in 2004...", "Pangaea Wealth Pte Ltd ("Pangaea
+  // Foundation, established in 2004...", "Xivemo Wealth Pte Ltd ("Pangaea
   // Wealth") is a..." - so the name ends at the first comma, bracket or verb.
   const lead = after.match(/^\s*([A-Z][^,(.|]{2,88}?)\s*(?:,|\(|\s+(?:is|was|are)\s)/);
   const pm = lead || after.match(/^\s*([A-Z][^.|]{2,90}?)\s+is\s+(?:the|a|an|based|headquartered)\b/);
@@ -148,8 +148,8 @@ if (namedSubject) {
 let fromHeadline = null;
 if (headline) {
   const VERBS = /\b(starts?|seeks?|plans?|looks?|eyes|hires?|adds?|targets?|launch(?:es)?|weighs?|mulls?|taps?|backs?|commits?|allocat(?:es|ing)|explor(?:es|ing)|consider(?:s|ing)|expand(?:s|ing)|boosts?|cuts?|reviews?|appoints?|names?|picks?|selects?|issues?|opens?|to\s+\w+|is\s+\w+ing|has\s+\w+ed|wants?|prepar(?:es|ing)|shifts?|moves?|raises?|doubl(?:es|ing)|trims?|drops?|returns?|revamps?|rethinks?|steps?)\b/i;
-  // 20 Nov 2026: more headline verbs ("DL Family Office plots shift...", "Firethorn Wealth looking at...",
-  // "DAI Advisors tilting towards...", "Ballast Rock keen on..."). Lower-case only, so a firm whose name
+  // 20 Nov 2026: more headline verbs ("QAPOZU Family Office plots shift...", "Xitovo Wealth looking at...",
+  // "DAI Advisors tilting towards...", "Xunaza Qonuru keen on..."). Lower-case only, so a firm whose name
   // holds the word ("Scout Investments", "Keen Capital") is never cut there.
   const VERBS_LC = /\b(?:plots?|tilt(?:s|ing)|keen|looking|eyeing|scouts?|preps?|readies|shut(?:s|ting)?|pivots?|leans?|favou?rs?|ponders?|interested|falls?|joins?|debuts?|recruits?|readying|shuttering|deepens?|beefs?|sees|exits?|departs?|poaches?|lands?|closes?)\b/;
   const hl = demojibake(headline);
@@ -157,7 +157,7 @@ if (headline) {
   const m = m1 && m2 ? (m1.index <= m2.index ? m1 : m2) : (m1 || m2);
   // A hyphen inside a word ("co-founder", "multi-family") is not a break: only a spaced dash is (20 Nov 2026).
   let cand = m ? hl.slice(0, m.index).trim() : hl.split(/\s+[-–—]\s+|[,:]/)[0].trim();
-  cand = cand.split(/\s*,\s*/)[0];   // a name ends at a comma too ("BlueMountain co-founder, former colleagues prep...")
+  cand = cand.split(/\s*,\s*/)[0];   // a name ends at a comma too ("Qadode co-founder, former colleagues prep...")
   cand = cand.replace(/^(the|a|an)\s+/i, '').replace(/[.,;:]+$/, '').replace(/['’]s$/, '').trim();
   const words = cand.split(/\s+/);
   if (words.length > 6) cand = words.slice(0, 6).join(' ');

@@ -1,8 +1,8 @@
 -- Schema 25 (11 Nov 2026): the hedge fund rule (trigger zz_hf_hard_rule, function hf_hard_rule) never
 -- changes a verdict a person set.
 -- Bug: when hedge fund investing was not confirmed, the rule turned any "matched" into "review, capped
--- at 74%", also when a person had just chosen "Matched" (row 3047 Seidor, 11 Nov 07:05 and 07:06, by
--- nada.osama@taranis.net), and prefixed "Hedge fund investing not confirmed." to fit_reason again on
+-- at 74%", also when a person had just chosen "Matched" (row 3047, 11 Nov 07:05 and 07:06, by
+-- the ops reviewer), and prefixed "Hedge fund investing not confirmed." to fit_reason again on
 -- every save. Now:
 --  * verdict_source = 'manual' -> the rule leaves the verdict, score and approval alone (it still
 --    fills hf_evidence for the row);
@@ -63,14 +63,14 @@ create table if not exists wi_mandates_backup_20261111_3047 as
          verdict_source, verdict_set_by, verdict_set_at from wi_mandates where id = 3047;
 insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, source)
 select id, investor_name, 'Verdict', concat_ws(' ', new_qualification, new_fit_score::text), 'matched 0.75',
-       'Fix 11 Nov 2026: the Matched chosen by nada.osama@taranis.net at 07:06 had been overridden by the hedge fund rule'
+       'Fix 11 Nov 2026: the Matched chosen by the ops reviewer at 07:06 had been overridden by the hedge fund rule'
   from wi_mandates where id = 3047;
 update wi_mandates
    set qualification = 'matched', new_qualification = 'matched', new_fit_score = 0.75,
        fit_reason = 'Hedge fund investing not confirmed. '
                     || regexp_replace(coalesce(fit_reason, ''), '^(Hedge fund investing not confirmed[.:] )+', ''),
        hf_held_verdict = null, hf_held_score = null,
-       verdict_source = 'manual', verdict_set_by = 'nada.osama@taranis.net', verdict_set_at = now()
+       verdict_source = 'manual', verdict_set_by = 'ops-reviewer@example.org', verdict_set_at = now()
  where id = 3047;
 commit;
 

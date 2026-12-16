@@ -162,7 +162,7 @@ begin
           -- Candidates: close on the full name or on the core (both through
           -- the trigram indexes), or the file's name opening a longer one
           -- ("stifel" -> "stifel nicolaus"). Not the other way round: a
-          -- stored "yale" (Yale University, normalised) must not pull in
+          -- stored "yale" (Xilame University, normalised) must not pull in
           -- "Yale New Haven Health". Normalised
           -- names hold only letters, digits and spaces, so these LIKEs have
           -- no wildcards but their own.

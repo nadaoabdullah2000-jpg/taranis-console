@@ -65,28 +65,28 @@ create table iconn_wi_lookup_backup_20261110_approved as select * from iconn_wi_
 update iconn_wi_lookup set confidence = 'Rejected candidate' where id = 220 and confidence = 'Likely';
 
 insert into iconn_approved_links (firm_key, wi_investor_id, row_id, why, approved_by) values
-  ('abs investment management', '2147318706', 2921, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('alliancebernstein', '2147328176', 2919, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('constanter', '2147329091', 2876, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('inlihtan capital', '2147347534', 2909, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('j safra sarasin', '2147331345', 2930, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('lanx management gentrust', '2147326252', 2920, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'research@taranis.net'),
-  ('mt vernon investments', '2147347005', 2917, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('mubadala', '2147317593', 2868, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('new alpha', '2147330483', 2891, 'Approved 4 Nov 2026 (recommended option); restored 10 Nov 2026', 'research@taranis.net'),
-  ('norges bank investment management', '3858', 2897, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'research@taranis.net'),
-  ('okabena', '2147325250', 2956, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('pathstone', '2147319116', 2951, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('princeton investment', '8643', 2885, 'Approved 4 Nov 2026 (recommended option)', 'research@taranis.net'),
-  ('investment fund for foundations', '2147325028', null, 'Grok candidate confirmed 10 Nov 2026', 'research@taranis.net'),
-  ('stifel', '2147326049', 1257, 'From the list, approved 10 Nov 2026 (rows 1257, 1728, 1737, 1767, 1776)', 'research@taranis.net'),
-  ('carnegie of new york', '9564', 1358, 'Link confirmed 10 Nov 2026 (formerly Carnegie Corporation of New York)', 'research@taranis.net'),
-  ('kin group usa', '2147330888', null, 'Link kept 10 Nov 2026', 'research@taranis.net')
+  ('abs investment management', '2147318706', 2921, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('alliancebernstein', '2147328176', 2919, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('constanter', '2147329091', 2876, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('inlihtan capital', '2147347534', 2909, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('j safra sarasin', '2147331345', 2930, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('lanx management gentrust', '2147326252', 2920, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'staff7@example.org'),
+  ('mt vernon investments', '2147347005', 2917, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('mubadala', '2147317593', 2868, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('new alpha', '2147330483', 2891, 'Approved 4 Nov 2026 (recommended option); restored 10 Nov 2026', 'staff7@example.org'),
+  ('norges bank investment management', '3858', 2897, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'staff7@example.org'),
+  ('okabena', '2147325250', 2956, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('pathstone', '2147319116', 2951, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('princeton investment', '8643', 2885, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
+  ('investment fund for foundations', '2147325028', null, 'Grok candidate confirmed 10 Nov 2026', 'staff7@example.org'),
+  ('stifel', '2147326049', 1257, 'From the list, approved 10 Nov 2026 (rows 1257, 1728, 1737, 1767, 1776)', 'staff7@example.org'),
+  ('carnegie of new york', '9564', 1358, 'Link confirmed 10 Nov 2026 (formerly Carnegie Corporation of New York)', 'staff7@example.org'),
+  ('kin group usa', '2147330888', null, 'Link kept 10 Nov 2026', 'staff7@example.org')
 on conflict (firm_key) do nothing;
 
 insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, wi_investor_id, source)
 select a.row_id, a.firm_key, 'iconnections.approved_link', null, a.wi_investor_id, a.wi_investor_id,
-       'Approved link 10 Nov 2026 (research@taranis.net): ' || a.why
+       'Approved link 10 Nov 2026 (staff7@example.org): ' || a.why
   from iconn_approved_links a where a.approved_at > now() - interval '1 minute';
 
 commit;

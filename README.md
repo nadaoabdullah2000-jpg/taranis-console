@@ -194,7 +194,7 @@ first) hides the page when it is framed and tries to open it at the top level in
 | `n8n/` | Copies of the workflow code, with `before-<date>` versions |
 | `schema-*.sql` | Database changes (tables, views, functions, triggers) |
 | `tests/` | The test suite; run `npm install` once, then `npm test` before every commit (the browser tests use Playwright with Chrome or Edge) |
-| `screenshots/` | UI screenshots shown before any merge |
+| `screenshots/` | Not committed (v44): UI screenshots for review before a merge are kept outside this public repository |
 
 Merging to `main` deploys the console (GitHub Pages). The deploy publishes **only the app**: an allowlist of
 34 files in `.github/workflows/deploy.yml` (the app, `frame-guard.js`, the Peers scripts and the nine link icons in `assets/`) plus the generated `config.js` and `build.txt`, and it stops if
@@ -358,7 +358,7 @@ checking. What is in place:
   which is meant to be public and is governed by RLS.
 - Every request carries a signed JWT. n8n verifies it and looks the email up
   in `console_users` before doing anything. Today's check is
-  `message.from.id === '848084617'` — a Telegram user id, which is not a
+  `message.from.id === '<owner Telegram id>'` — a Telegram user id, which is not a
   credential and cannot be revoked.
 - Content-Security-Policy restricts the app to your two origins.
 - Nothing from the database or the assistant is written with `innerHTML`.
@@ -568,8 +568,8 @@ run. Before schema-17 the list still collapses, without Remove.
 
 `investor_aliases` can be edited from the Supabase table editor by console
 users, or from a Needs-review row (**Same firm — remember**).
-`tests/fixtures/iconnections-sample.xlsx` is a sample export with one row for
-each case.
+`node tests/helpers/make-iconnections-sample.mjs` writes `tests/fixtures/iconnections-sample.xlsx`, a sample
+export with one row for each case (invented and pseudonymised names; the file itself is not committed).
 
 `wi.mandate.fill` must keep the allow-list from `Parse WI Fill` — the current
 node builds SQL by string concatenation, which is safe only because that list

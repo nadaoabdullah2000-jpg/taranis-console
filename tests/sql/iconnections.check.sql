@@ -10,7 +10,7 @@ begin
   if exists (select 1 from investor_aliases where alias <> lower(btrim(replace(replace(alias, '.', ''), ',', '')))) then
     raise exception 'an alias is stored in a form expand_investor() cannot find';
   end if;
-  if expand_investor('massprim') <> 'Massachusetts Pension Reserves Investment Management Board' then
+  if expand_investor('massprim') <> 'Qeriza Pension Qakefa Investment Management Board' then
     raise exception 'massprim does not expand';
   end if;
   if expand_investor('ADIA') <> 'Abu Dhabi Investment Authority' then

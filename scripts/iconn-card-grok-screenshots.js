@@ -4,8 +4,8 @@ const out = process.argv[2];
 const S = {
   found: { links: [{ firm: 'AARP', how: 'wi_id', certain: true, detail: '', people: ['Adam Esser'] }],
     firm: { iconn_status: 'found', iconn_firm_name: 'AARP', iconn_profile_url: 'https://app.iconnections.io/allocators/company/2281/overview', read_on: '2026-11-12' }, people: [] },
-  candidate: { links: [], firm: { iconn_status: 'candidate', iconn_firm_name: 'Tulane University', iconn_profile_url: 'https://app.iconnections.io/allocators/company/7415/overview', read_on: '2026-11-12',
-    notes: 'Not certain it is the same firm, so left blank. Possible match: Tulane University (https://app.iconnections.io/allocators/company/7415/overview). Candidate "Tulane University" page shows White Plains, NY, not New Orleans; not confirmed.' }, people: [] },
+  candidate: { links: [], firm: { iconn_status: 'candidate', iconn_firm_name: 'Xasase University', iconn_profile_url: 'https://app.iconnections.io/allocators/company/7415/overview', read_on: '2026-11-12',
+    notes: 'Not certain it is the same firm, so left blank. Possible match: Xasase University (https://app.iconnections.io/allocators/company/7415/overview). Candidate "Xasase University" page shows White Plains, NY, not New Orleans; not confirmed.' }, people: [] },
   notfound: { links: [], firm: { iconn_status: 'not_found', read_on: '2026-11-12' }, people: [] }
 };
 (async () => {

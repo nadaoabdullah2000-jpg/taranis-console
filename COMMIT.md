@@ -1,5 +1,8 @@
 # Taranis console scoring update + manual verdict protection — files to commit
 
+> Historical (3 Dec 2026), kept for the record. Since v44 the bundle and the 0001-0009 patch files it names are no
+> longer in this repository; the package was merged long ago and copies are in the owner's private backup.
+
 Repo: nadaoabdullah2000-jpg/taranis-console, branch main
 Base: main must still be at a19e04c (it was on 3 Dec 2026). Fast-forward, no force.
 Package rev. 5 (3 Dec 2026): 9th commit is docs only (n8n/README.md, the WI 01 draft ID). The previous package is kept as taranis-upload-2026-12-03.v4.zip (and v3.zip, v2.zip, v1.zip before that).

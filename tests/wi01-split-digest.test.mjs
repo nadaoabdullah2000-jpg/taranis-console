@@ -2,7 +2,7 @@
    WI 01 "Split Digest into Mandates" (n8n/wi01-split-digest.js) + "Deterministic Extraction"
    (n8n/wi01-deterministic-extraction.js), 18 Nov 2026: a digest writes its buttons as "View&nbsp;mandate";
    each item must end at its own buttons, so it never takes the next item's "View article" link
-   (POBA row 3269 had taken Farro Capital's article). */
+   (POBA row 3269 had taken Xapuri Capital's article). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

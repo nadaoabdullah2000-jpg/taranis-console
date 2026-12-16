@@ -66,7 +66,7 @@ shows `missing_industries`, `missing_investment_themes` and `missing_intentions`
       "strategy_focus": "Equity long/short, fundamental",
       "industries": ["Technology", "Healthcare"],
       "investment_themes": "The investor's primary investment themes over the next 12-18 months focus on artificial intelligence and financial technology.",
-      "approach": "Invests directly with managers; uses Cambridge Associates as consultant",
+      "approach": "Invests directly with managers; uses Qokune Associates as consultant",
       "emerging_managers": true,
       "emerging_evidence": "Considers emerging managers and first-time funds for its hedge fund portfolio.",
       "tech_focus": true,

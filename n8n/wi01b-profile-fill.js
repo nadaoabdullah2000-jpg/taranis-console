@@ -1,4 +1,4 @@
-// WI 01b (9Zqd98cdXXPqI0oO), node "Profile wins" — 12 Nov 2026 (approved by research@taranis.net).
+// WI 01b (9Zqd98cdXXPqI0oO), node "Profile wins" — 12 Nov 2026 (approved by staff7@example.org).
 // Changes from the published version (49e2bf27-3aaa-49d5-890d-17b9d0411a70):
 //   1. Units: With Intelligence gives money in millions of USD. AUM and ticket sizes are now
 //      always multiplied by 1,000,000 here (the band-guarded fix in "Units and profile link" only
@@ -18,7 +18,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- SETTINGS ----------
 const THROTTLE_MS = 5000;        // wait between profile fetches
 const REMIND_WINDOW_S = 900;     // remind when token has under 15 minutes left
-const CHAT_ID = '848084617';
+// The Telegram chat for the token reminder is not written in this file (v44, public repository): it comes from the
+// n8n variable TARANIS_TELEGRAM_CHAT_ID, or from a chat_id column on "Read Auth" if that node returns one. Without
+// either, the reminder is skipped. NOT PUBLISHED: the live node keeps its own value until the user approves the change.
 const GQL_URL = 'https://platform-data.withintelligence.com/graphql';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
 const NL = String.fromCharCode(10);
@@ -26,6 +28,7 @@ const NL = String.fromCharCode(10);
 const mandates = $('When Called by WI 01').all();
 const auth = ($('Read Auth').first() || { json: {} }).json || {};
 const token = auth.access_token || null;
+const CHAT_ID = String(auth.chat_id || (typeof $vars !== 'undefined' && $vars && $vars.TARANIS_TELEGRAM_CHAT_ID) || '').trim();
 const secondsLeft = (auth.seconds_left === null || auth.seconds_left === undefined) ? null : Number(auth.seconds_left);
 const tokenStale = !token || (secondsLeft !== null && secondsLeft <= REMIND_WINDOW_S);
 
@@ -200,7 +203,7 @@ for (const it of mandates) {
   }
 }
 
-if (tokenStale && auth.bot_token) {
+if (tokenStale && auth.bot_token && CHAT_ID) {
   const msg = token
     ? ['WI token expiring', 'Your With Intelligence enrichment token has under 15 minutes left. Profiles will stop enriching until you refresh it.', '1) DevTools > Network > any graphql request > copy the authorization Bearer value', '2) Run the UPDATE on wi_auth_token with the new token.'].join(NL)
     : ['WI token missing', 'No enrichment token is stored, so profiles were skipped. Mandates still went through on email data.', 'Paste a fresh token into wi_auth_token to enable enrichment.'].join(NL);

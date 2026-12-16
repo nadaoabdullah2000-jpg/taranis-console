@@ -73,7 +73,7 @@ test('the model\'s text survives only as the folded AI opinion', () => {
 const REJ = 'Asset classes do not include hedge funds and no qualifying evidence of hedge-fund investing was found.';
 test('a confirmed hf_evidence (audited record) or hedge-fund wording makes a row eligible whatever its asset classes', () => {
   const nhrs = { investor_type: 'Public D.B.', asset_classes: ['Private Equity', 'Fixed Income', 'Equity'], strategies: ['Co-investment'],
-    intention_summary: 'Aiming to scale its private markets exposure.', hf_evidence: 'confirmed', hf_evidence_source: 'audit 5 Nov 2026' };
+    intention_summary: 'Qadila to scale its private markets exposure.', hf_evidence: 'confirmed', hf_evidence_source: 'audit 5 Nov 2026' };
   assert.notEqual(ctx.rescore(nhrs).q, 'rejected');
   assert.equal(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed' }).q, 'rejected');
   assert.notEqual(ctx.rescore({ ...nhrs, hf_evidence: 'unconfirmed', intention_summary: 'Plans new hedge fund commitments.' }).q, 'rejected');

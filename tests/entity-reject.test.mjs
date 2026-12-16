@@ -21,7 +21,7 @@ vm.runInContext([
 const rej = (reasons, extra) => ctx.entityRejected(Object.assign({ hard_fail_reasons: reasons }, extra || {}));
 
 test('a reject about the investor itself hides the investor', () => {
-  assert.equal(rej(['Deutsche Bank raises capital rather than placing it, so it is not an investor']), true);
+  assert.equal(rej(['Qaveme Bank raises capital rather than placing it, so it is not an investor']), true);
   assert.equal(rej(['Not an allocator - investment consultant reporting what its clients want']), true);
   assert.equal(rej(['Not an allocator - asset manager; the alert is a market outlook, not an allocation']), true);
   assert.equal(rej(['Not a direct allocator / misattributed L/S signal - assets managed via MassPRIM state pool.']), true);

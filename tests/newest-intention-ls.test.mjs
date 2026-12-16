@@ -23,11 +23,11 @@ vm.runInContext([
   'this.rescore = rescore; this.critStatus = critStatus; this.critOf = critOf; this.taranisScorecard = taranisScorecard;'
 ].join('\n'), ctx);
 
-// 358 Texas Permanent School Fund: two tags, one long/short; its newest intention
+// 358 Texas Qobemu School Fund: two tags, one long/short; its newest intention
 // (25 Aug 2026) does not ask for long/short.
 const TPSF = { id: 358, investor_country: 'US', investor_type: 'Endowment', asset_classes: ['Hedge Funds'],
   hf_evidence: 'confirmed', open_to_emerging_managers: null,
-  intention_summary: 'Texas Permanent School Fund Corporation plans hedge fund commitments.',
+  intention_summary: 'Texas Qobemu School Fund Corporation plans hedge fund commitments.',
   strategies: ['Equity', 'Long/Short Equity'] };
 const marked = (m) => ({ ...m, evidence: { wi_investor_id: '1', newest_intention_criteria: { long_short: false, at: '2026-11-11' } } });
 

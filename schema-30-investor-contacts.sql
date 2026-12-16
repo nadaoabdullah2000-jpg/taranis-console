@@ -1,4 +1,4 @@
--- schema-30 (12 Nov 2026). Applied 12 Nov 2026 (approved by research@taranis.net) as migrations
+-- schema-30 (12 Nov 2026). Applied 12 Nov 2026 (approved by staff7@example.org) as migrations
 -- schema_30_investor_contacts and schema_30b_investor_contacts_read_only.
 -- Firm details and contacts that Grok reads from With Intelligence profiles (the Grok fill
 -- workbook), shown in the iConnections section of the investor card. iconn_firm_name and

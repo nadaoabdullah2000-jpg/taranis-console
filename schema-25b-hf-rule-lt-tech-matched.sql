@@ -1,4 +1,4 @@
--- Schema 25b (11 Nov 2026), applied 11 Nov 2026 with the approval of research@taranis.net.
+-- Schema 25b (11 Nov 2026), applied 11 Nov 2026 with the owner's approval.
 -- Rule change: long/short or quant AND technology = Matched even when hedge fund investing is not
 -- confirmed on With Intelligence. The Taranis score gives long/short + tech 0.90 to 1.00 and nothing
 -- else reaches 0.90 (long/short alone or with space caps at 0.80; tech without long/short at 0.70), so
@@ -6,8 +6,8 @@
 -- is: a would-be match below 0.90 without confirmation is a review capped at 0.74. A verdict a person
 -- set is never touched (schema-25). WI 01 needs no change: it writes new alerts through this rule.
 -- Then the 2 rows the rule (app.js rescore(), dry run 11 Nov) moves from review to matched:
---   3037 Seidor founding family's new CIO  review 0.74 -> matched 0.90 (long/short + tech)
---   2868 Mubadala Investment Company       review 0.74 -> matched 0.90 (long/short + tech)
+--   3037 Qotaro founding qatogi new XUGOSA  review 0.74 -> matched 0.90 (long/short + tech)
+--   2868 Qikigo Investment Company       review 0.74 -> matched 0.90 (long/short + tech)
 -- (3047 Seidor is already matched by a person; 1698 and 367 are rejected by a person: untouched.)
 -- Backup: wi_mandates_backup_20261111_lt. Logged in wi_fill_log.
 
@@ -76,7 +76,7 @@ create table wi_mandates_backup_20261111_lt as
     from wi_mandates where id in (3037, 2868);
 insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, source)
 select id, investor_name, 'Verdict', concat_ws(' ', new_qualification, new_fit_score::text), 'matched 0.9',
-       'Rule 11 Nov 2026 (approved by research@taranis.net): long/short + technology is a match even when hedge fund investing is not confirmed'
+       'Rule 11 Nov 2026 (approved by staff7@example.org): long/short + technology is a match even when hedge fund investing is not confirmed'
   from wi_mandates where id in (3037, 2868) and coalesce(verdict_source, '') <> 'manual' and new_qualification = 'uncertain';
 update wi_mandates set qualification = 'matched', new_qualification = 'matched', new_fit_score = 0.9
  where id in (3037, 2868) and coalesce(verdict_source, '') <> 'manual' and new_qualification = 'uncertain';

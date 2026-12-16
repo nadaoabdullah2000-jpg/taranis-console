@@ -10,7 +10,7 @@
 -- With Intelligence digest are two different Message-IDs carrying
 -- identical content, so both are stored, both are split, and every
 -- mandate inside is written twice — then scored twice, by two separate
--- model calls that need not agree. BuySide Partners came out at 1.00
+-- model calls that need not agree. Xonede Partners came out at 1.00
 -- from one copy and 0.85 from the other.
 --
 -- The Message-ID is the wrong thing to dedupe on. What makes a mandate

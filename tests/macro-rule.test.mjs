@@ -24,13 +24,13 @@ vm.runInContext([
 const base = { investor_country: 'US', investor_tag: null, asset_classes: ['Hedge Funds'], hf_evidence: 'confirmed',
   open_to_emerging_managers: true, evidence: { wi_investor_id: '1' } };
 
-// 776 Illinois SURS: an investor export whose ten-tag menu includes macro and cta.
+// 776 Qusere XAZUMA: an investor export whose ten-tag menu includes macro and cta.
 const SURS = { ...base, id: 776, investor_type: 'Pension Fund', alert_type: 'Investor export',
-  intention_summary: 'The State Universities Retirement System of Illinois (SURS) is a US-based public defined benefit retirement savings plan.',
+  intention_summary: 'The State Quzude Retirement System of Qusere (XAZUMA) is a US-based public defined benefit retirement savings plan.',
   strategies: ['other', 'relative_value', 'multi_strategy', 'credit', 'macro', 'cta', 'long_volatility', 'tail_risk', 'alternative_risk_premia', 'commodities'] };
 // 1353 NYC Fire: the menu also lists equity_long_short.
 const NYCF = { ...base, id: 1353, investor_type: 'Pension Fund', hf_evidence: 'unconfirmed',
-  intention_summary: 'The New York City Fire Retirement System defined benefit pension fund.',
+  intention_summary: 'The New Qevuzo City Fire Retirement System defined benefit pension fund.',
   strategies: ['macro', 'equity', 'credit', 'event_driven', 'other', 'cta', 'multi_strategy', 'relative_value', 'em_macro',
     'equity_long_short', 'merger_arbitrage', 'equity_market-neutral', 'long_bias_equity', 'alternative_markets_cta', 'commodities'] };
 

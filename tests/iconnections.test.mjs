@@ -15,9 +15,9 @@ const COVER = { name: 'Read me', rows: [
   ['iConnections export'], ['Generated for Taranis'], ['Firm Name', 'is in the next sheet']] };
 const DATA = { name: 'Allocators', rows: [
   ['Firm Name', 'Website', 'AUM (USD)', 'Investor Type', 'HQ Country', 'Contact Email'],
-  ['Abu Dhabi Investment Authority (ADIA)', 'https://www.adia.ae/en', '> $50bn', 'Sovereign Wealth Fund', 'United Arab Emirates', 'x@adia.ae'],
+  ['Xutemo Qadunu Investment Qubade (ADIA)', 'https://www.adia.ae/en', '> $50bn', 'Sovereign Wealth Fund', 'United Arab Emirates', 'x@adia.ae'],
   [{ inline: 'Carnegie Mellon University' }, 'cmu.edu', '1,500,000,000', 'Endowment', 'United States', null],
-  [{ rich: ['Cresset ', 'Capital'] }, null, '$1bn - $2.5bn', 'Multi-Family Office', 'USA', null],
+  [{ rich: ['Qagase ', 'Capital'] }, null, '$1bn - $2.5bn', 'Multi-Family Office', 'USA', null],
   [null, 'orphan.com', '$5bn', 'Pension', 'UK', null],
   ['Wellcome Trust', 'wellcome.org', { t: 'e', v: '#N/A' }, 'Foundation', 'UK', null],
   ['Number Firm', null, 2500000000, 'Family Office', 'Switzerland', null],
@@ -36,9 +36,9 @@ test('passes over a cover sheet and reads the data sheet', async () => {
 
 test('reads shared, inline and rich strings, numbers and error cells', async () => {
   const [, s] = await book([COVER, DATA]);
-  assert.equal(s.rows[1].cells[0], 'Abu Dhabi Investment Authority (ADIA)');
+  assert.equal(s.rows[1].cells[0], 'Xutemo Qadunu Investment Qubade (ADIA)');
   assert.equal(s.rows[2].cells[0], 'Carnegie Mellon University');
-  assert.equal(s.rows[3].cells[0], 'Cresset Capital', 'rich text joined, phonetic run left out');
+  assert.equal(s.rows[3].cells[0], 'Qagase Capital', 'rich text joined, phonetic run left out');
   assert.equal(s.rows[6].cells[2], 2500000000);
   assert.deepEqual(s.errors, [{ where: 'Allocators!C6', value: '#N/A' }]);
 });
@@ -50,7 +50,7 @@ test('builds rows: numbers stored as text, AUM bands, countries, domains', async
   const by = Object.fromEntries(out.rows.map(r => [r.name, r]));
   assert.equal(out.rows.length, 6);
   assert.deepEqual(out.unnamed, [5], 'the row with no name is reported, not silently dropped');
-  const adia = by['Abu Dhabi Investment Authority (ADIA)'];
+  const adia = by['Xutemo Qadunu Investment Qubade (ADIA)'];
   assert.equal(adia.row_no, 2);
   assert.equal(adia.domain, 'adia.ae');
   assert.equal(adia.aum_low, 50e9); assert.equal(adia.aum_high, null);
@@ -59,8 +59,8 @@ test('builds rows: numbers stored as text, AUM bands, countries, domains', async
   assert.ok(!('Contact Email' in adia.raw), 'only mapped columns are kept');
   assert.equal(by['Carnegie Mellon University'].aum_low, 1.5e9, 'number stored as text');
   assert.equal(by['Carnegie Mellon University'].country, 'US');
-  assert.deepEqual([by['Cresset Capital'].aum_low, by['Cresset Capital'].aum_high], [1e9, 2.5e9]);
-  assert.equal(by['Cresset Capital'].country, 'US');
+  assert.deepEqual([by['Qagase Capital'].aum_low, by['Qagase Capital'].aum_high], [1e9, 2.5e9]);
+  assert.equal(by['Qagase Capital'].country, 'US');
   assert.equal(by['Wellcome Trust'].aum_low, null);
   assert.equal(by['Wellcome Trust'].country, 'GB');
   assert.equal(by['Number Firm'].aum_low, 2.5e9);
@@ -165,11 +165,11 @@ test('contacts export: Name + Firm on a later sheet, one row per firm with a con
   const notes = { name: 'Summary', rows: [['Exported from iConnections'], ['Contacts', 7]] };
   const contacts = { name: 'I-connection', rows: [
     [null, 'Name', 'Firm'],
-    [null, 'Person A', 'Weybourne Holdings'],
+    [null, 'Person A', 'Ashgrove Holdings'],
     [null, 'Person B', 'Norges Bank Investment Management'],
-    [null, 'Person C', 'Weybourne Holdings'],
-    [null, 'Person D', 'weybourne  holdings '],
-    [null, 'Person E', 'Topwater Capital'],
+    [null, 'Person C', 'Ashgrove Holdings'],
+    [null, 'Person D', 'ashgrove  holdings '],
+    [null, 'Person E', 'Fernhill Capital'],
     [null, 'Person F', null],
     [null, 'Person G', 'Norges Bank Investment Management']] };
   const sheets = await book([notes, contacts]);
@@ -180,9 +180,9 @@ test('contacts export: Name + Firm on a later sheet, one row per firm with a con
   assert.equal(out.sheetRows, 6);
   assert.deepEqual(out.unnamed, [7]);
   assert.deepEqual(out.rows.map(r => [r.name, r.contacts, r.row_nos]), [
-    ['Weybourne Holdings', 3, [2, 4, 5]],
+    ['Ashgrove Holdings', 3, [2, 4, 5]],
     ['Norges Bank Investment Management', 2, [3, 8]],
-    ['Topwater Capital', 1, [6]]]);
+    ['Fernhill Capital', 1, [6]]]);
   for (const r of out.rows) {
     assert.deepEqual(Object.keys(r.raw), ['Firm'], 'no person name leaves the browser');
     // Columns the file does not have are sent as empty, never guessed.
@@ -195,19 +195,19 @@ test('contacts export: Name + Firm on a later sheet, one row per firm with a con
 test('Investors: names by sheet row, read in the browser and never put into the rows sent', async () => {
   const contacts = { name: 'I-connection', rows: [
     [null, 'Name', 'Firm'],
-    [null, 'Aliya Garaeva', 'Weybourne Holdings'],
-    [null, 'Amir Mirza', 'Weybourne Holdings'],
-    [null, '  Aliya  Garaeva ', 'weybourne holdings'],
-    [null, null, 'Topwater Capital'],
+    [null, 'Nora Quill', 'Ashgrove Holdings'],
+    [null, 'Theo Brindle', 'Ashgrove Holdings'],
+    [null, '  Nora  Quill ', 'ashgrove holdings'],
+    [null, null, 'Fernhill Capital'],
     [null, 'Kari Nordmann', 'Norges Bank Investment Management']] };
   const pick = R.chooseSheet(await book([contacts]));
   const people = R.peopleByRow(pick.sheet, pick.headerIndex, pick.cols);
-  assert.deepEqual([...people], [[2, 'Aliya Garaeva'], [3, 'Amir Mirza'], [4, 'Aliya Garaeva'], [6, 'Kari Nordmann']]);
+  assert.deepEqual([...people], [[2, 'Nora Quill'], [3, 'Theo Brindle'], [4, 'Nora Quill'], [6, 'Kari Nordmann']]);
   const out = R.buildRows(pick.sheet, pick.headerIndex, pick.cols);
   const sent = JSON.stringify(out.rows);
-  for (const n of ['Aliya', 'Amir', 'Kari', 'Garaeva']) assert.ok(!sent.includes(n), n + ' must not be in the rows sent');
+  for (const n of ['Nora', 'Theo', 'Kari', 'Quill']) assert.ok(!sent.includes(n), n + ' must not be in the rows sent');
   assert.deepEqual(out.rows.map(r => [r.name, r.row_nos]), [
-    ['Weybourne Holdings', [2, 3, 4]], ['Topwater Capital', [5]], ['Norges Bank Investment Management', [6]]]);
+    ['Ashgrove Holdings', [2, 3, 4]], ['Fernhill Capital', [5]], ['Norges Bank Investment Management', [6]]]);
   assert.deepEqual(R.SENT_FIELDS, ['name', 'domain', 'aum', 'type', 'country'], 'person is not a sent field');
 });
 
@@ -251,7 +251,7 @@ test('Contacts: position and e-mail domain per person; only the domain, never th
   const one = (rows) => book([{ name: 'S', rows }]).then(R.chooseSheet);
   const p = await one([['Firm Name', 'First Name', 'Last Name', 'Title', 'Email'],
     ['Northwind Securities', 'Sam', 'Rivera', 'Managing Director', 'sam.rivera@northwind-sec.com'],
-    ['Phoenix-5 Ltd', 'Alex', 'How', 'CIO', 'alex@gmail.com'],
+    ['Cobalt Ridge Ltd', 'Alex', 'How', 'CIO', 'alex@gmail.com'],
     ['Harbor Point Advisors', 'Lee', 'Park', null, 'not an address']]);
   const c = R.contactsByRow(p.sheet, p.headerIndex, p.cols);
   assert.deepEqual(c.get(2), { name: 'Sam Rivera', position: 'Managing Director', domain: 'northwind-sec.com' });

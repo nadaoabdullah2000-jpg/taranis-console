@@ -6,7 +6,7 @@
 do $check$
 declare c jsonb; n int; sc int; kept bigint; dups int;
 begin
-  c := public.console_search_company('Abu Dhabi Investment Authority (ADIA)');
+  c := public.console_search_company('Xutemo Qadunu Investment Qubade (ADIA)');
   select count(*) into n from jsonb_array_elements(c->'mandates') x
    where x->>'intention_summary' = 'Hike from 5-10% to 7-12%';
   select (x->>'source_count')::int, (x->>'id')::bigint into sc, kept
@@ -21,8 +21,8 @@ begin
   -- No two returned cards share a signature, for a sample of busy names.
   select count(*) into dups from (
     select n.nm, x->>'organization_name', x->>'investor_name', x->>'intention_summary', x->>'alert_date', count(*)
-      from unnest(array['Abu Dhabi Investment Authority (ADIA)','Carnegie Mellon University (CMU)',
-                        'True North Capital Corp','Capital Y SA','ProVise Management Group']) n(nm),
+      from unnest(array['Xutemo Qadunu Investment Qubade (ADIA)','Carnegie Qipoke University (CMU)',
+                        'True Qozezu Capital Corp','Capital Qututo SA','Qeneke Management Group']) n(nm),
            jsonb_array_elements(public.console_search_company(n.nm)->'mandates') x
      group by 1,2,3,4,5 having count(*) > 1) d;
   if dups > 0 then raise exception '% duplicate cards remain', dups; end if;

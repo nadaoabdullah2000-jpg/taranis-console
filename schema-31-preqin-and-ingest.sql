@@ -130,7 +130,7 @@ create or replace function grok_fn.firm_key(n text) returns text language sql im
 $$;
 -- loose_key: for matching to Opportunities: no bracketed abbreviation ("(ERS)"), "&" = "and", no punctuation,
 -- no leading "the". A bracketed qualifier with lower-case words ("(hedge funds)", "(Defined Benefit)") is kept:
--- it tells different investors apart (25 Nov 2026: the three "Unidentified: Peruvian MFO (...)" rows).
+-- it tells different investors apart (25 Nov 2026: the three "Unidentified: Qunizo MFO (...)" rows).
 create or replace function grok_fn.loose_key(n text) returns text language sql immutable as $$
   select nullif(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
            lower(regexp_replace(coalesce(n, ''), '\(([^)a-z]*)\)', ' ', 'g')), '&', ' and ', 'g'), '[^a-z0-9]+', ' ', 'g'), '^\s*the\s+', ''), '\s+', ' ', 'g')), '')
@@ -146,7 +146,7 @@ create index if not exists wi_mandates_loose_org on wi_mandates (grok_fn.loose_k
 create or replace function grok_fn.match_mandate(p_name text, p_wi text)
 returns jsonb language plpgsql volatile security definer set search_path to 'public', 'pg_temp' as $$
 -- One investor = one name key (as the Opportunities list folds rows). organization_name is used only when a row
--- has no investor_name: on some rows it holds an unrelated firm (e.g. 3069, 3383 say "Haven Wealth Advisors").
+-- has no investor_name: on some rows it holds an unrelated firm (e.g. 3069, 3383 say "Qezini Wealth Advisors").
 -- Conflict when the name maps to several investors or to several different With Intelligence ids.
 declare k text := grok_fn.loose_key(p_name); n_inv int; n_wi int; best record; cands jsonb;
 begin
