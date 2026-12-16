@@ -83,3 +83,21 @@ export async function openPeers(browser, o = {}) {
   page.__errors = errors;
   return page;
 }
+
+// Stored monthly returns of invented peers (Stage 4, 17 Dec 2026), shaped like peer_metrics_history rows (metric 'month').
+// Jan–Nov 2026 for: High 1–10 every month; High 11 without June; High 12 from April only; Low 15–17 every month; Low 18
+// without November; the Medium funds 20, 22, 23 every month. Pass as tables: { peer_metrics_history: fixtureMonths() }.
+export const FIXTURE_MONTH_GAPS = { 'tst-11': ['2026-06'], 'tst-12': ['2026-01', '2026-02', '2026-03'], 'tst-18': ['2026-11'] };
+export function fixtureMonths() {
+  const out = [], months = Object.keys(TARANIS_MONTHS);
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 20, 22, 23];
+  for (const i of ids) {
+    const id = 'tst-' + i, gaps = FIXTURE_MONTH_GAPS[id] || [];
+    months.forEach((period, k) => {
+      if (gaps.includes(period)) return;
+      const v = Math.round((Math.sin(i * 7.31 + k * 1.7) * 0.06 + (i % 4 - 1.5) * 0.004) * 10000) / 10000;
+      out.push({ peer_id: id, metric: 'month', period, value: v, basis: 'reported', source: 'test', ingested_at: '2026-12-01T00:00:00Z' });
+    });
+  }
+  return out;
+}
