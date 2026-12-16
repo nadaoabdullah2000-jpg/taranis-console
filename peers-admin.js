@@ -671,15 +671,18 @@
         readRows('peer_metrics_history', 'select=*&peer_id=eq.' + enc + '&metric=neq.month&order=ingested_at.desc', 'peers.history', {}),
         readRows('peer_share_classes', 'select=*&peer_id=eq.' + enc + '&order=name.asc', 'peers.classes', {}),
         readRows('peer_dedupe_log', 'select=*&peer_id=eq.' + enc + '&order=id.desc', 'peers.merges', {})]);
+      // 16 Dec 2026: share classes' own monthly returns (schema-51 peer_share_class_months; absent until applied)
+      const classMonths = classes.length ? await readRows('peer_share_class_months', 'select=share_class_id,period,value&share_class_id=in.(' + classes.map(c => c.id).join(',') + ')&order=period.asc', 'peers.classmonths', {}).catch(() => []) : [];
       clear(more); more.appendChild(el('h3', null, 'History'));
       more.appendChild(el('p', null, el('b', null, 'Earlier and replaced figures: '), hist.length ? '' : 'none.'));
       if (hist.length) more.appendChild(el('ul', { class: 'pz-fs' }, hist.slice(0, 40).map(h => el('li', null, (h.period || NA) + ' · ' + A.label(h.metric) + ' ' + (P.isNum(h.value) ? A.fmtVal(h.metric, h.value) : P.text(h.value_text)) + ' (' + (h.basis || '') + (h.source ? ', ' + h.source : '') + ')'))));
       more.appendChild(el('p', null, el('b', null, 'Share classes: '), classes.length ? '' : 'none.'));
-      if (classes.length) more.appendChild(el('ul', { class: 'pz-fs' }, classes.map(s => el('li', null, s.wi_url ? A.ext(s.wi_url, s.name) : s.name, ' · Nov ' + pctOr(s.nov) + ' · Sep–Nov ' + pctOr(s.sep_nov)))));
-      const W = { merged: 'Matched an import', standardized: 'Spelling made standard', bucket_set: 'Bucket set', bucket_confirm: 'Bucket kept', bucket_approve: 'Grok Bot bucket approved', bucket_reject: 'Grok Bot suggestion rejected', bucket_undo: 'Decision undone' };
+      if (classes.length) more.appendChild(el('ul', { class: 'pz-fs' }, classes.map(s => el('li', null, s.wi_url ? A.ext(s.wi_url, s.name) : s.name, ' · Nov ' + pctOr(s.nov) + ' · Sep–Nov ' + pctOr(s.sep_nov),
+        ...(() => { const ms = P.classMonthsLine(classMonths, s.id); return ms ? [el('div', { class: 'pz-muted pz-cls-months' }, ms)] : []; })()))));
+      const W = { merged: 'Matched an import', standardized: 'Spelling made standard', bucket_set: 'Bucket set', bucket_confirm: 'Bucket kept', bucket_approve: 'Grok Bot bucket approved', bucket_reject: 'Grok Bot suggestion rejected', bucket_undo: 'Decision undone', fill_blank: 'Blank filled from an import' };
       more.appendChild(el('p', null, el('b', null, 'Decisions and merges: '), log.length ? '' : 'none.'));
       if (log.length) more.appendChild(el('ul', { class: 'pz-fs' }, log.slice(0, 40).map(m => { const d = m.detail || {};
-        return el('li', null, fmtDate(m.created_at) + ' · ' + (W[m.action] || m.action) + (d.from !== undefined || d.to !== undefined ? ': ' + (d.from || 'Not classified') + ' → ' + (d.to || 'Not classified') : '') + (d.by ? ' · ' + d.by : '') + (d.field ? ' · ' + d.field + ' "' + d.old + '" → "' + d.new + '"' : '') + (m.status === 'undone' ? ' · undone' : '')); })));
+        return el('li', null, fmtDate(m.created_at) + ' · ' + (W[m.action] || m.action) + (d.from !== undefined || d.to !== undefined ? ': ' + (d.from || 'Not classified') + ' → ' + (d.to || 'Not classified') : '') + (d.by ? ' · ' + d.by : '') + (d.field ? ' · ' + P.logChange(d, A.label) : '') + (m.status === 'undone' ? ' · undone' : '')); })));
     } catch (e) { clear(more); more.append(el('h3', null, 'History'), el('p', { class: 'pz-muted' }, 'Could not load the history: ' + errText(e))); }
   }
 

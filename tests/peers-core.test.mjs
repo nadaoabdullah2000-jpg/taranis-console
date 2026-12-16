@@ -132,3 +132,18 @@ test('charts helpers: nulls are dropped and counted, the median ignores them', (
   assert.equal(P.median([0.1, null, -0.2, 0.3, undefined]), 0.1);
   assert.equal(P.median([null]), null);
 });
+
+test('a share class shows its own stored months in order; none stored gives null, a missing month is not filled', () => {
+  const rows = [{ share_class_id: 7, period: '2026-10', value: 0.0607 }, { share_class_id: 7, period: '2026-08', value: -0.0324 },
+    { share_class_id: 8, period: '2026-09', value: 0.5 }, { share_class_id: 7, period: '2026-11', value: null }];
+  assert.equal(P.classMonthsLine(rows, 7), '2026: Aug -3.24% · Oct +6.07%');
+  assert.equal(P.classMonthsLine(rows, 9), null);
+  assert.equal(P.classMonthsLine([], 7), null);
+});
+
+test('a logged blank fill reads "blank -> value"; a source record reads as its source name', () => {
+  assert.equal(P.logChange({ field: 'website_url', old: null, new: 'https://example.com' }), 'website_url: blank → https://example.com');
+  assert.equal(P.logChange({ field: 'field_sources.ytd', old: null, new: { source_name: 'Fund profile', url: 'https://example.com' } }, (k) => k.toUpperCase()),
+    'source of YTD: blank → Fund profile');
+  assert.equal(P.logChange({ field: 'bucket', old: 'Low', new: 'High' }), 'bucket: Low → High');
+});

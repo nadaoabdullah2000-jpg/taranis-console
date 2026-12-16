@@ -477,7 +477,27 @@
     return ns.length % 2 ? ns[m] : (ns[m - 1] + ns[m]) / 2;
   }
 
+  // ---- fund profile helpers (16 Dec 2026) ---------------------------------------------------------------------------------
+  // A share class's stored monthly returns as one line: "2026: Jan +1.20% · Feb -0.40% ...". null when none is stored.
+  const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function classMonthsLine(rows, classId) {
+    const ms = (rows || []).filter(r => String(r.share_class_id) === String(classId) && /^\d{4}-\d{2}/.test(String(r.period || '')) && isNum(r.value))
+      .map(r => ({ period: String(r.period).slice(0, 7), value: Number(r.value) })).sort((a, b) => a.period.localeCompare(b.period));
+    if (!ms.length) return null;
+    const byYear = new Map();
+    for (const m of ms) { const y = m.period.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(MON3[Number(m.period.slice(5, 7)) - 1] + ' ' + fmtPct(m.value, 2)); }
+    return [...byYear.entries()].map(([y, list]) => y + ': ' + list.join(' · ')).join('; ');
+  }
+  // One logged field change, readable: a blank old value reads "blank"; a source record reads as its source name.
+  function logChange(d, label) {
+    const lab = (k) => (typeof label === 'function' ? label(k) : k);
+    const show = (v) => (v === null || v === undefined || v === '' ? 'blank' : typeof v === 'object' ? (v.source_name || v.url || 'source record') : String(v));
+    const f = String(d.field || '');
+    const name = f.startsWith('field_sources.') ? 'source of ' + lab(f.slice(14)) : lab(f);
+    return name + ': ' + show(d.old) + ' → ' + show(d.new);
+  }
+
   return { F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
-    ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles };
+    ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });
