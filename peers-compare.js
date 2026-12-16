@@ -539,7 +539,8 @@
     const btn = (v, label) => h('button', { type: 'button', 'aria-pressed': String(cur === v), 'data-view': v,
       onclick: () => { if (cur === v) return; setView(A, v); if (onChange) onChange(v); } }, label);
     const box = h('div', { class: 'pcm-switch', role: 'group', 'aria-label': 'Compare view' },
-      btn('all', 'All peers'), btn('detail', 'Detailed, up to ' + max + (n ? ' (' + n + ')' : '')));
+      btn('all', 'All peers'), btn('detail', 'Detailed comparison'));
+    void n; void max;
     if (host) host.appendChild(box);
     return box;
   }

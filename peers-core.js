@@ -225,7 +225,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov'];   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb'];   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
   const RANGE = ['aum', 'nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {
@@ -477,7 +477,23 @@
     return ns.length % 2 ? ns[m] : (ns[m - 1] + ns[m]) / 2;
   }
 
-  return { F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues,
+  // ---- Strategy, for display (16 Dec 2026) -----------------------------------------------------------------------------------
+  // The stored strategy text is kept as it is; equivalent spellings are grouped for the filter and the cards only:
+  // "Equity | Long/Short Equity" and "Long/Short Equity" are one group. When several are listed, the first names the group
+  // (the full text stays on hover). A bare "Equity" says too little: "To check". Nothing stated: "Not stated".
+  const STRATEGY_GROUPS = [[/long\s*\/\s*short/i, 'Long/short equity'], [/long[\s-]*bias/i, 'Long-biased equity'],
+    [/market[\s-]*neutral|statistical arbitrage/i, 'Market neutral'], [/short[\s-]*bias/i, 'Short-biased'], [/global macro/i, 'Global macro']];
+  function strategyGroup(p) {
+    const raw = String((p && p.strategy_primary) || '').trim();
+    if (!raw) return { group: 'Not stated', raw: '' };
+    const detail = raw.includes('|') ? raw.split('|').slice(1).join('|').trim() : raw;
+    const first = detail.split(',')[0].trim();
+    for (const [re, g] of STRATEGY_GROUPS) if (re.test(first)) return { group: g, raw };
+    if (/^equity$/i.test(detail)) return { group: 'To check', raw };
+    return { group: first || 'To check', raw };
+  }
+
+  return { F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles };
 });

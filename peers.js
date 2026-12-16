@@ -138,18 +138,20 @@
   const monthName = (p) => (p ? MONTH_NAMES[Number(String(p).slice(5, 7)) - 1] + ' ' + String(p).slice(0, 4) : 'n/a');
 
   // ---------------------------------------------------------------------------------------------------- filtering
-  function passes(p) {
-    const inSet = (arr, v) => !arr || !arr.length || arr.includes(v === null || v === undefined || v === '' ? 'n/a' : String(v));
-    if (!inSet(FIL.src, srcLabel(p.src))) return false;
-    if (!inSet(FIL.bucket, p.bucket)) return false;
-    if (!inSet(FIL.grp, p.wi_grp)) return false;
-    if (!inSet(FIL.style, p.style)) return false;
-    if (!inSet(FIL.veh, p.veh)) return false;
-    if (!inSet(FIL.geo, p.geo)) return false;
-    if (!inSet(FIL.status, p.status)) return false;
-    if (!inSet(FIL.liq, p.liquidity)) return false;
-    if (!inSet(FIL.level, levelOf(p))) return false;
-    if (FIL.badge && FIL.badge.length && !FIL.badge.some(b => P.badges(p, DATA.latest).includes(b))) return false;
+  // skip (16 Dec 2026): leave one filter out, so each filter's option counts follow every other filter (cascading counts)
+  function passes(p, skip) {
+    const inSet = (key, v) => { const arr = FIL[key]; return key === skip || !arr || !arr.length || arr.includes(v === null || v === undefined || v === '' ? 'n/a' : String(v)); };
+    if (!inSet('src', srcLabel(p.src))) return false;
+    if (!inSet('bucket', p.bucket)) return false;
+    if (!inSet('strat', P.strategyGroup(p).group)) return false;
+    if (!inSet('grp', p.wi_grp)) return false;
+    if (!inSet('style', p.style)) return false;
+    if (!inSet('veh', p.veh)) return false;
+    if (!inSet('geo', p.geo)) return false;
+    if (!inSet('status', p.status)) return false;
+    if (!inSet('liq', p.liquidity)) return false;
+    if (!inSet('level', levelOf(p))) return false;
+    if (skip !== 'badge' && FIL.badge && FIL.badge.length && !FIL.badge.some(b => P.badges(p, DATA.latest).includes(b))) return false;
     if (FIL.issue && FIL.issue.length && window.PeersOps) { const have = window.PeersOps.issuesOf(p, { links: DATA.links, suggestions: DATA.openSuggestion }).map(i => i.key);
       if (!FIL.issue.some(k => have.includes(k))) return false; }
     const rng = (r, v, scale) => { if (!r) return true; const has = r.min !== null || r.max !== null; if (!has) return true;
@@ -161,10 +163,13 @@
     if (FIL.q) { const t = [p.name, p.manager, p.identifier, p.notes].filter(Boolean).join(' ').toLowerCase(); if (!t.includes(FIL.q.toLowerCase())) return false; }
     return true;
   }
+  // option counts for one filter, over the funds that pass every OTHER filter (16 Dec 2026: cascading); a chosen value stays
+  // listed with 0 so it can be cleared
   function facet(key, valueOf) {
     const c = new Map();
-    for (const p of DATA.peers) { const v = valueOf(p); const k = v === null || v === undefined || v === '' ? 'n/a' : String(v); c.set(k, (c.get(k) || 0) + 1); }
-    return [...c.entries()].sort((a, b) => b[1] - a[1]);
+    for (const p of DATA.peers) { if (!passes(p, key)) continue; const v = valueOf(p); const k = v === null || v === undefined || v === '' ? 'n/a' : String(v); c.set(k, (c.get(k) || 0) + 1); }
+    for (const v of FIL[key] || []) if (!c.has(v)) c.set(v, 0);
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
 
   // ---------------------------------------------------------------------------------------------------- header strip
@@ -208,11 +213,11 @@
 
   // ---------------------------------------------------------------------------------------------------- table
   const COLS = [
-    ['name', 'Fund'], ['manager', 'Manager'], ['src', 'Source'], ['bucket', 'TMS bucket'], ['wi_grp', 'WI group'], ['style', 'Style'],
+    ['name', 'Fund'], ['manager', 'Manager'], ['src', 'Source'], ['bucket', 'TMS bucket'], ['strategy', 'Strategy'], ['wi_grp', 'WI group'], ['style', 'Style'],
     ['veh', 'Vehicle'], ['geo', 'Geography'], ['aum', 'AUM (m)', true], ['nov', 'Nov', true], ['sep_nov', 'Sep–Nov', true], ['ytd', 'YTD', true],
     ['r2025', '2025', true], ['ann3y', '3Y ann.', true], ['max_dd', 'Max DD', true], ['liquidity', 'Liquidity'], ['identifier', 'Identifier'], ['links', 'Links']];
   const NUM_COLS = new Set(['aum', 'nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd']);
-  const sortVal = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : p[k]);
+  const sortVal = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : k === 'strategy' ? P.strategyGroup(p).group : p[k]);
   function sorted(rows) {
     const { key, dir } = PV.sort;
     return rows.slice().sort((a, b) => {
@@ -232,6 +237,7 @@
       case 'name': return el('td', { class: 'pz-name' }, el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(p.id) }, p.name), badgeNodes(p));
       case 'src': return el('td', null, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, srcLabel(p.src)));
       case 'bucket': return el('td', null, bucketChip(p.bucket));
+      case 'strategy': { const sg = P.strategyGroup(p); return el('td', { title: sg.raw || 'No strategy stored' }, sg.group); }
       case 'aum': {
         const parts = [];
         if (P.isNum(p.aum_wi)) parts.push('WI ' + P.fmtAumM(p.aum_wi));
@@ -291,38 +297,66 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
 
+  // 16 Dec 2026 (Peers redesign): TMS bucket first (chips with live counts), then Strategy, Style, WI group, Vehicle,
+  // Geography, Liquidity, AUM level, Source, Data quality and Search. Every count follows the other filters (facet()).
+  const FACETS = [['strat', 'Strategy', p => P.strategyGroup(p).group], ['style', 'Style', p => p.style], ['grp', 'WI group', p => p.wi_grp],
+    ['veh', 'Vehicle', p => p.veh], ['geo', 'Geography', p => p.geo], ['liq', 'Liquidity', p => p.liquidity], ['level', 'AUM level', levelOf],
+    ['src', 'Source', p => srcLabel(p.src)]];
+  const BADGES = ['Firm AUM', 'Gross', 'Stale', 'Press est.', 'Worst month', 'Conflict', 'Check', 'Bucket to check'];
+  const FACET_HINT = { strat: 'Grouped for display from the stored strategy text (which is not changed). "To check": the text only says "Equity". "Not stated": no strategy stored.' };
   function filterPanel(redraw) {
     const panel = el('div', { class: 'card pz-filters' });
-    const q = el('input', { class: 'search', type: 'search', placeholder: 'Fund, manager, identifier or notes', value: FIL.q || '', 'aria-label': 'Search peers' });
-    q.addEventListener('input', () => { FIL.q = q.value.trim(); writeUrl(); redraw(); });
-    panel.appendChild(el('label', { class: 'field pz-q' }, el('span', { class: 'find-lab' }, 'Search'), q));
+    const toggle = (key, v) => { const s = new Set(FIL[key] || []); s.has(v) ? s.delete(v) : s.add(v); FIL[key] = [...s]; writeUrl(); redraw(true); };
+    // TMS bucket: the primary filter
+    const bOpts = new Map(facet('bucket', p => p.bucket));
+    const bSel = FIL.bucket || [];
+    panel.appendChild(el('div', { class: 'pz-fb', role: 'group', 'aria-label': 'TMS bucket' }, el('span', { class: 'find-lab' }, 'TMS bucket'),
+      el('button', { type: 'button', class: 'pov-seg pov-all' + (bSel.length ? '' : ' on'), 'aria-pressed': String(!bSel.length), onclick: () => { FIL.bucket = []; writeUrl(); redraw(true); } },
+        el('span', { class: 'pov-seg-l' }, 'All funds'), el('span', { class: 'pov-seg-n' }, String([...bOpts.values()].reduce((a, b) => a + b, 0)))),
+      [['High', 'pov-high'], ['Medium', 'pov-medium'], ['Low', 'pov-low'], ['n/a', 'pov-none']].map(([k, c]) => el('button', { type: 'button', class: 'pov-seg ' + c + (bSel.includes(k) ? ' on' : ''),
+        'aria-pressed': String(bSel.includes(k)), title: k === 'n/a' ? 'No TMS bucket yet' : bucketDef(k), onclick: () => toggle('bucket', k) },
+        el('span', { class: 'pov-seg-l' }, k === 'n/a' ? 'Not classified' : k), el('span', { class: 'pov-seg-n' }, String(bOpts.get(k) || 0))))));
     const groupsBox = el('div', { class: 'pz-facets' });
-    const facets = [['src', 'Source', p => srcLabel(p.src)], ['bucket', 'TMS bucket', p => p.bucket], ['grp', 'WI group', p => p.wi_grp],
-      ['status', 'Status', p => p.status], ['style', 'Style', p => p.style], ['veh', 'Vehicle', p => p.veh], ['geo', 'Geography', p => p.geo],
-      ['liq', 'Liquidity', p => p.liquidity], ['level', 'AUM level', levelOf]];
-    for (const [key, label, fn] of facets) {
-      const opts = facet(key, fn);
+    for (const [key, label, fn] of FACETS) {
+      const opts = facet(key, fn).filter(([v, n]) => n > 0 || (FIL[key] || []).includes(v));
       if (opts.length < 2 && !(FIL[key] || []).length) continue;
-      const det = el('details', { class: 'pz-facet' }, el('summary', null, label + ((FIL[key] || []).length ? ' · ' + FIL[key].length : '')));
+      const det = el('details', { class: 'pz-facet' + ((FIL[key] || []).length ? ' on' : '') }, el('summary', null, label + ((FIL[key] || []).length ? ' · ' + FIL[key].length : '')));
       const list = el('div', { class: 'pz-facet-list' });
-      for (const [v, n] of opts.slice(0, 40)) {
+      if (FACET_HINT[key]) list.appendChild(el('p', { class: 'pz-facet-hint' }, FACET_HINT[key]));
+      for (const [v, n] of opts.slice(0, 60)) {
         const id = 'pzf-' + key + '-' + v.replace(/[^a-z0-9]+/gi, '-');
         const cb = el('input', { type: 'checkbox', id });
         cb.checked = (FIL[key] || []).includes(v);
-        cb.addEventListener('change', () => { const s = new Set(FIL[key] || []); cb.checked ? s.add(v) : s.delete(v); FIL[key] = [...s]; writeUrl(); redraw(true); });
-        list.appendChild(el('label', { for: id, class: 'pz-check' }, cb, ' ' + v + ' ', el('span', { class: 'pz-muted' }, '(' + n + ')')));
+        cb.addEventListener('change', () => toggle(key, v));
+        list.appendChild(el('label', { for: id, class: 'pz-check' + (n ? '' : ' pz-zero') }, cb, ' ' + (v === 'n/a' ? 'Not stated' : v) + ' ', el('span', { class: 'pz-muted' }, '(' + n + ')')));
       }
       det.appendChild(list); groupsBox.appendChild(det);
     }
-    const badgeDet = el('details', { class: 'pz-facet' }, el('summary', null, 'Data quality' + ((FIL.badge || []).length ? ' · ' + FIL.badge.length : '')));
+    const badgeCount = (b) => DATA.peers.filter(p => passes(p, 'badge') && P.badges(p, DATA.latest).includes(b)).length;
+    const badgeDet = el('details', { class: 'pz-facet' + ((FIL.badge || []).length ? ' on' : '') }, el('summary', null, 'Data quality' + ((FIL.badge || []).length ? ' · ' + FIL.badge.length : '')));
     const bl = el('div', { class: 'pz-facet-list' });
-    for (const b of ['Firm AUM', 'Gross', 'Stale', 'Press est.', 'Worst month', 'Conflict', 'Check', 'Bucket to check']) {
-      const cb = el('input', { type: 'checkbox' }); cb.checked = (FIL.badge || []).includes(b);
-      cb.addEventListener('change', () => { const s = new Set(FIL.badge || []); cb.checked ? s.add(b) : s.delete(b); FIL.badge = [...s]; writeUrl(); redraw(true); });
-      bl.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + b));
+    for (const b of BADGES) {
+      const n = badgeCount(b), on = (FIL.badge || []).includes(b);
+      if (!n && !on) continue;
+      const cb = el('input', { type: 'checkbox' }); cb.checked = on;
+      cb.addEventListener('change', () => toggle('badge', b));
+      bl.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + b + ' ', el('span', { class: 'pz-muted' }, '(' + n + ')')));
     }
     badgeDet.appendChild(bl); groupsBox.appendChild(badgeDet);
+    const q = el('input', { class: 'search', type: 'search', placeholder: 'Fund, manager, identifier or notes', value: FIL.q || '', 'aria-label': 'Search peers' });
+    // the list updates at once; the filter counts follow after a short pause (the box keeps its focus)
+    q.addEventListener('input', () => { FIL.q = q.value.trim(); writeUrl(); redraw(); clearTimeout(PV.qTimer);
+      PV.qTimer = setTimeout(() => { if (document.activeElement === q) { PV.refocus = true; redraw(true); } }, 450); });
+    groupsBox.appendChild(el('label', { class: 'field pz-q' }, el('span', { class: 'find-lab' }, 'Search'), q));
     panel.appendChild(groupsBox);
+    // the filters in use, each removable
+    const chips = [];
+    for (const [key, label] of [['strat', 'Strategy']].concat(FACETS.slice(1).map(f => [f[0], f[1]])).concat([['badge', 'Data quality']]))
+      for (const v of FIL[key] || []) chips.push(el('span', { class: 'pov-chip' }, label + ': ' + (v === 'n/a' ? 'Not stated' : v),
+        el('button', { type: 'button', class: 'pov-chip-x', 'aria-label': 'Remove ' + label + ' ' + v, onclick: () => toggle(key, v) }, '×')));
+    if (chips.length) panel.appendChild(el('div', { class: 'pov-chips pz-fchips' }, chips));
+    const more = el('details', { class: 'pz-more-f' }, el('summary', null, 'More filters (ranges)'));
+    panel.appendChild(more);
     panel.appendChild(bucketKey());
     const ranges = el('div', { class: 'pz-ranges' });
     for (const [key, label, unit] of [['aum', 'AUM', 'm'], ['nov', 'Nov return', '%'], ['ytd', 'YTD', '%']]) {
@@ -336,9 +370,34 @@
       cb.addEventListener('change', () => { FIL[key] = cb.checked; writeUrl(); redraw(true); });
       ranges.appendChild(el('label', { class: 'pz-check' }, cb, ' ' + label));
     }
-    ranges.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { FIL = P.queryToFilters(''); FIL.status = ['active']; writeUrl(); redraw(true); } }, 'Reset filters'));
-    panel.appendChild(ranges);
+    more.appendChild(ranges);
+    const active = chips.length + (FIL.bucket || []).length + (FIL.q ? 1 : 0) + ['aum', 'nov', 'ytd'].filter(k => FIL[k] && (FIL[k].min !== null || FIL[k].max !== null)).length
+      + ['hasYtd', 'has3y', 'hasWi'].filter(k => FIL[k]).length;
+    if (active) panel.insertBefore(el('div', { class: 'pz-freset' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const keep = { tab: FIL.tab, cmp: FIL.cmp, ov: FIL.ov, an: FIL.an, per: FIL.per, cper: FIL.cper };
+      FIL = Object.assign(P.queryToFilters(''), keep); FIL.status = ['active']; writeUrl(); redraw(true); } }, 'Reset filters (' + active + ')')), more);
     return panel;
+  }
+  // a fund card (16 Dec 2026): the same facts as the table row, read at a glance; the card opens the fund profile
+  function fundCard(p) {
+    const sg = P.strategyGroup(p), fa = P.fundAum(p), issues = window.PeersOps ? window.PeersOps.issuesOf(p, { links: DATA.links, suggestions: DATA.openSuggestion }) : [];
+    const fig = (label, v, title) => el('div', { class: 'pz-fc-fig' }, el('span', { class: 'pz-fc-k' }, label), el('span', { class: 'pz-fc-v ' + tone(v), title: title || null }, P.isNum(v) ? pct(v) : 'n/a'));
+    const aumText = P.isNum(fa.value) ? P.fmtAumM(fa.value) + ' (fund' + (fa.source ? ', ' + fa.source : '') + ')' : fa.other ? null : 'n/a';
+    const other = fa.other ? el('span', { class: 'pz-aum-other', title: 'Not counted as this fund\'s AUM (level: ' + fa.other.level + '): never used in sorting, filters, ranks or charts' },
+      /^firm/i.test(fa.other.level) ? 'Firm AUM ' + P.fmtAumM(fa.other.value) : P.fmtAumM(fa.other.value) + (/not stated/i.test(fa.other.level) ? ', level not stated' : ' (' + fa.other.level + ')')) : null;
+    const dq = issues.length ? el('span', { class: 'pz-fc-dq warn', title: issues.map(i => i.label).join('\n') }, issues.length + ' data issue' + (issues.length === 1 ? '' : 's')) : el('span', { class: 'pz-fc-dq ok' }, 'Data complete');
+    const card = el('article', { class: 'pz-fc', tabindex: '0', role: 'button', 'aria-label': 'Open the profile of ' + p.name });
+    const open = (e) => { if (e.target.closest('a,button:not(.pz-fc-open)')) return; openDrawer(p.id); };
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === card) openDrawer(p.id); });
+    card.append(
+      el('div', { class: 'pz-fc-h' }, el('div', { class: 'pz-fc-t' }, el('button', { class: 'pz-open pz-fc-open', type: 'button', onclick: () => openDrawer(p.id) }, p.name),
+        el('span', { class: 'pz-fc-m' }, P.text(p.manager))), bucketChip(p.bucket)),
+      el('div', { class: 'pz-fc-tags' }, el('span', { title: sg.raw || 'No strategy stored' }, sg.group), p.style ? el('span', null, p.style) : null,
+        p.veh ? el('span', null, p.veh) : null, p.geo ? el('span', { title: p.geo }, String(p.geo).split(/\s*,\s*/).slice(0, 2).join(', ') + (String(p.geo).split(',').length > 2 ? ' +' : '')) : null),
+      el('div', { class: 'pz-fc-figs' }, fig('Nov', p.nov), fig('YTD', p.ytd, p.ytd_as_of ? 'YTD to ' + p.ytd_as_of : 'No YTD date stated'),
+        el('div', { class: 'pz-fc-fig pz-fc-aum' }, el('span', { class: 'pz-fc-k' }, 'AUM'), el('span', { class: 'pz-fc-v' }, aumText, other))),
+      el('div', { class: 'pz-fc-f' }, dq, el('span', { class: 'pz-fc-links' }, linkIconsCell(p))));
+    return card;
   }
 
   function drawTable(host) {
@@ -358,13 +417,29 @@
     }
     colsDet.appendChild(cl);
     let rows = [];
-    bar.append(count, colsDet, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportCsv(rows) }, 'Export view (CSV)'));
+    // cards (default) or the compact table, remembered in this browser
+    if (!PV.view) { try { PV.view = localStorage.getItem('peers.fundsView') || 'cards'; } catch (_) { PV.view = 'cards'; } }
+    const viewBtn = (v, label) => el('button', { type: 'button', class: 'pz-vbtn' + (PV.view === v ? ' on' : ''), 'aria-pressed': String(PV.view === v),
+      onclick: () => { PV.view = v; try { localStorage.setItem('peers.fundsView', v); } catch (_) { /* optional */ } redraw(true); } }, label);
+    const sortSel = el('select', { class: 'pz-sortsel', 'aria-label': 'Sort the cards by' },
+      [['bucket', 'TMS bucket'], ['name', 'Fund name'], ['ytd', 'YTD'], ['nov', 'November'], ['aum', 'AUM'], ['max_dd', 'Max drawdown']].map(([k, l]) => { const o = el('option', { value: k }, 'Sort: ' + l); if (PV.sort.key === k) o.selected = true; return o; }));
+    sortSel.addEventListener('change', () => { PV.sort = { key: sortSel.value, dir: NUM_COLS.has(sortSel.value) ? -1 : 1 }; paint(); });
+    bar.append(count, el('span', { class: 'pz-vseg', role: 'group', 'aria-label': 'View' }, viewBtn('cards', 'Cards'), viewBtn('table', 'Table')),
+      PV.view === 'cards' ? sortSel : colsDet, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportCsv(rows) }, 'Export view (CSV)'));
     host.append(bar, out);
+    let shown = 60;
     function paint() {
-      rows = sorted(DATA.peers.filter(passes));
-      clear(count); count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + DATA.peers.length), ' peers');
+      rows = sorted(DATA.peers.filter(p => passes(p)));
+      clear(count); count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + DATA.peers.length), ' funds');
       clear(out);
-      if (!rows.length) return out.appendChild(empty('No peer matches', 'Change the search or the filters; all ' + DATA.peers.length + ' peers are still here.'));
+      if (!rows.length) return out.appendChild(empty('No fund matches', 'Change the search or the filters; all ' + DATA.peers.length + ' funds are still here.'));
+      if (PV.view === 'cards') {
+        const grid = el('div', { class: 'pz-fcards' }, rows.slice(0, shown).map(fundCard));
+        out.appendChild(grid);
+        if (rows.length > shown) out.appendChild(el('div', { class: 'pz-fmore' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { shown += 60; paint(); } },
+          'Show more (' + Math.min(60, rows.length - shown) + ' of ' + (rows.length - shown) + ' left)')));
+        return;
+      }
       const cols = COLS.filter(c => !PV.hidden.has(c[0]));
       const head = el('tr');
       for (const [k, label, num] of cols) {
@@ -378,6 +453,7 @@
       out.appendChild(el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pz-funds' }, el('thead', null, head), tb)));
     }
     paint();
+    if (PV.refocus) { PV.refocus = false; const qi = host.querySelector('.pz-q input'); if (qi) { qi.focus(); const n = qi.value.length; try { qi.setSelectionRange(n, n); } catch (_) { /* search inputs */ } } }
   }
 
   // ---------------------------------------------------------------------------------------------------- drawer
@@ -567,7 +643,8 @@
     // 16 Dec 2026 (Peers redesign): the fee notes and the source sit in a small "i" tooltip; the as-at date and the caveats
     // stay in view. The PNG export still prints every line.
     const fee = new Set(['* ' + TARANIS_FEE_NOTE, '* ' + PEER_FEE_NOTE]);
-    const tipLines = lines.filter(l => fee.has(l) || /^Source: /.test(l)), shown = lines.filter(l => !tipLines.includes(l));
+    // foot.tipAll (Compare): every line goes in the tooltip, nothing printed
+    const tipLines = foot && foot.tipAll ? lines : lines.filter(l => fee.has(l) || /^Source: /.test(l)), shown = lines.filter(l => !tipLines.includes(l));
     const id = 'pz-ft-' + Math.random().toString(36).slice(2, 9);
     return el('div', { class: 'pz-foot', role: 'note' }, shown.map(l => el('div', { class: 'pz-foot-l' + (/^As at /.test(l) ? ' pz-foot-asat' : '') }, l)),
       tipLines.length ? el('span', { class: 'pz-foot-i' }, el('button', { class: 'pz-foot-ib', type: 'button', 'aria-label': 'Source and fee basis', 'aria-describedby': id }, 'i'),
@@ -700,6 +777,7 @@
         return;
       }
     }
+    if (window.PeersOverview) return drawCompareDetail(host);
     const T = taranis(), tv = T.values, asOf = DATA.latest || (DATA.bench && DATA.bench.period) || '';
     const chosen = (FIL.cmp || []).map(id => DATA.byId.get(id)).filter(Boolean);
     const set = (ids) => { FIL.cmp = ids.slice(0, CMP_MAX); writeUrl(); clear(host); drawCompare(host); };
@@ -772,6 +850,126 @@
       chartBox('Standing with chosen peers', C.standing({ rows, metrics: METRICS.slice(0, 5).map(([key, label]) => ({ key, label })), taranis: tv, highlight: chosen.map(p => p.id),
         title: 'Taranis and the chosen peers among the ' + rows.length + ' filtered peers', asOf }), 'Ringed: the chosen peers, in their colour.')));
     if (window.PeersAnalytics) window.PeersAnalytics.compareExtras(host, chosen);     // the calculated part: same months for every fund
+  }
+
+  /* The detailed comparison (16 Dec 2026, Peers redesign).
+     - High / Medium / Low / All funds buttons choose the pool (URL key "cb"); the Funds filters still apply.
+     - "Funds with available data": a YTD to Taranis's month. Selectable (up to CMP_MAX). Missing AUM or drawdown is named.
+     - "Funds without available data": the rest, each with what is missing and why.
+     - Ranks and medians use every eligible fund of the pool (not only the chosen ones): Taranis's place among them.
+     - The as-at date, "Ringed = chosen peers", the fee notes and the source are in the "i" tooltips. */
+  function compareDetailData() {
+    const S = window.PeersStats, tMonth = String((DATA.bench && DATA.bench.period) || '').slice(0, 7);
+    const pool = DATA.peers.filter(p => passes(p, 'bucket') && (!(FIL.cb || []).length || FIL.cb.includes(p.bucket || 'n/a')));
+    const ytdMonth = (p) => (S && S.figurePeriod ? S.figurePeriod(p, 'ytd') : null);
+    const withData = [], without = [];
+    for (const p of pool) {
+      const ym = P.isNum(p.ytd) ? ytdMonth(p) : null, fa = P.fundAum(p);
+      const gaps = [];
+      if (!P.isNum(p.ytd)) gaps.push('No YTD stored');
+      else if (!ym) gaps.push('YTD with no month stated');
+      else if (ym !== tMonth) gaps.push('YTD runs to ' + monthName(ym) + ', not ' + monthName(tMonth));
+      const soft = [];
+      if (!P.isNum(fa.value)) soft.push(fa.why || 'No fund AUM');
+      if (!P.isNum(p.max_dd)) soft.push('No max drawdown');
+      (gaps.length ? without : withData).push({ p, gaps, soft, ym });
+    }
+    withData.sort((a, b) => b.p.ytd - a.p.ytd);
+    without.sort((a, b) => String(a.p.name).localeCompare(String(b.p.name)));
+    return { tMonth, pool, withData, without };
+  }
+  function drawCompareDetail(host) {
+    const OV = window.PeersOverview, T = taranis(), tv = T.values;
+    const redraw = () => { const y = window.scrollY; clear(host); drawCompare(host); window.scrollTo(0, y); };
+    const R = compareDetailData(), tMonth = R.tMonth, asAt = DATA.bench && DATA.bench.data && DATA.bench.data.aum_as_of ? DATA.bench.data.aum_as_of : (tMonth ? monthName(tMonth) : 'n/a');
+    const chosenIds = (FIL.cmp || []).filter(id => DATA.byId.has(id));
+    const chosen = chosenIds.map(id => DATA.byId.get(id));
+    const setCmp = (ids) => { FIL.cmp = ids.slice(0, CMP_MAX); writeUrl(); redraw(); };
+    // bucket buttons
+    const cb = FIL.cb || [], cnt = (k) => DATA.peers.filter(p => passes(p, 'bucket') && (k === null || (p.bucket || 'n/a') === k)).length;
+    const seg = (k, label, cls) => { const on = k === null ? !cb.length : cb.includes(k);
+      return el('button', { type: 'button', class: 'pov-seg ' + cls + (on ? ' on' : ''), 'aria-pressed': String(on),
+        onclick: () => { FIL.cb = k === null ? [] : on ? cb.filter(x => x !== k) : cb.concat(k); writeUrl(); redraw(); } },
+        el('span', { class: 'pov-seg-l' }, label), el('span', { class: 'pov-seg-n' }, String(cnt(k)))); };
+    const info = OV.infoTip('About this comparison', ['As at ' + asAt + ' (Taranis\'s figures; each peer\'s own date is in its column).',
+      'Funds with available data: a YTD to the same month as Taranis (' + monthName(tMonth) + '). Ranks and medians use all of them, not only the funds you choose.',
+      'Ringed or coloured = the peers you chose.', TARANIS_FEE_NOTE, PEER_FEE_NOTE, 'Source: With Intelligence; TMS list; fund documents.'], 'right');
+    host.appendChild(el('section', { class: 'card pz-cd-top' },
+      el('div', { class: 'pz-cd-h' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Detailed comparison with Taranis'), info),
+      el('div', { class: 'pov-segs', role: 'group', 'aria-label': 'TMS bucket' }, seg(null, 'All funds', 'pov-all'), seg('High', 'High', 'pov-high'), seg('Medium', 'Medium', 'pov-medium'), seg('Low', 'Low', 'pov-low')),
+      el('p', { class: 'pz-cd-sum', role: 'status' }, R.pool.length + ' funds in this group: ', el('b', null, R.withData.length + ' with available data'), ', ' + R.without.length + ' without. Choose up to ' + CMP_MAX + ' to see side by side.')));
+    // the two lists
+    const softTxt = (x) => (x.soft.length ? el('span', { class: 'pz-cd-soft', title: x.soft.join('; ') }, x.soft.map(s => /drawdown/.test(s) ? 'no DD' : 'no AUM').join(', ')) : null);
+    const pickList = el('div', { class: 'pz-cd-list', role: 'group', 'aria-label': 'Funds with available data' });
+    for (const x of R.withData) {
+      const on = chosenIds.includes(x.p.id), full = !on && chosenIds.length >= CMP_MAX;
+      const cbx = el('input', { type: 'checkbox', disabled: full ? '' : null, 'aria-label': 'Compare ' + x.p.name }); cbx.checked = on;
+      cbx.addEventListener('change', () => setCmp(on ? chosenIds.filter(i => i !== x.p.id) : chosenIds.concat(x.p.id)));
+      pickList.appendChild(el('label', { class: 'pz-cd-row' + (on ? ' on' : ''), title: full ? 'Already ' + CMP_MAX + ' chosen: remove one first' : null }, cbx,
+        el('span', { class: 'pz-cd-name' }, x.p.name), bucketChip(x.p.bucket), el('span', { class: 'pz-cd-ytd ' + tone(x.p.ytd) }, pct(x.p.ytd)), softTxt(x)));
+    }
+    const filt = el('input', { type: 'search', class: 'search pz-cd-q', placeholder: 'Filter this list', 'aria-label': 'Filter the funds with available data' });
+    filt.addEventListener('input', () => { const t = filt.value.trim().toLowerCase(); pickList.querySelectorAll('.pz-cd-row').forEach(r => { r.hidden = !!t && !r.textContent.toLowerCase().includes(t); }); });
+    const reasons = new Map(); for (const x of R.without) { const k = x.gaps[0].replace(/ to .*/, ' to another month'); reasons.set(k, (reasons.get(k) || 0) + 1); }
+    // each list stays open or closed as the person left it (ticking a fund redraws the view)
+    if (PV.cdWith === undefined) PV.cdWith = true;
+    const keepOpen = (d, key) => { d.addEventListener('toggle', () => { PV[key] = d.open; }); return d; };
+    host.appendChild(el('div', { class: 'pz-cd-lists' },
+      keepOpen(el('details', { class: 'card pz-cd-with', open: PV.cdWith ? '' : null }, el('summary', null, 'Funds with available data (' + R.withData.length + ')', chosenIds.length ? ' · ' + chosenIds.length + ' chosen' : ''),
+        R.withData.length ? [filt, pickList] : el('p', { class: 'pz-muted' }, 'No fund in this group has a YTD to ' + monthName(tMonth) + '.')), 'cdWith'),
+      keepOpen(el('details', { class: 'card pz-cd-without', open: PV.cdWithout ? '' : null }, el('summary', null, 'Funds without available data (' + R.without.length + ')'),
+        el('p', { class: 'pz-muted' }, [...reasons.entries()].map(([k, n]) => k + ': ' + n).join(' · ')),
+        el('ul', { class: 'pz-cd-wl' }, R.without.slice(0, 300).map(x => el('li', null, el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(x.p.id) }, x.p.name), ' — ', x.gaps.concat(x.soft).join('; ')))),
+        R.without.length > 300 ? el('p', { class: 'pz-muted' }, 'First 300 shown; the Funds tab lists them all.') : null), 'cdWithout')));
+    if (chosenIds.length) host.appendChild(el('div', { class: 'pz-chosen' }, chosen.map((p, i) => el('span', { class: 'pz-cmp-chip' }, el('i', { class: 'pz-dot', style: 'background:' + C.SERIES[i % C.SERIES.length] }), p.name,
+      el('button', { type: 'button', class: 'pz-x', 'aria-label': 'Remove ' + p.name, onclick: () => setCmp(chosenIds.filter(x => x !== p.id)) }, '×'))),
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => setCmp([]) }, 'Clear')));
+    // ranks over every eligible fund of the group
+    const elig = R.withData.map(x => x.p);
+    const rankOf = (v, vals) => (P.isNum(v) ? P.rankAmong(v, vals) : null);
+    const RK = { ytd: elig.map(p => p.ytd), aum: R.pool.map(p => aumOf(p)), max_dd: R.pool.map(p => p.max_dd) };
+    const rankTxt = (k, v) => { const r = rankOf(v, RK[k]); return r ? el('div', { class: 'pz-cd-rank', title: 'Among the ' + (r.of - 1) + ' funds of this group with a figure (Taranis included in the count). 1 = ' + (k === 'aum' ? 'largest' : k === 'max_dd' ? 'smallest fall' : 'best') }, 'Rank ' + r.rank + ' of ' + r.of) : null; };
+    const med = (k) => P.median(RK[k]);
+    const cols = [{ taranis: true, name: 'Taranis' }].concat(chosen.map((p, i) => ({ p, name: p.name, colour: C.SERIES[i % C.SERIES.length] })));
+    const tb = el('tbody');
+    const row = (label, fn, medCell) => tb.appendChild(el('tr', null, el('th', { scope: 'row' }, label), cols.map(c => el('td', { class: 'num' }, fn(c))), el('td', { class: 'num pz-cd-med' }, medCell || '—')));
+    row('YTD to ' + monthName(tMonth), c => { const v = c.taranis ? tv.ytd : c.p.ytd; return [el('span', { class: tone(v) }, pct(v)), rankTxt('ytd', v)]; }, pct(med('ytd')));
+    row('AUM (fund)', c => { if (c.taranis) return [P.isNum(tv.aum) ? P.fmtAumM(tv.aum) : 'n/a', rankTxt('aum', tv.aum)]; const fa = P.fundAum(c.p);
+      return P.isNum(fa.value) ? [P.fmtAumM(fa.value) + ' ' + (fa.source === 'With Intelligence' ? '(WI)' : '(TMS)'), rankTxt('aum', fa.value)] : el('span', { class: 'na', title: fa.why || 'No fund AUM' }, 'n/a'); }, P.isNum(med('aum')) ? P.fmtAumM(med('aum')) : 'n/a');
+    row('Max drawdown', c => { const v = c.taranis ? tv.max_dd : c.p.max_dd; return [el('span', { class: tone(v), title: c.taranis ? (T.bases.max_dd || '') : 'As reported (its own period)' }, pct(v)), rankTxt('max_dd', v)]; }, pct(med('max_dd')));
+    row('Strategy', c => (c.taranis ? P.text(T.b.approach) : el('span', { title: P.strategyGroup(c.p).raw || 'No strategy stored' }, P.strategyGroup(c.p).group)));
+    row('Liquidity', c => P.text(c.taranis ? T.b.liquidity : c.p.liquidity));
+    row('As at', c => (c.taranis ? asAt : P.text(c.p.ytd_as_of || c.p.as_of)));
+    const head = el('tr', null, el('th', { scope: 'col' }, ''), cols.map(c => el('th', { scope: 'col', class: c.taranis ? 'pz-col-t' : null },
+      el('i', { class: 'pz-dot', style: 'background:' + (c.taranis ? 'var(--pc-taranis,#D97706)' : c.colour) }),
+      c.taranis ? 'Taranis' : el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(c.p.id) }, c.name))), el('th', { scope: 'col', class: 'num' }, 'Group median'));
+    host.appendChild(el('section', { class: 'card pz-cd-table' }, el('div', { class: 'pz-cd-h' }, el('h3', { class: 'pz-h3 pz-h3-0' }, chosen.length ? 'Side by side' : 'Taranis against this group'),
+      OV.infoTip('How the ranks work', ['Ranks use every fund of this group with the figure, not only the funds you chose: YTD only with a YTD to ' + monthName(tMonth) + '.', 'Rank 1 = best YTD, largest AUM, smallest drawdown.', 'Missing figures are left out, never counted as zero.'], 'right')),
+      scrollTable(el('table', { class: 'pz-table pz-cmp pz-cd' }, el('thead', null, head), tb)),
+      chosen.length ? null : el('p', { class: 'pz-muted' }, 'Tick funds under "Funds with available data" to add them next to Taranis.')));
+    if (chosen.length) {
+      const series = [{ id: 'taranis', label: 'Taranis', values: tv, taranis: true }].concat(chosen.map(p => ({ id: p.id, label: p.name, values: p })));
+      const foot = { tipAll: true, asAt, taranis: true, source: 'With Intelligence; TMS', notes: ['Ringed: the peers you chose, in their colour.'] };
+      host.appendChild(el('div', { class: 'pz-charts pz-wide' },
+        chartBox('Taranis vs chosen peers', C.compareBars({ series, metrics: [['nov', 'November'], ['ytd', 'YTD'], ['max_dd', 'Max drawdown']].map(([key, label]) => ({ key, label })), title: 'Taranis and the chosen peers', asOf: asAt }), null, foot),
+        chartBox('Standing in the group', C.standing({ rows: elig, metrics: [['nov', 'November'], ['ytd', 'YTD'], ['max_dd', 'Max drawdown']].map(([key, label]) => ({ key, label })), taranis: tv, highlight: chosen.map(p => p.id),
+          title: 'Taranis and the chosen peers among the ' + elig.length + ' funds with available data', asOf: asAt }), null, foot)));
+      if (window.PeersAnalytics && window.PeersAnalytics.compareExtras) window.PeersAnalytics.compareExtras(host, chosen);
+    }
+    ensureCdCss();
+  }
+  function ensureCdCss() {
+    if (document.getElementById('pz-cd-css')) return;
+    const s = el('style', { id: 'pz-cd-css' });
+    s.textContent = '.pz-cd-top{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-cd-h{display:flex;align-items:center;gap:6px}.pz-cd-sum{font-size:12.5px;color:var(--ink-2);margin:0}'
+      + '.pz-cd-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:10px;margin-bottom:10px;align-items:start}.pz-cd-lists details{padding:10px 12px}.pz-cd-lists summary{cursor:pointer;font-weight:600;font-size:13px}'
+      + '.pz-cd-q{width:100%;margin:8px 0 6px}.pz-cd-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:1px}'
+      + '.pz-cd-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;font-size:12.5px;cursor:pointer}.pz-cd-row:hover{background:var(--paper)}.pz-cd-row.on{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}.pz-cd-row[hidden]{display:none}'
+      + '.pz-cd-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pz-cd-ytd{font-variant-numeric:tabular-nums;font-weight:600;min-width:62px;text-align:right}.pz-cd-ytd.neg{color:var(--bad)}.pz-cd-ytd.pos{color:var(--good)}'
+      + '.pz-cd-soft{font-size:10.5px;color:var(--ink-3);white-space:nowrap}.pz-cd-wl{margin:6px 0 0;padding-left:18px;font-size:12px;line-height:1.6;max-height:340px;overflow:auto;color:var(--ink-2)}'
+      + '.pz-cd-rank{font-size:10.5px;color:var(--ink-3);font-weight:400}.pz-cd-med{color:var(--ink-2)}.pz-cd td .neg{color:var(--bad)}.pz-cd td .pos{color:var(--good)}.pz-cd-table{margin-bottom:10px}'
+      + '@media (max-width:640px){.pz-cd-row{grid-template-columns:auto minmax(0,1fr) auto;}.pz-cd-row .pz-bk,.pz-cd-soft{display:none}}';
+    document.head.appendChild(s);
   }
 
   // ---------------------------------------------------------------------------------------------------- other tabs
@@ -1076,7 +1274,8 @@
       body.append(headerStrip(), lastUpdated());
       const tabs = el('div', { class: 'pz-tabbar' });
       const pane = el('div', { class: 'pz-pane', role: 'tabpanel' });
-      const counts = { compare: (FIL.cmp || []).filter(id => d.byId.has(id)).length, review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length,
+      // 16 Dec 2026: no number on the Compare tab (it read as a count of results; it was the number of chosen peers)
+      const counts = { review: d.review.filter(r => r.status === 'pending').length, profiles: d.profiles.length, excluded: d.excluded.length,
         shortlist: (d.set.iconnections_shortlist_ids || []).length, sources: d.sources.length };
       // what each tool in the "More" menu holds, in words; Link check says when nothing has been checked rather than showing 0
       const lk = linkSummary(d);
@@ -1159,7 +1358,21 @@
       + '.pz-tile.neg .pz-tile-v,.pz-table .neg{color:var(--bad,#b91c1c)}.pz-tile.pos .pz-tile-v,.pz-table .pos{color:var(--good,#15803d)}.pz-table .na{color:var(--ink-3,#64748b)}'
       + '.pz-ranks{margin:8px 0 0;font-size:13px}.pz-muted{color:var(--ink-3,#64748b);font-size:12.5px}.pz-updated{font-size:11px;font-style:normal;color:var(--ink-3,#64748b);margin:0 0 8px}'
       + '.pz-tabs{margin:0 0 10px;flex-wrap:wrap}.pz-filters{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}.pz-q input{width:100%}'
-      + '.pz-facets{display:flex;flex-wrap:wrap;gap:6px}.pz-facet{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:4px 8px;background:var(--card,#fff)}'
+      // 16 Dec 2026 (Peers redesign): bucket chips first, ordered filters, cards, flat (no shadows)
+      + '.pz-fb{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.pz-fb .find-lab{margin-right:4px}.pz-facet.on{border-color:var(--ink-2,#334155)}.pz-facet-hint{font-size:11px;color:var(--ink-3);margin:0 0 4px;max-width:300px;line-height:1.4}.pz-zero{opacity:.55}'
+      + '.pz-fchips{margin-top:2px}.pz-freset{display:flex;justify-content:flex-end}.pz-more-f summary{cursor:pointer;font-size:12.5px;color:var(--ink-2)}.pz-more-f .pz-ranges{margin-top:6px}'
+      + '.pz-vseg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}.pz-vbtn{border:0;background:var(--card);color:var(--ink-2);font:inherit;font-size:12.5px;padding:4px 12px;cursor:pointer}.pz-vbtn.on{background:var(--ink-2,#334155);color:var(--card,#fff);font-weight:600}'
+      + '.pz-sortsel{font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink)}'
+      + '.pz-fcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}'
+      + '.pz-fc{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--card);cursor:pointer;box-shadow:none;min-width:0}'
+      + '.pz-fc:hover,.pz-fc:focus-visible{border-color:var(--ink-2,#334155);outline:none}.pz-fc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pz-fc-t{display:flex;flex-direction:column;min-width:0}'
+      + '.pz-fc-open{font-weight:650;font-size:14px;text-align:left;overflow-wrap:anywhere}.pz-fc-m{font-size:12px;color:var(--ink-3)}'
+      + '.pz-fc-tags{display:flex;flex-wrap:wrap;gap:4px}.pz-fc-tags>span{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--paper);color:var(--ink-2);border:1px solid var(--rule)}'
+      + '.pz-fc-figs{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:6px}.pz-fc-fig{display:flex;flex-direction:column;min-width:0}.pz-fc-k{font-size:10.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}'
+      + '.pz-fc-v{font-weight:650;font-variant-numeric:tabular-nums;font-size:13.5px}.pz-fc-v.neg{color:var(--bad,#b91c1c)}.pz-fc-v.pos{color:var(--good,#15803d)}.pz-fc-v.na{color:var(--ink-3);font-weight:400}.pz-fc-aum .pz-fc-v{font-size:12.5px;font-weight:600}.pz-fc-aum .pz-aum-other{display:block;font-size:11px}'
+      + '.pz-fc-f{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--rule);padding-top:7px}.pz-fc-dq{font-size:11px}.pz-fc-dq.warn{color:var(--signal,#946500)}.pz-fc-dq.ok{color:var(--good,#15803d)}'
+      + '.pz-fmore{display:flex;justify-content:center;margin:12px 0}'
+      + '.pz-facets{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}.pz-facets .pz-q{flex:1 1 220px;min-width:200px}.pz-facet{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:4px 8px;background:var(--card,#fff)}'
       + '.pz-facet summary{cursor:pointer;font-size:13px}.pz-facet-list{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto;padding:6px 2px}'
       + '.pz-check{font-size:13px;display:flex;gap:6px;align-items:center}.pz-ranges{display:flex;flex-wrap:wrap;gap:10px;align-items:center}'
       + '.pz-range{display:flex;gap:4px;align-items:center}.pz-num{width:84px}.pz-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}'
@@ -1213,7 +1426,7 @@
       + '@media (max-width:640px){.pz-sticky1 tr>:first-child{max-width:42vw;white-space:normal!important}.pz-foot{text-align:left;flex-basis:100%}}'
       + '@media (max-width:640px){.pz-svg-holder svg{min-width:640px}.pz-dl{grid-template-columns:1fr}.pz-num{width:70px}.pz-mon{min-width:40px}.pz-cmp thead th{min-width:110px}}'
       // 16 Dec 2026: readability (solid surfaces, zebra rows, header band, contrast), the navigation and the research profiles
-      + '.pz-tabbar,.pz-pane,.pz-strip,.pz-scroll,.pz-chart,.pz-pane .card,.pz-intro,.pz-pcard,.pz-pane details.card{background-color:var(--card)}.pz-pane{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin-bottom:16px}.pz-intro{border:1px solid var(--rule);border-left:3px solid var(--ink-2);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--ink)}.pz-tabbar{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:12px;padding:5px;margin:0 0 12px;position:relative}.pz-nav-main{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;flex:1 1 auto;min-width:0}.pz-navtab{border:0;background:transparent;padding:8px 12px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:500;color:var(--ink-2);white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.pz-navtab:hover{background:color-mix(in srgb,var(--ink-2) 8%,var(--card));color:var(--ink)}.pz-navtab.on{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--ink-2)}.pz-navtab:focus-visible,.pz-morebtn:focus-visible,.pz-mi:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pz-n{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;text-align:center;background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink)}.pz-n.warn{background:color-mix(in srgb,var(--bad,#A6402E) 16%,var(--card));color:var(--bad,#A6402E)}.pz-n.tag{font-weight:500;color:var(--ink-3)}.pz-more-wrap{position:relative;flex:none}.pz-morebtn{border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}.pz-morebtn.on{border-color:var(--ink-2);font-weight:600}.pz-caret{font-size:10px;color:var(--ink-3)}.pz-tip{position:fixed;z-index:60;max-width:320px;padding:7px 10px;border-radius:8px;background:var(--ink,#052A33);color:var(--card,#fff);font-size:12px;line-height:1.4;white-space:pre-line;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.22)}.pz-tip[hidden]{display:none}.pz-svg-holder [data-tip]{cursor:pointer}.pz-guide{flex:none;font-size:13px;color:var(--ink-2);padding:7px 6px;white-space:nowrap}.pz-guide:hover{color:var(--ink)}.pz-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--rule);border-radius:10px;box-shadow:0 10px 30px rgba(5,42,51,.18);padding:6px;display:flex;flex-direction:column;gap:2px}.pz-menu[hidden]{display:none}.pz-mi{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}.pz-mi:hover,.pz-mi.on{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}.pz-mi-top{display:flex;align-items:center;gap:8px}.pz-mi-l{font-weight:600;font-size:13.5px}.pz-mi-d{font-size:12px;color:var(--ink-3);line-height:1.35}.pz-scroll{border:1px solid var(--rule);border-radius:10px;overflow:auto}.pz-table{background:var(--card);color:var(--ink);font-size:13px}.pz-table th{background:color-mix(in srgb,var(--ink-2) 11%,var(--card));color:var(--ink);font-weight:650;font-size:12px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card));vertical-align:bottom}.pz-table td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));color:var(--ink)}.pz-table tbody tr:nth-child(even)>td{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}.pz-table tbody tr:hover>td{background:color-mix(in srgb,var(--ink-2) 8%,var(--card))}.pz-table tbody tr:last-child>td{border-bottom:0}.pz-funds td{vertical-align:middle}.pz-funds .pz-name .pz-open,.pz-table .pz-name>.pz-open{font-weight:600;color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent)}.pz-table .num{color:var(--ink);font-weight:500}.pz-table .neg{color:var(--bad,#A6402E)}.pz-table .pos{color:var(--good,#00657B)}.pz-table .pz-sort{color:var(--ink);font-weight:650}.pz-funds .pz-name{min-width:230px}.pz-funds td:nth-child(2){min-width:170px}.pz-funds td:nth-child(8){min-width:140px}.pz-funds td{line-height:1.35}.pz-funds .pz-name .pz-badge{margin-top:4px}.pz-badge{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));color:var(--ink-2);border:1px solid color-mix(in srgb,var(--ink-2) 22%,var(--card));font-weight:500;line-height:15px}.pz-b-buckettocheck{color:var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 9%,var(--card));border-color:color-mix(in srgb,var(--signal,#946500) 32%,var(--card))}.pz-b-stale{color:var(--ink-3);border-style:dashed}.pz-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.pz-pcard{border:1px solid var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--ink);box-shadow:0 1px 2px rgba(5,42,51,.05)}.pz-pc-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.pz-pc-name{margin:0;font-size:16px;line-height:1.3;font-weight:650}.pz-pc-name .pz-open{font-weight:650}.pz-pc-mgr{font-size:12.5px;color:var(--ink-2);margin-top:2px}.pz-pc-style{flex:none;font-size:11.5px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--ink-2) 10%,var(--card));color:var(--ink);white-space:nowrap}.pz-pc-flags{display:flex;flex-wrap:wrap;gap:6px}.pz-flag{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid;cursor:help}.pz-flag-warn{color:var(--signal,#946500);border-color:color-mix(in srgb,var(--signal,#946500) 40%,var(--card));background:color-mix(in srgb,var(--signal,#946500) 8%,var(--card))}.pz-flag-na{color:var(--ink-3);border-color:var(--rule);border-style:dashed}.pz-flag-info{color:var(--ink-2);border-color:color-mix(in srgb,var(--ink-2) 30%,var(--card))}.pz-pc-sec{display:flex;flex-direction:column;gap:6px}.pz-pc-lab{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}.pz-pc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pz-pc-m{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card));border:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}.pz-pc-mk{font-size:11px;color:var(--ink-3)}.pz-pc-mv{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}.pz-pc-m.neg .pz-pc-mv{color:var(--bad,#A6402E)}.pz-pc-m.pos .pz-pc-mv{color:var(--good,#00657B)}.pz-pc-m.na .pz-pc-mv{color:var(--ink-3);font-weight:500;font-style:italic;font-size:13px}.pz-pc-basis{font-size:11.5px;color:var(--ink-3)}.pz-pc-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}.pz-pc-dl dt{color:var(--ink-3)}.pz-pc-dl dd{margin:0;color:var(--ink)}.pz-pc-text{margin:0;font-size:13px;line-height:1.5}.pz-pc-text.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pz-pc-watch{border-left:3px solid var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 7%,var(--card));padding:8px 10px;border-radius:0 8px 8px 0;display:flex;flex-direction:column;gap:4px}.pz-pc-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}.pz-pc-more>div{margin-top:8px}.pz-linkbtn{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--accent,#00657B);text-decoration:underline;cursor:pointer}@media (max-width:640px){.pz-pane{padding:8px;border-radius:10px}.pz-tabbar{padding:4px}.pz-navtab{padding:7px 9px;font-size:13px}.pz-morebtn{padding:7px 9px}.pz-pgrid{grid-template-columns:1fr}.pz-pc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pz-table{font-size:12.5px}}'));
+      + '.pz-tabbar,.pz-pane,.pz-strip,.pz-scroll,.pz-chart,.pz-pane .card,.pz-intro,.pz-pcard,.pz-pane details.card{background-color:var(--card)}.pz-pane{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:14px;margin-bottom:16px}.pz-intro{border:1px solid var(--rule);border-left:3px solid var(--ink-2);border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--ink)}.pz-tabbar{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:12px;padding:5px;margin:0 0 12px;position:relative}.pz-nav-main{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;flex:1 1 auto;min-width:0}.pz-navtab{border:0;background:transparent;padding:8px 12px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:500;color:var(--ink-2);white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.pz-navtab:hover{background:color-mix(in srgb,var(--ink-2) 8%,var(--card));color:var(--ink)}.pz-navtab.on{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--ink-2)}.pz-navtab:focus-visible,.pz-morebtn:focus-visible,.pz-mi:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pz-n{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;text-align:center;background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink)}.pz-n.warn{background:color-mix(in srgb,var(--bad,#A6402E) 16%,var(--card));color:var(--bad,#A6402E)}.pz-n.tag{font-weight:500;color:var(--ink-3)}.pz-more-wrap{position:relative;flex:none}.pz-morebtn{border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}.pz-morebtn.on{border-color:var(--ink-2);font-weight:600}.pz-caret{font-size:10px;color:var(--ink-3)}.pz-tip{position:fixed;z-index:60;max-width:320px;padding:7px 10px;border-radius:8px;background:var(--ink,#052A33);color:var(--card,#fff);font-size:12px;line-height:1.4;white-space:pre-line;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.22)}.pz-tip[hidden]{display:none}.pz-svg-holder [data-tip]{cursor:pointer}.pz-guide{flex:none;font-size:13px;color:var(--ink-2);padding:7px 6px;white-space:nowrap}.pz-guide:hover{color:var(--ink)}.pz-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--rule);border-radius:10px;box-shadow:0 10px 30px rgba(5,42,51,.18);padding:6px;display:flex;flex-direction:column;gap:2px}.pz-menu[hidden]{display:none}.pz-mi{display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}.pz-mi:hover,.pz-mi.on{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}.pz-mi-top{display:flex;align-items:center;gap:8px}.pz-mi-l{font-weight:600;font-size:13.5px}.pz-mi-d{font-size:12px;color:var(--ink-3);line-height:1.35}.pz-scroll{border:1px solid var(--rule);border-radius:10px;overflow:auto}.pz-table{background:var(--card);color:var(--ink);font-size:13px}.pz-table th{background:color-mix(in srgb,var(--ink-2) 11%,var(--card));color:var(--ink);font-weight:650;font-size:12px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card));vertical-align:bottom}.pz-table td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));color:var(--ink)}.pz-table tbody tr:nth-child(even)>td{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}.pz-table tbody tr:hover>td{background:color-mix(in srgb,var(--ink-2) 8%,var(--card))}.pz-table tbody tr:last-child>td{border-bottom:0}.pz-funds td{vertical-align:middle}.pz-funds .pz-name .pz-open,.pz-table .pz-name>.pz-open{font-weight:600;color:var(--ink);text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent)}.pz-table .num{color:var(--ink);font-weight:500}.pz-table .neg{color:var(--bad,#A6402E)}.pz-table .pos{color:var(--good,#00657B)}.pz-table .pz-sort{color:var(--ink);font-weight:650}.pz-funds .pz-name{min-width:230px}.pz-funds td:nth-child(2){min-width:170px}.pz-funds td:nth-child(8){min-width:140px}.pz-funds td{line-height:1.35}.pz-funds .pz-name .pz-badge{margin-top:4px}.pz-badge{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));color:var(--ink-2);border:1px solid color-mix(in srgb,var(--ink-2) 22%,var(--card));font-weight:500;line-height:15px}.pz-b-buckettocheck{color:var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 9%,var(--card));border-color:color-mix(in srgb,var(--signal,#946500) 32%,var(--card))}.pz-b-stale{color:var(--ink-3);border-style:dashed}.pz-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.pz-pcard{border:1px solid var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;color:var(--ink);box-shadow:none}.pz-pc-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.pz-pc-name{margin:0;font-size:16px;line-height:1.3;font-weight:650}.pz-pc-name .pz-open{font-weight:650}.pz-pc-mgr{font-size:12.5px;color:var(--ink-2);margin-top:2px}.pz-pc-style{flex:none;font-size:11.5px;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--ink-2) 10%,var(--card));color:var(--ink);white-space:nowrap}.pz-pc-flags{display:flex;flex-wrap:wrap;gap:6px}.pz-flag{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid;cursor:help}.pz-flag-warn{color:var(--signal,#946500);border-color:color-mix(in srgb,var(--signal,#946500) 40%,var(--card));background:color-mix(in srgb,var(--signal,#946500) 8%,var(--card))}.pz-flag-na{color:var(--ink-3);border-color:var(--rule);border-style:dashed}.pz-flag-info{color:var(--ink-2);border-color:color-mix(in srgb,var(--ink-2) 30%,var(--card))}.pz-pc-sec{display:flex;flex-direction:column;gap:6px}.pz-pc-lab{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}.pz-pc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pz-pc-m{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card));border:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}.pz-pc-mk{font-size:11px;color:var(--ink-3)}.pz-pc-mv{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}.pz-pc-m.neg .pz-pc-mv{color:var(--bad,#A6402E)}.pz-pc-m.pos .pz-pc-mv{color:var(--good,#00657B)}.pz-pc-m.na .pz-pc-mv{color:var(--ink-3);font-weight:500;font-style:italic;font-size:13px}.pz-pc-basis{font-size:11.5px;color:var(--ink-3)}.pz-pc-dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:13px}.pz-pc-dl dt{color:var(--ink-3)}.pz-pc-dl dd{margin:0;color:var(--ink)}.pz-pc-text{margin:0;font-size:13px;line-height:1.5}.pz-pc-text.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pz-pc-watch{border-left:3px solid var(--signal,#946500);background:color-mix(in srgb,var(--signal,#946500) 7%,var(--card));padding:8px 10px;border-radius:0 8px 8px 0;display:flex;flex-direction:column;gap:4px}.pz-pc-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}.pz-pc-more>div{margin-top:8px}.pz-linkbtn{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--accent,#00657B);text-decoration:underline;cursor:pointer}@media (max-width:640px){.pz-pane{padding:8px;border-radius:10px}.pz-tabbar{padding:4px}.pz-navtab{padding:7px 9px;font-size:13px}.pz-morebtn{padding:7px 9px}.pz-pgrid{grid-template-columns:1fr}.pz-pc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pz-table{font-size:12.5px}}'));
   }
   // test hook: the pure parts the tests reach without a browser session
   window.PeersPage = { passes: (p) => passes(p), setData: (d) => { DATA = d; }, setFilters: (f) => { FIL = f; }, filters: () => FIL, cols: COLS, openDrawer: (id) => openDrawer(id),

@@ -85,7 +85,7 @@ test('links: source url, else the SEC page from a CRD; wi_url when stored, else 
 });
 
 test('filters round-trip through the URL', () => {
-  const f = { src: ['WI', 'TMS'], bucket: ['High'], grp: [], style: [], veh: [], geo: [], status: ['active'], liq: [], level: ['Fund'], badge: [], cmp: [], issue: [], cls: [], an: [], per: [], cper: [], sel: [], ax: [], cview: [], ov: [],
+  const f = { src: ['WI', 'TMS'], bucket: ['High'], grp: [], style: [], veh: [], geo: [], status: ['active'], liq: [], level: ['Fund'], badge: [], cmp: [], issue: [], cls: [], an: [], per: [], cper: [], sel: [], ax: [], cview: [], ov: [], strat: [], cb: [],
     aum: { min: 100, max: null }, nov: { min: -0.1, max: 0.05 }, ytd: { min: null, max: null }, hasYtd: true, has3y: false, hasWi: true, q: 'alkeon', tab: 'charts' };
   const qs = P.filtersToQuery(f);
   assert.match(qs, /src=WI%2CTMS/); assert.match(qs, /aum=100\.\./);
