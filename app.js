@@ -9919,8 +9919,151 @@ function ensureSearchCss() {
   + ".srch-status{font-size:12.5px;color:var(--ink-3);margin:8px 2px 0;min-height:1.2em}"
   + ".srch-h{font-family:var(--font-display);font-size:22px;font-weight:400;margin:22px 0 4px;color:var(--ink)}"
   + ".srch-sec{font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin:22px 0 8px}"
-  + ".srch-none{font-size:13px;color:var(--ink-3);margin:0}";
+  + ".srch-none{font-size:13px;color:var(--ink-3);margin:0}"
+  // 16 Dec 2026: the Search result card (searchCard), in the Opportunities card design: name and where it sits first,
+  // then organisation, type and place, the key facts, the quote, the source with its links and Open.
+  + ".srch-stack{display:flex;flex-direction:column;gap:12px}"
+  + ".srch-sum{font-size:12.5px;color:var(--ink-3);margin:-4px 0 10px}"
+  + ".srch-card{border-left:4px solid var(--rule);padding:16px 18px}"
+  + ".srch-card.good{border-left-color:var(--good)}.srch-card.signal{border-left-color:var(--signal)}.srch-card.bad{border-left-color:var(--bad)}"
+  + ".srch-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}"
+  + ".srch-card-name{font-family:var(--font-display);font-size:18px;font-weight:400;line-height:1.3;margin:0;color:var(--ink);overflow-wrap:anywhere;min-width:0;flex:1 1 260px}"
+  + ".srch-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.2;padding:4px 10px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-2);background:var(--card);white-space:nowrap}"
+  + ".srch-pill::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}"
+  + ".srch-pill.good{color:var(--good);background:var(--good-soft);border-color:transparent}"
+  + ".srch-pill.signal{color:var(--signal);background:var(--signal-soft);border-color:transparent}"
+  + ".srch-pill.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}"
+  + ".srch-card-meta{font-size:13px;color:var(--ink-2);margin:6px 0 0;overflow-wrap:anywhere}"
+  + ".srch-card-where{font-size:12.5px;color:var(--ink-3);margin:3px 0 0}"
+  + ".srch-card-tags{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}"
+  + ".srch-card-tags .tag{margin:0}"
+  + ".srch-card-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 16px;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--rule)}"
+  + ".srch-card-facts>div{min-width:0}"
+  + ".srch-card-facts dt{font-size:11.5px;color:var(--ink-3);margin:0}"
+  + ".srch-card-facts dd{font-size:13.5px;color:var(--ink);margin:2px 0 0;overflow-wrap:anywhere}"
+  + ".srch-card-quote{margin:12px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink)}"
+  + ".srch-card-quote .k{display:block;font-size:11.5px;color:var(--ink-3);margin:0 0 2px}"
+  + ".srch-card-quote p{margin:0;overflow-wrap:anywhere}"
+  + ".srch-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:14px 0 0}"
+  + ".srch-card-src{font-size:12.5px;color:var(--ink-3);display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;min-width:0}"
+  + ".srch-card-foot .acts{margin:0}"
+  + "@media (max-width:640px){.srch-card{padding:14px}.srch-card-name{font-size:16.5px;flex-basis:100%}.srch-card-foot{align-items:flex-start;flex-direction:column}}";
   document.head.appendChild(s);
+}
+
+/* Search shows the same status as the other tabs (16 Dec 2026). The search RPC returns a short row (no strategies,
+   asset classes, evidence, old qualification, validation status...), and the verdict used to be recalculated from that
+   short row: on 16 Dec 2026, 65 of 358 mandate results showed another category than Opportunities (Matched cards as
+   "Uncertain" or "Needs data"). Search now reads the same list columns as Opportunities for those ids (read-only) and
+   says where each record sits: its Opportunities card's category when it is on one (the same oppsModeOf, so a record
+   folded into another card shows that card's category), otherwise Rejected, To validate, Low fit or No data. */
+const SEARCH_PLACE = {
+  matched:  ['Opportunities · Matched', 'good'],
+  review:   ['Opportunities · Under review', 'signal'],
+  low:      ['Low fit', 'signal'],
+  nodata:   ['No data available on the platform', ''],
+  rejected: ['Rejected', 'bad'],
+  validate: ['To validate', 'signal']
+};
+const SEARCH_PLACE_ORDER = ['matched', 'review', 'low', 'nodata', 'validate', 'rejected'];
+// The Opportunities card a record is on: its own card, or the card its row is folded into (_intentions), or for an
+// allocator from the file its own card or the pipeline card it is shown on (_allocs).
+function searchCardOf(cards, rec) {
+  if (!Array.isArray(cards) || !rec) return null;
+  if (rec._allocId != null) {
+    const id = String(rec._allocId);
+    return cards.find(c => c && c._alloc && String(c._alloc.id) === id)
+      || cards.find(c => c && Array.isArray(c._allocs) && c._allocs.some(a => a && String(a.id) === id)) || null;
+  }
+  const id = String(rec.id);
+  return cards.find(c => c && !c._alloc && rowsOf(c).some(x => x && String(x.id) === id)) || null;
+}
+// Where a record sits. cards: the Opportunities rows when loaded (OPPS_ROWS), else null (decided from the row itself).
+function searchPlacement(rec, cards) {
+  if (!rec) return { key: 'nodata' };
+  if (String(rec.validation_status || '') === 'pending') return { key: 'validate' };
+  const card = searchCardOf(cards, rec);
+  if (card) {
+    const k = oppsModeOf(card);
+    const own = rec._allocId != null ? !!(card._alloc && String(card._alloc.id) === String(rec._allocId)) : String(card.id) === String(rec.id);
+    return { key: k, card, folded: !own };
+  }
+  // Not on any Opportunities card while that list is loaded: the record (or its whole investor) is rejected.
+  // (Sample rows without a database id are placed from the row itself.)
+  if (Array.isArray(cards) && rec._allocId == null && Number(rec.id) > 0) return { key: 'rejected' };
+  // An allocator from the file that is on no card while the file is merged in: its pipeline row's verdict (rejected) stands.
+  if (Array.isArray(cards) && rec._allocId != null && cards.some(c => c && c._alloc)) return { key: 'rejected' };
+  if (rec._allocId != null && rec._row) { const k = oppsModeOf(rec._row); return { key: k }; }
+  if (effectivelyRejected(rec)) return { key: 'rejected' };
+  return { key: oppsModeOf(rec) };
+}
+// The list columns of the mandates a search returned, merged onto its rows (the search's own match / source_count kept).
+async function searchFullRows(mandates) {
+  const ids = [...new Set((mandates || []).map(m => m && m.id).filter(id => id != null && /^\d+$/.test(String(id))))];
+  if (DEMO || !ids.length) return mandates || [];
+  const byId = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    const rows = await supaSelect('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&id=in.(' + part.join(',') + ')&limit=' + part.length);
+    for (const r of rows || []) byId.set(String(r.id), r);
+  }
+  return mandates.map(m => {
+    const full = byId.get(String(m.id));
+    return full ? Object.assign({}, full, { match: m.match, source_count: m.source_count }) : m;
+  });
+}
+// The facts a card lists: score, alert date, AUM, ticket, strategy. Missing ones are left out, never shown as zero.
+function searchFacts(m) {
+  const fit = m && !m._noScore ? sortFit(m) : null;
+  const tick = numOrNull(m.ticket_min_usd) > 0 || numOrNull(m.ticket_max_usd) > 0
+    ? [money(m.ticket_min_usd), money(m.ticket_max_usd)].filter(Boolean).join(' – ') : '';
+  const strat = tagList(m.strategies);
+  return [
+    ['Taranis score', fit === null || fit === undefined || !isFinite(Number(fit)) ? '' : Math.round(Number(fit) * 100) + '%'],
+    ['Alert', m.alert_date ? fmtDate(m.alert_date) : ''],
+    ['AUM', aumText(m) || (m.aum_band ? cleanText(m.aum_band) : '')],
+    ['Ticket', tick],
+    ['Strategy', strat ? cutWords(strat, 60) : '']
+  ].filter(x => x[1]);
+}
+let SEARCH_CARD_N = 0;
+/* One Search result card. o: name, place ({key, card, folded}), org, type, country, city, tags [[label, tone]],
+   facts [[k, v]], quotes [[label, text]], source (text), links [anchor], actions [{label, run, primary}]. */
+function searchCard(o) {
+  ensureAllocCss();
+  const [label, tone] = SEARCH_PLACE[o.place && o.place.key] || SEARCH_PLACE.nodata;
+  const nid = 'srch-card-' + (++SEARCH_CARD_N);
+  const card = el('article', { class: 'alc-card srch-card' + (tone ? ' ' + tone : ''), 'aria-labelledby': nid,
+    'data-place': (o.place && o.place.key) || 'nodata' });
+  card.appendChild(el('div', { class: 'srch-card-top' },
+    el('h4', { class: 'srch-card-name', id: nid }, o.name || 'Unnamed'),
+    el('span', { class: 'srch-pill' + (tone ? ' ' + tone : ''), title: 'Where this record sits in the console' }, label)));
+  const where = [o.org, o.type ? typeLabel(o.type) : '', [o.city, o.country ? countryName(o.country) : ''].filter(Boolean).join(', ')].filter(Boolean);
+  card.appendChild(el('p', { class: 'srch-card-meta' }, where.length ? where.join('  ·  ')
+    : el('span', { class: 'alc-muted' }, 'Type and place not stated')));
+  if (o.place && o.place.folded && o.place.card) {
+    card.appendChild(el('p', { class: 'srch-card-where' }, 'Shown in Opportunities on the card of ' + investorLabel(o.place.card) + '.'));
+  }
+  if (o.tags && o.tags.length) {
+    const t = el('div', { class: 'srch-card-tags' });
+    for (const [l, c] of o.tags) t.appendChild(el('span', { class: 'tag ' + (c || '') }, l));
+    card.appendChild(t);
+  }
+  if (o.facts && o.facts.length) {
+    const dl = el('dl', { class: 'srch-card-facts' });
+    for (const [k, v] of o.facts) dl.appendChild(el('div', null, el('dt', null, k), el('dd', null, String(v))));
+    card.appendChild(dl);
+  }
+  for (const [k, v] of (o.quotes || [])) {
+    if (!v) continue;
+    card.appendChild(el('div', { class: 'srch-card-quote' }, el('span', { class: 'k' }, k), el('p', null, cutWords(String(v), 320))));
+  }
+  const src = el('div', { class: 'srch-card-src' }, o.source ? el('span', null, o.source) : null);
+  for (const a of (o.links || []).filter(uniqHref())) src.appendChild(a);
+  const acts = el('div', { class: 'acts' });
+  for (const a of (o.actions || [])) acts.appendChild(el('button', { class: 'btn btn-sm ' + (a.primary ? '' : 'btn-quiet'), type: 'button', onclick: a.run }, a.label));
+  card.appendChild(el('div', { class: 'srch-card-foot' }, src, acts.children.length ? acts : null));
+  return card;
 }
 
 RENDER.search = function (body) {
@@ -10072,10 +10215,12 @@ RENDER.search = function (body) {
     showCompany(target);
   }
 
-  function section(title, rows, draw) {
+  // summary (16 Dec 2026): a line under the heading saying where the results sit; given for the card sections only.
+  function section(title, rows, draw, summary) {
     detail.appendChild(el('p', { class: 'srch-sec' }, title + '  ' + rows.length));
     if (!rows.length) { detail.appendChild(el('p', { class: 'srch-none' }, 'None on file.')); return; }
-    const stack = el('div');
+    if (summary) detail.appendChild(el('p', { class: 'srch-sum' }, summary));
+    const stack = el('div', summary !== undefined ? { class: 'srch-stack' } : null);
     for (const r of rows) stack.appendChild(draw(r));
     detail.appendChild(stack);
   }
@@ -10103,10 +10248,19 @@ RENDER.search = function (body) {
     const name = t.name, names = t.names && t.names.length ? t.names : [name];
     fill(detail, async () => {
       await loadComments().catch(() => {});
-      const d = await (names.length > 1 ? searchCompanyAll(names) : searchCompany(name));
+      let d = await (names.length > 1 ? searchCompanyAll(names) : searchCompany(name));
       // 10 Dec 2026: an allocator from the file is drawn from its full row (score, With Intelligence intention), the
       // same row Opportunities uses; without it the entry still shows what Search returned.
       if (d && Array.isArray(d.allocators) && d.allocators.length) await ensureAllocators().catch(() => null);
+      // 16 Dec 2026: the mandates' full list rows and the Opportunities list (the shared load, joined when in flight), so
+      // every result shows the category it has on the other tabs. Without them a result is placed from its own row.
+      if (d && ((Array.isArray(d.mandates) && d.mandates.length) || (Array.isArray(d.allocators) && d.allocators.length))) {
+        const [full, cards] = await Promise.all([
+          searchFullRows(d.mandates || []).catch(() => d.mandates || []),
+          (OPPS_ROWS ? Promise.resolve(OPPS_ROWS) : loadOpportunities()).catch(() => null)
+        ]);
+        d = Object.assign({}, d, { mandates: full, _cards: Array.isArray(cards) ? cards : null });
+      }
       return d;
     }, (d) => {
       const mand = d.mandates || [], allocs = d.allocators || [], cont = d.contacts || [], docs = d.documents || [], net = d.network || [];
@@ -10124,11 +10278,25 @@ RENDER.search = function (body) {
         detail.appendChild(empty('Nothing on file', 'No mandate, allocator, contact, document or LinkedIn profile carries that name.'));
         return;
       }
-      section('Mandates', mand, (m) => {
-        const band = bandOf(m);
-        const tags = [[band.replace('_', ' '), bandTone(band)]].concat(similar(m));
+      // 16 Dec 2026: each result says where it sits in the console (the same category as Opportunities, Rejected and
+      // To validate), from its full list row; results are listed Opportunities first, then Low fit / No data, then
+      // Rejected, newest first within each. A summary line counts them.
+      const cards = Array.isArray(d._cards) ? d._cards : null;
+      const placed = mand.map(m => ({ m, place: searchPlacement(m, cards) }));
+      const rank = (p) => { const i = SEARCH_PLACE_ORDER.indexOf(p.place.key); return i < 0 ? 99 : i; };
+      placed.sort((a, b) => rank(a) - rank(b));
+      const placeSummary = (list) => {
+        const n = {}; for (const p of list) n[p.place.key] = (n[p.place.key] || 0) + 1;
+        const inOpps = (n.matched || 0) + (n.review || 0);
+        return [inOpps ? inOpps + ' in Opportunities' : '', n.low ? n.low + ' low fit' : '', n.nodata ? n.nodata + ' with no data' : '',
+          n.validate ? n.validate + ' to validate' : '', n.rejected ? n.rejected + ' rejected' : ''].filter(Boolean).join('  ·  ');
+      };
+      section('Mandates', placed, (p) => {
+        const m = p.m;
+        const tags = similar(m);
         if (m.is_tech_investor === true) tags.push(['Tech investor', 'good']);
-        if (m.open_to_emerging_markets === true) tags.push(['Emerging markets', 'good']);
+        if (m.open_to_emerging_managers === true) tags.push(['Emerging managers', 'good']);
+        if (isApproved(m)) tags.push(['Approved', 'good']);
         // schema-14 folds copies of one WI alert (same alert in several emails)
         // into one card; source_count says how many. Absent on older data.
         const copies = Number(m.source_count) || 1;
@@ -10137,48 +10305,55 @@ RENDER.search = function (body) {
         // name is shown, but marked as another investor's.
         const rowWi = t.wiById && t.wiById[m.id];
         if (rowWi && t.wi && t.wi.length && !t.wi.includes(rowWi)) tags.push(['Another investor’s record', 'warn']);
-        return entry({
-          tone: bandTone(band), action: m.investor_name || 'Unnamed',
-          who: (m.organization_name && m.organization_name !== m.investor_name) ? m.organization_name : '',
-          tags,
-          evidence: [['country', m.investor_country], ['alert', m.alert_date ? fmtDate(m.alert_date) : ''],
-                     ['said', m.intention_summary]],
+        const org = orgLabel(m);
+        return searchCard({
+          name: investorLabel(m), place: p.place, org, type: m.investor_type, country: m.investor_country, city: m.investor_city,
+          tags, facts: p.place.key === 'rejected' ? searchFacts(Object.assign({ _noScore: true }, m)) : searchFacts(m),
+          quotes: [['What the alert said', m.intention_summary]],
+          source: m.id ? 'With Intelligence alert #' + m.id : 'With Intelligence alert',
+          links: [m.view_investor_url ? extLink(m.view_investor_url, 'With Intelligence profile') : null,
+            m.view_intention_url ? extLink(m.view_intention_url, 'Intention') : null,
+            m.view_article_url ? extLink(m.view_article_url, 'Article') : null],
           actions: (DEMO || !m.id) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(m.id, 'search') }]
         });
-      });
+      }, placeSummary(placed));
       // 10 Dec 2026 (schema-45): the enriched allocator file, its own section apart from the alert records. Shows the
       // file's tier and Tech / Emerging columns as stored; opening it shows the allocator page (scored as in its tab).
-      section('Allocator file', allocs, (a) => {
-        // 10 Dec 2026 (user: "fix the shape of the card"): the same entry as a mandate (verdict tag first, its tone on the
-        // edge), from the allocator's full row when it is loaded; each link once; the With Intelligence intention (dated)
-        // apart from the file's AI-written summary, never labelled as what the investor "said".
+      // 16 Dec 2026: the same card as a mandate; where it sits comes from its Opportunities card (its own, or the pipeline
+      // card it is shown on).
+      const placedA = allocs.map(a => {
         const full = (ALLOC.rows || []).find(x => x && String(x.id) === String(a.id)) || null;
         const row = full ? allocSearchRow(full) : null;
-        const band = row ? bandOf(row) : null;
-        const tags = (band ? [[band.replace('_', ' '), bandTone(band)]] : [])
-          .concat([[a.tier_label || ('Tier ' + (a.tier || '?')), '']]).concat(similar(a));
+        return { a, full, row, place: searchPlacement({ id: 'alloc-' + a.id, _allocId: a.id, _row: row }, cards) };
+      });
+      placedA.sort((x, y) => rank(x) - rank(y));
+      section('Allocator file', placedA, (p) => {
+        // 10 Dec 2026 (user: "fix the shape of the card"): the same card as a mandate, from the allocator's full row when
+        // it is loaded; each link once; the With Intelligence intention (dated) apart from the file's AI-written summary,
+        // never labelled as what the investor "said".
+        const a = p.a, full = p.full, row = p.row;
+        const tags = [[a.tier_label ? 'File tier: ' + a.tier_label : ('Tier ' + (a.tier || '?')), '']].concat(similar(a));
         if (/^y/i.test(String(a.tech || ''))) tags.push(['Tech', 'good']);
         if (/^y/i.test(String(a.emerging || ''))) tags.push(['Emerging managers', 'good']);
-        const seenL = new Set();
-        const links = [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u)).filter(u => {
-          const k = (platformLabel(u) || 'Link') + '|' + u; if (seenL.has(u) || seenL.has(k)) return false; seenL.add(u); seenL.add(k); return true; });
         const wi = allocWiIntent(full || a);
         const fileHead = String(a.intention || '').split(/\r?\n\s*\r?\n/)[0];
         const wiDate = wi ? wiIntentDateText(wi.date) : '';
-        return entry({
-          tone: band ? bandTone(band) : null,
-          action: a.name || 'Allocator',
-          who: 'Enriched allocator file' + (a.wi_id ? '  ·  With Intelligence id ' + a.wi_id : ''),
-          tags,
-          evidence: [wi ? ['With Intelligence' + (wiDate ? ' (' + wiDate + ')' : ''), cutWords(wi.text, 400)] : null,
-                     ['File summary (AI-written)', fileHead]].filter(Boolean),
+        const facts = row ? searchFacts(Object.assign({}, row, { alert_date: null })) : [];
+        return searchCard({
+          name: a.name || 'Allocator', place: p.place,
+          type: row && row.investor_type, country: row && row.investor_country, city: row && row.investor_city,
+          tags, facts,
+          quotes: [wi ? ['With Intelligence' + (wiDate ? ' (' + wiDate + ')' : ''), wi.text] : null,
+                   ['File summary (AI-written)', fileHead]].filter(Boolean),
+          source: 'Enriched allocator file' + (a.wi_id ? ' · With Intelligence id ' + a.wi_id : ''),
+          links: [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u)).map(u => extLink(https(u), platformLabel(u) || 'Link')),
           actions: [{ label: 'Open', primary: true, run: async () => {
             const rows = await ensureAllocators();
             const f = (rows || []).find(x => String(x.id) === String(a.id));
             if (f) openAllocator(allocSearchRow(f)); else toast('This allocator is not in the loaded file.', true);
-          } }].concat(links.map(u => ({ label: platformLabel(u) || 'Link', run: () => openExternal(https(u)) })))
+          } }]
         });
-      });
+      }, placeSummary(placedA));
       section('Contacts', cont, (c) => entry({
         action: c.name || 'Unnamed contact',
         who: [c.title || c.role, c.company].filter(Boolean).join(' · '),
