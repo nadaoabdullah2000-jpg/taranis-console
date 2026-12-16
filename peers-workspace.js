@@ -128,7 +128,7 @@
     const getSeries = (id) => (id === 'taranis' ? T.months || [] : (D.months && D.months.get(id)) || []);
     const redraw = () => { if (ctx.onChange) ctx.onChange(); else { empty(host); render(host, A, ctx); } };
     const setF = (k, v) => A.setFilter(k, v);
-    const all = PC.allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: ctx.pool || A.passes, buckets: f.cb || [], win, getSeries });
+    const all = PC.allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: ctx.pool || A.inUniverse || A.passes, buckets: f.cb || [], win, getSeries });
     const Trow = all[0], el0 = eligible(all.slice(1), { tMonth, win, getSeries });
     const peers = el0.map(x => x.row), byId = new Map(peers.map(r => [r.id, r]));
     const cf = (f.cf || [])[0] || null, fund = cf && byId.has(cf) ? byId.get(cf) : null, rec = fund && D.byId ? D.byId.get(fund.id) : null;

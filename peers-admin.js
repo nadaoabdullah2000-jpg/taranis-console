@@ -674,11 +674,21 @@
       el('dt', null, 'With Intelligence (strategy)'), el('dd', null, aumOr(p.strategy_aum_wi)),
       el('dt', null, 'TMS'), el('dd', null, aumOr(p.aum_tms), p.aum_as_of ? ' · as of ' + p.aum_as_of : P.isNum(p.aum_tms) ? el('span', { class: 'pz-warn' }, ' · no date') : '', p.aum_tms_level ? ' · ' + p.aum_tms_level + ' level' : '', p.aum_tms_note ? ' · ' + p.aum_tms_note : ''))));
     // strategy and profile
-    const prof = [['Style', p.style], ['Peer model', p.peer_model], ['Strategy', [p.strategy_primary, p.strategy_secondary].filter(Boolean).join(' / ')], ['Approach', p.approach], ['Industries', p.industries],
-      ['Vehicle', p.veh], ['Liquidity', p.liquidity], ['Geography', p.geo], ['Domicile', p.domicile], ['Location', p.location], ['Inception', p.inception], ['Identifier', p.identifier],
-      ['WI group', p.wi_grp], ['Status', p.status], ['Data quality', p.data_quality]];
-    panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Strategy and profile'), el('dl', { class: 'pz-kv' }, prof.map(([k, v]) => [el('dt', null, k), el('dd', null, P.text(v) === 'n/a' ? el('span', { class: 'pz-muted' }, NA) : String(v))]).flat()),
-      p.strategy_blurb ? el('p', null, p.strategy_blurb) : null, p.notes ? el('p', { class: 'pz-muted' }, 'Notes: ' + p.notes) : null));
+    // 18 Dec 2026 (Peers integration): every stored strategy and profile field, in its original wording, never cut to a label.
+    // The source's primary and secondary strategy are shown apart (they are often different texts); the structured TMS fields
+    // (bucket, style, peer model) stay separate from the source's own description. Empty fields say N/A.
+    const prof = [['Style (TMS)', p.style], ['Peer model (TMS)', p.peer_model], ['Similarity (TMS)', p.similarity], ['Strategy, primary (source)', p.strategy_primary],
+      ['Strategy, secondary (source)', p.strategy_primary && p.strategy_secondary === p.strategy_primary ? null : p.strategy_secondary], ['Approach', p.approach], ['Industries', p.industries], ['Tech basis', p.tech_basis],
+      ['Gross / net exposure', p.gross_net], ['Benchmark', p.benchmark], ['Vehicle', p.veh], ['Share classes', p.share_classes_text], ['Liquidity', p.liquidity], ['Liquidity terms', p.liquidity_note],
+      ['Geography', p.geo], ['Domicile', p.domicile], ['Location', p.location], ['Inception', p.inception], ['Identifier', p.identifier], ['Ticker / ID', p.ticker_id],
+      ['Related vehicle', p.related_vehicle], ['Related from', p.related_from], ['WI group', p.wi_grp], ['TMS status', p.tms_status], ['Status', p.status], ['Data quality', p.data_quality]];
+    const shown = prof.filter(([, v]) => P.text(v) !== 'n/a'), blank = prof.filter(([k, v]) => P.text(v) === 'n/a' && !/^Strategy, secondary/.test(k)).map(([k]) => k.replace(/ \((TMS|source)\)$/, ''));
+    panel.appendChild(el('section', { class: 'pz-dsec pz-dsec-strat' }, el('h3', null, 'Strategy and profile'),
+      p.strategy_blurb ? el('div', { class: 'pz-blurb' }, el('h4', { class: 'pz-h4' }, 'Strategy description (as the source words it)'), el('p', { class: 'pz-blurb-t' }, p.strategy_blurb)) : el('p', { class: 'pz-muted' }, 'No strategy description stored.'),
+      el('dl', { class: 'pz-kv' }, shown.map(([k, v]) => [el('dt', null, k), el('dd', { class: 'pz-wrap' }, String(v))]).flat()),
+      blank.length ? el('p', { class: 'pz-muted pz-small' }, 'Not stored: ' + blank.join(', ') + '.') : null,
+      p.notes ? el('div', { class: 'pz-blurb' }, el('h4', { class: 'pz-h4' }, 'Notes'), el('p', { class: 'pz-blurb-t pz-muted' }, p.notes)) : null,
+      p.source_note ? el('p', { class: 'pz-muted pz-small' }, 'Source note: ' + p.source_note) : null));
     // sources
     const fsEntries = Object.entries(p.field_sources || {});
     if (showSrc) panel.appendChild(el('section', { class: 'pz-dsec pz-dsec-src' }, el('h3', null, 'Sources'),
@@ -726,7 +736,7 @@
   PP.registerTab('import', 'Import', drawImport, { before: 'profiles' });
   window.PeersAdmin = { fillDrawer };
   const css = document.createElement('style');
-  css.textContent = '.pov-idx-card,.pz-aum-card{grid-column:1/-1}.pz-sec-minor{padding:10px 12px}.pz-h4{font-size:12.5px;font-weight:600;margin:0 0 6px;color:var(--ink-2,#334155)}.pz-minor{font-size:11px;color:var(--ink-3,#64748b);margin:6px 0;line-height:1.45}.pz-bars-sm .pz-barrow{font-size:11.5px}.pz-kv-sm{font-size:11.5px}.pz-tile-s{font-size:10.5px;color:var(--ink-3,#64748b)}'
+  css.textContent = '.pz-blurb{margin:4px 0 10px}.pz-blurb-t{margin:0;white-space:pre-line;line-height:1.5;overflow-wrap:anywhere}.pz-dsec-strat .pz-wrap{white-space:normal;overflow-wrap:anywhere}.pz-small{font-size:11.5px}.pov-idx-card,.pz-aum-card{grid-column:1/-1}.pz-sec-minor{padding:10px 12px}.pz-h4{font-size:12.5px;font-weight:600;margin:0 0 6px;color:var(--ink-2,#334155)}.pz-minor{font-size:11px;color:var(--ink-3,#64748b);margin:6px 0;line-height:1.45}.pz-bars-sm .pz-barrow{font-size:11.5px}.pz-kv-sm{font-size:11.5px}.pz-tile-s{font-size:10.5px;color:var(--ink-3,#64748b)}'
     + '.pz-kpis{margin:0 0 12px}.pz-tile-btn{border:1px solid var(--rule,#e2e8f0);cursor:pointer;text-align:left;font:inherit;color:inherit}.pz-tile-btn:hover,.pz-tile-btn:focus-visible{border-color:var(--accent,#0e7490)}'
     + '.pz-tile-s{font-size:11px;color:var(--ink-3,#64748b)}.pz-tile.warn .pz-tile-v{color:var(--signal,#946500)}.pz-kpi-high{box-shadow:inset 3px 0 0 #059669}.pz-kpi-medium{box-shadow:inset 3px 0 0 #0284c7}.pz-kpi-low{box-shadow:inset 3px 0 0 #94a3b8}'
     + '.pz-ov-grid,.pz-dq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin-bottom:12px}.pz-sec{padding:12px 14px}'

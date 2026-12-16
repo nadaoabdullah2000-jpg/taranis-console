@@ -408,7 +408,7 @@
     let lo = Math.min(...vals), hi = Math.max(...vals); if (lo === hi) { lo -= 0.01; hi += 0.01; }
     const tk = niceTicks(lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06, 5), y0 = tk[0], y1 = tk[tk.length - 1];
     const legend = [{ kind: 'peer', label: 'Peers (' + peers.length + ')' }].concat(med ? [{ kind: 'median', label: med.label || 'Peer median' }] : [],
-      tar ? [{ kind: 'taranis', label: tar.label || 'Taranis' }] : [], hl.map((s, i) => ({ kind: 'hl', label: s.label, colour: s.colour || SERIES[i % SERIES.length], id: s.id })));
+      tar ? [{ kind: 'taranis', label: tar.label || 'Taranis', id: 'taranis' }] : [], hl.map((s, i) => ({ kind: 'hl', label: s.label, colour: s.colour || SERIES[i % SERIES.length], id: s.id })));
     const legW = (it) => 34 + Math.min(44, String(it.label).length) * 6.2;
     const legRows = []; let row = [], used = 0;
     for (const it of legend) { if (row.length && used + legW(it) > W - PAD.l - PAD.r) { legRows.push(row); row = []; used = 0; } row.push(it); used += legW(it) + 10; }
@@ -430,9 +430,9 @@
     body += '<g class="pcm-peers" fill="none" stroke="' + GREY + '" stroke-width="1" stroke-opacity="0.38" stroke-linejoin="round">';
     for (const s of peers) body += '<path class="pc-mark" data-peer="' + esc(s.id) + '" d="' + path(s) + '"><title>' + esc(tip(s)) + '</title></path>';
     body += '</g>';
-    if (med) body += '<g class="pcm-median"><path d="' + path(med) + '" fill="none" stroke="' + MEDIAN + '" stroke-width="2.6" stroke-dasharray="7 4" stroke-linejoin="round"/><title>' + esc(tip(med)) + '</title></g>';
+    if (med) body += '<g class="pcm-median" data-peer="peer-median"><path d="' + path(med) + '" fill="none" stroke="' + MEDIAN + '" stroke-width="2.6" stroke-dasharray="7 4" stroke-linejoin="round"/><title>' + esc(tip(med)) + '</title></g>';
     hl.forEach((s, i) => { body += '<g class="pc-mark" data-peer="' + esc(s.id) + '"><path d="' + path(s) + '" fill="none" stroke="' + (s.colour || SERIES[i % SERIES.length]) + '" stroke-width="2.2" stroke-linejoin="round"/><title>' + esc(tip(s)) + '</title></g>'; });
-    if (tar) body += '<g class="pc-mark pc-taranis"><path d="' + path(tar) + '" fill="none" stroke="' + TARANIS + '" stroke-width="3.4" stroke-linejoin="round"/><title>' + esc(tip(tar)) + '</title></g>';
+    if (tar) body += '<g class="pc-mark pc-taranis" data-peer="taranis"><path d="' + path(tar) + '" fill="none" stroke="' + TARANIS + '" stroke-width="3.4" stroke-linejoin="round"/><title>' + esc(tip(tar)) + '</title></g>';
     legRows.forEach((r, ri) => {
       let x = L; const y = bottom + 34 + ri * 18;
       for (const it of r) {
@@ -590,17 +590,34 @@
     const D = A.data() || {}, T = A.taranis ? A.taranis() : {};
     return toMonth(D.bench && D.bench.period) || (T && T.months && T.months.length ? T.months[T.months.length - 1].period : null);
   }
+  // 18 Dec 2026 (Peers integration): the analysis universe of Analytics (PeersPage.api.inUniverse: the Funds filters, each fund
+  // once as the Overview counts it, and the Geography / Strategy groups); A.passes on pages without it
+  const uni = (A) => (A.inUniverse || A.passes || (() => true));
+  /* groupSelects(A, sel, redraw): Strategy group and Geography (the Overview's display groups; URL keys astrat / ageo, the same
+     choice as Analytics), each option with its count over the universe with every other filter */
+  function groupSelects(A, sel, redraw) {
+    const OV = typeof window !== 'undefined' && window.PeersOverview; if (!OV || !A.inUniverse) return [];
+    const D = A.data() || {}, f = A.filters() || {}, out = [];
+    for (const [k, kind, label, all] of [['astrat', 'strat', 'Strategy group', 'All strategies'], ['ageo', 'geo', 'Geography', 'All geographies']]) {
+      const keep = f[k]; f[k] = [];
+      let pool; try { pool = (D.peers || []).filter(p => !isTaranisRec(p) && A.inUniverse(p)); } finally { f[k] = keep; }
+      const opts = OV.facetOptions(pool, kind, keep || []);
+      out.push(sel('pcm-' + k, label, [['', all + ' (' + pool.length + ')']].concat(opts.map(o => [o.key, (o.key === OV.NONE ? 'Not stated' : o.label + (o.kind === 'wi' ? ' (WI)' : '')) + ' (' + o.n + ')'])),
+        (keep || [])[0] || '', (v) => { A.setFilter(k, v ? [v] : []); redraw(); }));
+    }
+    return out;
+  }
   function bucketCounts(A) {
     const D = A.data() || {}, f = A.filters() || {}, keep = f.bucket, out = { all: 0, High: 0, Medium: 0, Low: 0, 'n/a': 0 };
     f.bucket = [];
-    try { for (const p of D.peers || []) { if (isTaranisRec(p) || (A.passes && !A.passes(p))) continue; out.all++; out[bucketKey(p.bucket)]++; } }
+    try { for (const p of D.peers || []) { if (isTaranisRec(p) || !uni(A)(p)) continue; out.all++; out[bucketKey(p.bucket)]++; } }
     finally { f.bucket = keep; }
     return out;
   }
   // the funds in the universe (no search, no same-month): the grey lines of the chart
   function universeIds(A) {
     const D = A.data() || {}, f = A.filters() || {};
-    return allPeersRows(D.peers, {}, { passes: A.passes, ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, aumOf: A.aumOf }).filter(r => !r.taranis).map(r => r.id);
+    return allPeersRows(D.peers, {}, { passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, aumOf: A.aumOf }).filter(r => !r.taranis).map(r => r.id);
   }
   function download(name, text) {
     const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' })), download: name });
@@ -614,7 +631,8 @@
     injectCss();
     const focusId = document.activeElement && host.contains(document.activeElement) ? document.activeElement.id : null;
     empty(host); host.classList.add('pcm-root');
-    const redraw = () => renderAllPeers(host, A, ctx);
+    // 18 Dec 2026: every filter change redraws the chart below too (it drew the old bucket choice until the period changed)
+    const redraw = () => { renderAllPeers(host, A, ctx); repaintLines(); };
     const D = A.data() || {}, f = A.filters() || {}, T = A.taranis ? A.taranis() : {}, tMonth = taranisMonthOf(A);
     const max = CMP(A), narrow = typeof matchMedia === 'function' && matchMedia('(max-width:640px)').matches;
     const setF = (k, v) => A.setFilter(k, v);
@@ -667,20 +685,21 @@
       perBox.appendChild(coverageNote({ win, tc, detail, cls: 'pcm-pcov', onShorter: (to) => setPeriod(['custom', win.from, to]) }));
     }
     const frow = h('div', { class: 'pcm-frow' },
-      sel('pcm-style', 'Strategy', [['', 'All strategies']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
+      sel('pcm-style', 'Style', [['', 'All styles']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
+      ...groupSelects(A, sel, redraw),
       sel('pcm-aum', 'AUM', AUM_BANDS, AUM_BANDS.some(b => b[0] === aumNow) ? aumNow : '', (v) => { const [a, b] = v.split('..'); setF('aum', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }),
       h('label', { class: 'field find-field pcm-q', for: 'pcm-q' }, h('span', { class: 'find-lab' }, 'Search'), q),
       h('label', { class: 'pcm-check', for: 'pcm-same' }, same, 'Same YTD month as Taranis only' + (tMonth ? ' (' + monthLabel(tMonth) + ')' : ' (Taranis\'s month unknown)')),
       csvBtn);
     const axN = (f.ax || []).length;
-    const dirty = cur.length || (f.style || []).length || aumNow || axN;
+    const dirty = cur.length || (f.style || []).length || aumNow || axN || (f.ageo || []).length || (f.astrat || []).length;
     const meta = h('p', { class: 'pcm-meta', role: 'status' });
     const sum = h('p', { class: 'pcm-sum', id: 'pcm-sum', 'aria-live': 'polite' });
     host.appendChild(h('section', { class: 'card pcm-bar', 'aria-label': 'Peer universe' },
       h('div', { class: 'pa-fgroup' }, h('span', { class: 'find-lab' }, 'Categories (the same as Analytics)'), chips), perBox, frow,
       axN || dirty ? h('p', { class: 'pcm-meta' }, axN ? axN + ' fund' + (axN === 1 ? ' is' : 's are') + ' left out in Analytics and hidden here. ' : '',
         axN ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('ax', []); redraw(); } }, 'Include them again (also in Analytics)') : null,
-        dirty ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('ax', []); ST.q = ''; ST.same = false; redraw(); } }, 'Reset the filters') : null) : null));
+        dirty ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('ax', []); setF('ageo', []); setF('astrat', []); ST.q = ''; ST.same = false; redraw(); } }, 'Reset the filters') : null) : null));
     host.append(sum, meta);
 
     // ticked funds -> the detailed view
@@ -769,12 +788,12 @@
       if (keep) { const e = document.getElementById(keep); if (e) e.focus({ preventScroll: true }); }
     }
     function refresh(keepScroll) {
-      const all = allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: A.passes, ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, sameMonth: ST.same, q: ST.q, win, getSeries });
+      const all = allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, sameMonth: ST.same, q: ST.q, win, getSeries });
       rows = sortRows(all, ST.sort.key, ST.sort.dir); peerRows = rows.slice(1);
       table.setAttribute('aria-rowcount', String(rows.length + 1));
       const s = summary(rows, KEYS.includes(ST.sort.key) || pk.includes(ST.sort.key) ? ST.sort.key : pk.length ? 'ptot' : 'ytd');
       sum.textContent = s ? s.text : '';
-      const total = allPeersRows(D.peers, T, { passes: A.passes }).length - 1;
+      const total = allPeersRows(D.peers, T, { passes: (p) => A.passes(p) && (!A.isFundRep || A.isFundRep(p)) }).length - 1;
       empty(meta);
       meta.append(h('span', null, 'Showing ', h('b', null, String(peerRows.length)), ' of ' + total + ' funds, Taranis pinned at the top.'),
         h('span', null, '(± pp) = the fund minus Taranis; ', h('b', { style: 'color:var(--pcm-ahead)' }, 'green'), ': Taranis ahead, ', h('b', { style: 'color:var(--pcm-behind)' }, 'red'), ': Taranis behind.'));
@@ -800,7 +819,7 @@
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => paintBody(true));   // the real height once laid out
 
     // the footnote (A.footnote when the page has it)
-    const base = win ? allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: A.passes, ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, win, getSeries }) : [];
+    const base = win ? allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, win, getSeries }) : [];
     const bp = base.slice(1), nC = bp.filter(r => r.pkind.ptot === 'c').length, nR = bp.filter(r => r.pkind.ptot === 'r').length, t0 = base[0];
     const pnotes = win ? ['Measurement period: ' + spanOf(win) + ' (' + nOf(win.months, 'month') + '), the same choice as Analytics. Return over it for ' + (nC + nR) + ' of ' + bp.length + ' peers: '
       + nC + ' calculated (C) from every stored month, ' + nR + ' reported for exactly this period (R), ' + (bp.length - nC - nR) + ' N/A (a missing month, or no reported figure for exactly this period; the reason is on the cell).',
