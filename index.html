@@ -216,6 +216,7 @@ nav{
 @media (display-mode:standalone){
   nav{padding-top:env(safe-area-inset-top)}
   .head{padding-top:calc(22px + env(safe-area-inset-top))}
+  .theme-toggle{top:calc(22px + env(safe-area-inset-top))}
   #ask-bar{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 }
 .brand p{font-family:var(--font-body);font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--sky);opacity:.75;margin:0;text-align:left;padding-left:2px}
@@ -236,6 +237,13 @@ nav{
 .theme-pick{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:#7C979E}
 .theme-pick select{font:inherit;font-size:12px;color:#CBE2E7;background:rgba(87,192,214,.10);border:1px solid rgba(87,192,214,.28);border-radius:6px;padding:3px 6px;cursor:pointer}
 .theme-pick select option{color:#0E1113;background:#fff}
+/* The light / dark switch (theme.js, 16 Dec 2026): top right of the page header, on every page; the header keeps room for it. */
+main .head{padding-right:76px}
+.theme-toggle{position:absolute;top:22px;right:28px;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;padding:0;
+  color:var(--ink-2);background:var(--card);border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+.theme-toggle svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 main{
   overflow-y:auto;display:flex;flex-direction:column;
@@ -1104,7 +1112,8 @@ h4.grok-sec-h.grok-sec-gap{margin-top:24px}
   nav::-webkit-scrollbar{display:none}
   .navfoot{display:none}
   .gate-mark{width:100%}
-  .head{padding:16px 18px 12px} .head h2{font-size:24px}
+  .head{padding:16px 18px 12px} main .head{padding-right:64px} .head h2{font-size:24px}
+  .theme-toggle{top:16px;right:16px;width:38px;height:38px}
   .body,#ask-log,#ask-bar{padding-left:18px;padding-right:18px}
 
   /* A stored link is one long unbreakable word. Without this it pushes the
