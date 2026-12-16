@@ -250,20 +250,20 @@ test('an AUM range with one unit reads its left side in the next unit down when 
 test('Contacts: position and e-mail domain per person; only the domain, never the address; no free mail (schema-23)', async () => {
   const one = (rows) => book([{ name: 'S', rows }]).then(R.chooseSheet);
   const p = await one([['Firm Name', 'First Name', 'Last Name', 'Title', 'Email'],
-    ['Stifel', 'Alex', 'Edwards', 'Managing Director', 'alex.edwards@stifel.com'],
+    ['Northwind Securities', 'Sam', 'Rivera', 'Managing Director', 'sam.rivera@northwind-sec.com'],
     ['Phoenix-5 Ltd', 'Alex', 'How', 'CIO', 'alex@gmail.com'],
-    ['True North Advisors', 'Brian', 'Heider', null, 'not an address']]);
+    ['Harbor Point Advisors', 'Lee', 'Park', null, 'not an address']]);
   const c = R.contactsByRow(p.sheet, p.headerIndex, p.cols);
-  assert.deepEqual(c.get(2), { name: 'Alex Edwards', position: 'Managing Director', domain: 'stifel.com' });
+  assert.deepEqual(c.get(2), { name: 'Sam Rivera', position: 'Managing Director', domain: 'northwind-sec.com' });
   assert.deepEqual(c.get(3), { name: 'Alex How', position: 'CIO', domain: null });
-  assert.deepEqual(c.get(4), { name: 'Brian Heider', position: null, domain: null });
+  assert.deepEqual(c.get(4), { name: 'Lee Park', position: null, domain: null });
   assert.ok(!JSON.stringify([...c]).includes('@'), 'no e-mail address leaves the reader');
 });
 
 test('Contacts: "Contact Title" / "Contact Email" style headings are read too', async () => {
   const one = (rows) => book([{ name: 'S', rows }]).then(R.chooseSheet);
-  const p = await one([['Firm', 'Contact Name', 'Contact Title', 'Contact Email'], ['Stifel', 'Alex Edwards', 'Managing Director', 'aedwards@stifel.com']]);
-  assert.deepEqual(R.contactsByRow(p.sheet, p.headerIndex, p.cols).get(2), { name: 'Alex Edwards', position: 'Managing Director', domain: 'stifel.com' });
+  const p = await one([['Firm', 'Contact Name', 'Contact Title', 'Contact Email'], ['Northwind Securities', 'Sam Rivera', 'Managing Director', 'srivera@northwind-sec.com']]);
+  assert.deepEqual(R.contactsByRow(p.sheet, p.headerIndex, p.cols).get(2), { name: 'Sam Rivera', position: 'Managing Director', domain: 'northwind-sec.com' });
   const q = await one([['Firm Name', 'Full Name', 'Job Title', 'Email Address'], ['A Co', 'Jo Bloggs', 'CIO', 'jo@aco.com']]);
   assert.deepEqual(R.contactsByRow(q.sheet, q.headerIndex, q.cols).get(2), { name: 'Jo Bloggs', position: 'CIO', domain: 'aco.com' });
 });
