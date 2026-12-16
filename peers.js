@@ -42,14 +42,15 @@
     const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
       if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
     const opt = (t, query, key) => readAllRows(t, query, key, {}).catch(() => null);   // tables of later schemas: absent until applied
-    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months] = await Promise.all([
+    const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months, indices] = await Promise.all([
       q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
       q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
       q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
       q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc'),
       q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc'),
       opt('peer_bucket_suggestions', 'select=*&order=id.desc', 'peers.suggestions'),
-      opt('peer_metrics_history', 'select=peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc', 'peers.months')]);
+      opt('peer_metrics_history', 'select=peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc', 'peers.months'),
+      opt('peer_indices', 'select=*&order=period.desc', 'peers.indices')]);   // 16 Dec 2026: With Intelligence index figures (absent until set up)
     const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
     const byId = new Map(live.map(p => [p.id, p]));
     const set = Object.fromEntries((settings || []).map(s => [s.key, s.value]));
@@ -60,7 +61,7 @@
       benchUpdated: (bench || [])[0] ? bench[0].updated_at : null,
       suggestions: suggestions || [], suggestionsReady: suggestions !== null,
       openSuggestion: new Map((suggestions || []).filter(x => ['requested', 'suggested', 'uncertain'].includes(x.status)).map(x => [x.peer_id, x])),
-      months: monthsByPeer(months || []), monthsReady: months !== null };
+      months: monthsByPeer(months || []), monthsReady: months !== null, indices: indices || [], indicesReady: indices !== null };
   }
   // stored monthly returns of peers (peer_metrics_history, metric 'month'): the latest figure for each month
   function monthsByPeer(rows) {
@@ -167,35 +168,42 @@
   }
 
   // ---------------------------------------------------------------------------------------------------- header strip
+  // 16 Dec 2026 (Peers redesign): the tiles carry R (reported) or C (calculated); the monthly boxes sit beside a blue line of
+  // the compounded monthly returns; the drawdown has an "i" with its definition and its peak-to-trough months. The WI group
+  // ranks and the With Intelligence strategy label are no longer shown here (they stay stored in the benchmark row).
   function headerStrip() {
-    const b = DATA.bench && DATA.bench.data;
+    const b = DATA.bench && DATA.bench.data, OV = window.PeersOverview;
+    if (OV) OV.ensureCss();
     const box = el('section', { class: 'pz-strip', 'aria-label': 'Taranis Market Sentiment' });
     box.appendChild(el('div', { class: 'pz-strip-h' }, el('b', null, 'Taranis Market Sentiment'),
-      b ? el('span', { class: 'pz-muted' }, ' · benchmark ' + (DATA.bench.period || '')) : null));
+      b ? el('span', { class: 'pz-muted' }, ' · ' + monthName(String(DATA.bench.period || '').slice(0, 7))) : null,
+      b && OV ? el('span', { class: 'pz-rc-key' }, OV.tagRC('r'), ' reported ', OV.tagRC('c'), ' calculated from the monthly returns') : null));
     if (!b) { box.appendChild(el('p', { class: 'pz-muted' }, 'No benchmark stored yet.')); return box; }
-    const tiles = el('div', { class: 'pz-tiles' });
-    const tile = (k, v) => tiles.appendChild(el('div', { class: 'pz-tile' + (P.isNum(v) && Number(v) < 0 ? ' neg' : P.isNum(v) ? ' pos' : '') },
-      el('span', { class: 'pz-tile-k' }, k), el('span', { class: 'pz-tile-v' }, pct(v))));
     const T = taranis();
-    tile('Nov', T.values.nov); tile('Sep–Nov', T.values.sep_nov); tile('YTD', T.values.ytd);
-    if (P.isNum(T.values.max_dd)) tile('Max drawdown ' + T.year, T.values.max_dd);
+    const rc = (k) => (!OV ? null : k === 'max_dd' ? OV.tagRC('c', 'Calculated from the monthly returns') : P.isNum(b[k]) ? OV.tagRC('r', 'Reported figure') : P.isNum(T.values[k]) ? OV.tagRC('c', 'Calculated from the monthly returns') : null);
+    const tiles = el('div', { class: 'pz-tiles' });
+    const tile = (k, key, extra) => tiles.appendChild(el('div', { class: 'pz-tile' + (P.isNum(T.values[key]) && Number(T.values[key]) < 0 ? ' neg' : P.isNum(T.values[key]) ? ' pos' : '') },
+      el('span', { class: 'pz-tile-k' }, k, extra || null), el('span', { class: 'pz-tile-v' }, pct(T.values[key]), rc(key))));
+    tile('November', 'nov'); tile('Sep–Nov', 'sep_nov'); tile('YTD', 'ytd');
+    if (P.isNum(T.values.max_dd)) tile('Max drawdown ' + T.year, 'max_dd', OV ? OV.ddInfo(T) : null);
     tiles.appendChild(el('div', { class: 'pz-tile' }, el('span', { class: 'pz-tile-k' }, 'AuM'),
-      el('span', { class: 'pz-tile-v' }, P.fmtAumM(b.aum_m) + (b.aum_as_of ? ' (' + b.aum_as_of + ')' : ''))));
+      el('span', { class: 'pz-tile-v' }, P.fmtAumM(b.aum_m) + (b.aum_as_of ? ' (' + b.aum_as_of + ')' : ''), P.isNum(b.aum_m) && OV ? OV.tagRC('r', 'Reported figure') : null)));
     box.appendChild(tiles);
-    if (T.months.length) box.appendChild(el('div', { class: 'pz-months', role: 'list', 'aria-label': 'Taranis monthly returns' },
-      T.months.map(m => el('span', { class: 'pz-mon ' + (m.value < 0 ? 'neg' : 'pos'), role: 'listitem', title: monthName(m.period) + ': ' + P.fmtPct(m.value, 2) },
-        el('span', { class: 'pz-mon-k' }, MONTH_NAMES[Number(m.period.slice(5, 7)) - 1]), el('span', { class: 'pz-mon-v' }, P.fmtPct(m.value, 1))))));
-    const ranks = (b.ranks || []).filter(r => r && r.wi_grp && r.nov_rank && !/^n\/?a$/i.test(String(r.nov_rank)));   // a group with no funds has no rank
-    if (ranks.length) box.appendChild(el('p', { class: 'pz-ranks' }, 'November rank in each WI group: ',
-      ranks.map((r, i) => [i ? ' · ' : '', el('b', null, 'Group ' + r.wi_grp), ' ' + r.nov_rank]).flat()));
-    if (b.wi_label) box.appendChild(el('p', { class: 'pz-muted' }, 'With Intelligence still labels Taranis "' + b.wi_label + (b.wi_label_detail ? ' / ' + b.wi_label_detail : '') + '".'));
+    if (T.months.length) {
+      const months = el('div', { class: 'pz-months', role: 'list', 'aria-label': 'Taranis monthly returns (reported)' },
+        T.months.map(m => el('span', { class: 'pz-mon ' + (m.value < 0 ? 'neg' : 'pos'), role: 'listitem', title: monthName(m.period) + ': ' + P.fmtPct(m.value, 2) + ' (reported)' },
+          el('span', { class: 'pz-mon-k' }, MONTH_NAMES[Number(m.period.slice(5, 7)) - 1]), el('span', { class: 'pz-mon-v' }, P.fmtPct(m.value, 1)))));
+      const chart = OV ? OV.stripChart(T) : null;
+      box.appendChild(el('div', { class: 'pz-strip-perf' + (chart ? ' has-chart' : '') }, el('div', { class: 'pz-strip-mwrap' }, el('span', { class: 'pz-strip-sub' }, 'Monthly returns ', OV ? OV.tagRC('r', 'Reported monthly returns') : null), months), chart));
+    }
     return box;
   }
   function lastUpdated() {
     const r = DATA.runs[0];
-    return el('p', { class: 'pz-updated', role: 'status' }, r
-      ? 'Last updated ' + fmtDate(r.finished_at || r.started_at) + ' ' + new Date(r.finished_at || r.started_at).toTimeString().slice(0, 5) + ' by ' + ({ seed: 'the seed file', excel: 'an Excel import', n8n: 'the n8n workflow' }[r.source] || r.source)
-      : 'Not updated yet.');
+    if (!r) return el('p', { class: 'pz-updated', role: 'status' }, 'Not updated yet');
+    const t = new Date(r.finished_at || r.started_at), two = (n) => String(n).padStart(2, '0');
+    return el('p', { class: 'pz-updated', role: 'status' }, 'Last updated ' + two(t.getDate()) + '/' + two(t.getMonth() + 1) + '/' + t.getFullYear() + ' ' + two(t.getHours()) + ':' + two(t.getMinutes())
+      + ' · ' + ({ seed: 'Seed file', excel: 'Excel import', n8n: 'n8n workflow' }[r.source] || r.source));
   }
 
   // ---------------------------------------------------------------------------------------------------- table
@@ -556,7 +564,14 @@
   function footnote(foot) {
     const lines = C.footLines(foot, { taranisNote: TARANIS_FEE_NOTE, peerNote: PEER_FEE_NOTE });
     if (!lines.length) return null;
-    return el('div', { class: 'pz-foot', role: 'note' }, lines.map(l => el('div', { class: 'pz-foot-l' + (/^As at /.test(l) ? ' pz-foot-asat' : /^Source: /.test(l) ? ' pz-foot-src' : '') }, l)));
+    // 16 Dec 2026 (Peers redesign): the fee notes and the source sit in a small "i" tooltip; the as-at date and the caveats
+    // stay in view. The PNG export still prints every line.
+    const fee = new Set(['* ' + TARANIS_FEE_NOTE, '* ' + PEER_FEE_NOTE]);
+    const tipLines = lines.filter(l => fee.has(l) || /^Source: /.test(l)), shown = lines.filter(l => !tipLines.includes(l));
+    const id = 'pz-ft-' + Math.random().toString(36).slice(2, 9);
+    return el('div', { class: 'pz-foot', role: 'note' }, shown.map(l => el('div', { class: 'pz-foot-l' + (/^As at /.test(l) ? ' pz-foot-asat' : '') }, l)),
+      tipLines.length ? el('span', { class: 'pz-foot-i' }, el('button', { class: 'pz-foot-ib', type: 'button', 'aria-label': 'Source and fee basis', 'aria-describedby': id }, 'i'),
+        el('span', { class: 'pz-foot-tip', role: 'tooltip', id }, tipLines.map(l => el('span', { class: 'pz-foot-tl' + (/^Source: /.test(l) ? ' pz-foot-src' : '') }, l.replace(/^\* /, ''))))) : null);
   }
   // A wide table in a scrolling box: the first column stays in place, and "Scroll →" with a fade at the right edge shows
   // only while there is more to the right. Returns the wrapper to append; the table itself is unchanged.
@@ -1142,7 +1157,7 @@
       + '.pz-tile{display:flex;flex-direction:column;min-width:86px;padding:6px 10px;border-radius:8px;background:var(--paper,#F2F8F9)}'
       + '.pz-tile-k{font-size:11px;color:var(--ink-3,#64748b)}.pz-tile-v{font-weight:600;font-variant-numeric:tabular-nums}'
       + '.pz-tile.neg .pz-tile-v,.pz-table .neg{color:var(--bad,#b91c1c)}.pz-tile.pos .pz-tile-v,.pz-table .pos{color:var(--good,#15803d)}.pz-table .na{color:var(--ink-3,#64748b)}'
-      + '.pz-ranks{margin:8px 0 0;font-size:13px}.pz-muted{color:var(--ink-3,#64748b);font-size:12.5px}.pz-updated{font-size:12.5px;color:var(--ink-3,#64748b);margin:0 0 10px}'
+      + '.pz-ranks{margin:8px 0 0;font-size:13px}.pz-muted{color:var(--ink-3,#64748b);font-size:12.5px}.pz-updated{font-size:11px;font-style:normal;color:var(--ink-3,#64748b);margin:0 0 8px}'
       + '.pz-tabs{margin:0 0 10px;flex-wrap:wrap}.pz-filters{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}.pz-q input{width:100%}'
       + '.pz-facets{display:flex;flex-wrap:wrap;gap:6px}.pz-facet{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:4px 8px;background:var(--card,#fff)}'
       + '.pz-facet summary{cursor:pointer;font-size:13px}.pz-facet-list{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto;padding:6px 2px}'
@@ -1167,7 +1182,8 @@
       + '.pz-charts{display:grid;grid-template-columns:minmax(0,1000px);gap:14px}.pz-chart{margin:0}.pz-svg-holder{overflow-x:auto}.pz-svg-holder svg{width:100%;height:auto;max-width:920px;display:block}.pz-svg-holder [data-peer]{cursor:pointer}'
       + '.pz-review{display:flex;flex-direction:column;gap:10px}.pz-rv{border:1px solid var(--rule,#e2e8f0);border-radius:10px;padding:12px 14px;background:var(--card,#fff)}.pz-rv p{margin:4px 0}.pz-rv-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pz-preview{border:1px solid var(--rule,#e2e8f0);border-radius:8px;padding:10px 12px;margin-top:6px;background:var(--paper,#F2F8F9)}.pz-kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:2px 12px;margin:4px 0 8px;font-size:12.5px}.pz-kv dt{color:var(--ink-3,#64748b)}.pz-kv dd{margin:0;overflow-wrap:anywhere}.pz-warn{color:var(--signal,#946500);font-size:12.5px}.pz-rv-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 0;font-size:13px}.pz-h3{margin:16px 0 6px;font-size:15px}.pz-lk-broken{color:var(--bad,#b91c1c)}.pz-lk-error,.pz-lk-blocked{color:var(--signal,#946500)}.pz-lk-redirected{color:var(--ink-2,#334155)}.pz-url{max-width:360px;overflow-wrap:anywhere}.pz-rv-h{display:flex;gap:8px;align-items:center}.pz-sources{display:flex;flex-direction:column;gap:6px;padding-left:18px}'
       + '.pz-tms{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-tms textarea,.pz-prompt{width:100%}.pz-prompt{margin-top:8px;font-family:ui-monospace,monospace;font-size:12px}'
-      + '.pz-months{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.pz-mon{display:flex;flex-direction:column;align-items:center;min-width:46px;padding:3px 4px;border-radius:6px;background:var(--paper,#F2F8F9);font-variant-numeric:tabular-nums}'
+      + '.pz-strip-perf{display:grid;grid-template-columns:1fr;gap:10px 18px;margin-top:10px;align-items:start}.pz-strip-perf.has-chart{grid-template-columns:minmax(0,1fr) minmax(260px,420px)}.pz-strip-sub{display:block;font-size:11px;color:var(--ink-3,#64748b);margin-bottom:4px}.pz-rc-key{font-size:11px;color:var(--ink-3,#64748b);margin-left:10px}@media (max-width:760px){.pz-strip-perf.has-chart{grid-template-columns:1fr}}'
+      + '.pz-months{display:flex;flex-wrap:wrap;gap:4px;margin-top:0}.pz-mon{display:flex;flex-direction:column;align-items:center;min-width:46px;padding:3px 4px;border-radius:6px;background:var(--paper,#F2F8F9);font-variant-numeric:tabular-nums}'
       + '.pz-mon-k{font-size:10px;color:var(--ink-3,#64748b)}.pz-mon-v{font-size:12px;font-weight:600}.pz-mon.neg .pz-mon-v{color:var(--bad,#b91c1c)}.pz-mon.pos .pz-mon-v{color:var(--good,#15803d)}'
       + '.pz-link.src-link{display:inline-flex;align-items:center;gap:0}.pz-links .src-link{font-size:12.5px}.pz-fs{margin:0;padding-left:16px}'
       + '.pz-ctl{margin:4px 0 8px}.pz-pick{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}.pz-h3-0{margin-top:0}.pz-hits{display:flex;flex-direction:column;gap:2px}'
@@ -1182,7 +1198,10 @@
       + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bk-high:#34D399;--bk-medium:#38BDF8;--bk-low:#94A3B8;--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}}'
       + ':root[data-theme="dark"]{--bk-high:#34D399;--bk-medium:#38BDF8;--bk-low:#94A3B8;--chart-0:#94A3B8;--chart-1:#22B8CF;--chart-2:#7AA2FF;--chart-3:#A3ACB9;--chart-4:#4CC38A;--chart-5:#B197FC;--chart-6:#F06595}'
       + '.pz-figfoot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 16px;margin-top:6px}.pz-figfoot .pz-png{flex:none}'
-      + '.pz-foot{flex:1 1 260px;min-width:0;margin-left:auto;text-align:right;font-size:11.5px;line-height:1.45;font-style:italic;color:var(--ink-3,#4E6F78);overflow-wrap:anywhere;white-space:normal}'
+      + '.pz-foot{flex:1 1 260px;min-width:0;margin-left:auto;text-align:right;font-size:10.5px;line-height:1.4;color:var(--ink-3,#4E6F78);overflow-wrap:anywhere;white-space:normal}'
+      + '.pz-foot-i{position:relative;display:inline-flex;margin-left:4px;vertical-align:middle}.pz-foot-ib{width:15px;height:15px;border-radius:50%;border:1px solid var(--ink-3,#64748b);background:none;color:var(--ink-3,#64748b);font:600 9.5px/13px Georgia,serif;font-style:italic;padding:0;cursor:help}'
+      + '.pz-foot-tip{display:none;position:absolute;z-index:50;right:0;bottom:calc(100% + 6px);width:min(320px,80vw);background:var(--ink,#0f172a);color:var(--card,#fff);font-size:11px;line-height:1.45;padding:7px 9px;border-radius:6px;text-align:left}'
+      + '.pz-foot-i:hover .pz-foot-tip,.pz-foot-ib:focus+.pz-foot-tip{display:block}.pz-foot-tl{display:block;margin:2px 0}'
       + '.pz-foot-l{max-width:100%}.pz-card-foot{display:flex;justify-content:flex-end;margin-top:6px}'
       + '.pz-scrollx{position:relative}.pz-scrollx .pz-scroll{max-width:100%;overflow:auto}'
       + '.pz-scroll-hint{display:none;position:absolute;right:1px;top:1px;bottom:1px;width:72px;align-items:flex-start;justify-content:flex-end;padding:9px 8px 0 0;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;border-radius:0 10px 10px 0;background:linear-gradient(to right,color-mix(in srgb,var(--card,#fff) 0%,transparent),var(--card,#fff) 70%);z-index:3}'

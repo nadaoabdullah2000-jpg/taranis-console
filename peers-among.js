@@ -83,8 +83,12 @@
   // o: { tv (Taranis's values), bench (benchmark row data), period (benchmark period), peers, bases (Taranis's bases) }
   function rows(o) {
     const P = getCore() || {}, peers = o.peers || [], tv = o.tv || {}, bench = o.bench || {}, bases = o.bases || {};
+    const month = toMonth(o.period);
     return measures(o.period).map(m => {
-      const vals = peers.map(p => p[m.key]), have = vals.filter(isNum).length;
+      // same period (16 Dec 2026): with o.periodOf, a peer's YTD counts only when it runs to Taranis's reporting month
+      const same = m.key === 'ytd' && o.periodOf && month ? peers.filter(p => !isNum(p.ytd) || o.periodOf(p, 'ytd') === month) : peers;
+      const otherMonth = peers.length - same.length;
+      const vals = same.map(p => p[m.key]), have = vals.filter(isNum).length;
       const t = isNum(tv[m.key]) ? Number(tv[m.key]) : null;
       const med = P.median ? P.median(vals) : null, rank = P.rankAmong ? P.rankAmong(t, vals) : null;
       const kind = kindOf(m.key, bench, t), g = gap(t, med, m.drawdown), st = standing(t, vals), pos = position(t, vals, rank);
@@ -94,7 +98,8 @@
         rank: !rank ? (t === null ? 'Not available: Taranis has no figure.' : 'Not available: no peer has this figure.') : null };
       const tTitle = t === null ? why.t : kind === 'r' ? (m.key === 'ytd' ? 'Stated YTD' + (bases.ytd ? ' (' + bases.ytd + ')' : '') : 'Reported (stated) figure')
         : m.key === 'max_dd' ? 'Calculated from the monthly returns' + (bases.max_dd ? ': ' + bases.max_dd : '') : 'Calculated from the monthly returns';
-      return { key: m.key, label: m.label, drawdown: !!m.drawdown, t, kind, tText: fmtPct(t), tTitle, med, medText: fmtPct(med), gap: g, gapText: g ? fmtPp(g.pp) : null,
+      return { key: m.key, label: m.label, drawdown: !!m.drawdown, t, kind, tText: fmtPct(t), tTitle, med, medText: fmtPct(med), gap: g, gapText: g ? fmtPp(g.pp) : null, otherMonth,
+        missing: same.length - have,
         rank, rankText: rank ? rank.rank + ' / ' + rank.of : null, have, standing: st, position: pos, why,
         tip: t === null ? null : 'Taranis: ' + fmtPct(t) + ' · Median: ' + (fmtPct(med) || 'N/A') + ' · Percentile: ' + (st ? st.percentile : 'N/A') };
     });
@@ -104,78 +109,56 @@
     'Percentile 100 = best; Q1 = top quarter … Q4 = bottom quarter. Gap = Taranis minus the peer median, in percentage points: + is better for Taranis.'];
 
   // ---- the card (browser) -------------------------------------------------------------------------------------------------------
+  // 16 Dec 2026 (Peers redesign): five plain columns (Taranis, peer median, difference, rank, position); the R / C source, the
+  // percentile and who was left out are in each cell's tooltip. YTD compares only funds whose YTD runs to the same month.
+  // peers: the funds in view on the Overview (de-duplicated, narrowed by the selection).
   function renderAmongCard(host, A, peers) {
-    const T = A.taranis(), d = A.data() || {}, bench = (d.bench && d.bench.data) || {};
-    const rs = rows({ tv: T.values, bench, period: d.bench && d.bench.period, peers, bases: T.bases });
+    const T = A.taranis(), d = A.data() || {}, bench = (d.bench && d.bench.data) || {}, S = (typeof self !== 'undefined' && self.PeersStats) || null;
+    const periodOf = S && S.figurePeriod ? (p, k) => S.figurePeriod(p, k) : null;
+    const rs = rows({ tv: T.values, bench, period: d.bench && d.bench.period, peers, bases: T.bases, periodOf });
     const NA = (why) => el('abbr', { class: 'pz-am-na', title: why, tabindex: '0' }, 'N/A');
-    const tag = (k) => (k ? el('abbr', { class: 'pa-tag pa-' + k, title: k === 'r' ? 'Reported (stated figure)' : 'Calculated from the monthly returns' }, k === 'r' ? 'R' : 'C') : null);
-    const chip = (st) => (st ? el('span', { class: 'pz-am-q pz-am-q' + st.quartile, title: 'Quartile ' + st.quartile + ' of 4 (Q1 = top quarter), percentile ' + st.percentile + ' (100 = best)' }, 'Q' + st.quartile) : null);
-    const pct = (x) => (Math.max(0, Math.min(1, x)) * 100).toFixed(1) + '%';
-    const bar = (r) => {
-      const p = r.position;
-      if (!p) return NA(r.why.t || r.why.med || 'Not available: no peer has this figure.');
-      const label = r.label + ': Taranis ' + r.tText + (p.mode === 'range' ? ', peer median ' + r.medText + ', peer range ' + fmtPct(p.q.min) + ' to ' + fmtPct(p.q.max) + ', middle half ' + fmtPct(p.q.q1) + ' to ' + fmtPct(p.q.q3)
-        : ', placed by rank ' + r.rankText) + (r.standing ? ', percentile ' + r.standing.percentile + ', quartile ' + r.standing.quartile : '');
-      const kids = p.mode === 'range'
-        ? [el('span', { class: 'pz-am-track', style: 'left:' + pct(p.track[0]) + ';width:' + pct(p.track[1] - p.track[0]) }),
-          el('span', { class: 'pz-am-band', style: 'left:' + pct(p.band[0]) + ';width:' + pct(p.band[1] - p.band[0]) }),
-          el('span', { class: 'pz-am-med', style: 'left:' + pct(p.median) })]
-        : [el('span', { class: 'pz-am-track', style: 'left:0;width:100%' })];
-      kids.push(el('span', { class: 'pz-am-dot', style: 'left:' + pct(p.dot) }));
-      return el('div', { class: 'pz-am-pos' },
-        el('span', { class: 'pz-am-bar', role: 'img', tabindex: '0', 'aria-label': label }, kids, el('span', { class: 'pz-am-tip', role: 'tooltip' }, r.tip)),
-        p.mode === 'rank' ? el('span', { class: 'pz-am-byrank' }, 'by rank') : null);
-    };
-    const gapCell = (r) => {
-      if (!r.gap) return el('td', { class: 'num' }, NA(r.why.t || r.why.med));
-      const v = r.gap.verdict, arrow = v === 'better' ? '▲' : v === 'worse' ? '▼' : '=';
-      return el('td', { class: 'num pz-am-gap pz-am-' + v }, el('span', { class: 'pz-am-pp' }, r.gapText), el('span', { class: 'pz-am-verdict' }, arrow + ' ' + v));
-    };
-    const tbody = el('tbody', null, rs.map(r => el('tr', null,
-      el('th', { scope: 'row' }, r.label),
-      el('td', { class: 'num pz-am-t' }, r.tText ? [el('span', { title: r.tTitle }, r.tText), tag(r.kind)] : NA(r.why.t)),
-      el('td', { class: 'num' }, r.medText ? el('span', { title: 'Median of the ' + r.have + ' peers with a figure' }, r.medText) : NA(r.why.med)),
-      gapCell(r),
-      el('td', { class: 'num pz-am-rank' }, r.rankText ? [el('span', null, r.rankText), el('span', { class: 'pz-am-cap' }, 'of funds with a figure'), el('span', { class: 'pz-am-qm' }, chip(r.standing))] : NA(r.why.rank)),
-      el('td', { class: 'pz-am-pcol' }, bar(r)))));
-    const info = el('span', { class: 'pz-am-info' }, el('button', { class: 'pz-am-ib', type: 'button', 'aria-label': 'How to read this table', 'aria-describedby': 'pz-am-foot' }, 'ⓘ'),
-      el('span', { class: 'pz-am-tip pz-am-foot', role: 'tooltip', id: 'pz-am-foot' }, FOOT.map(t => el('span', { class: 'pz-am-fl' }, t))));
+    const srcWord = (r) => (r.kind === 'r' ? 'Reported figure' : r.kind === 'c' ? 'Calculated from the monthly returns' : '');
+    const tbody = el('tbody', null, rs.map(r => {
+      const left = [r.missing ? r.missing + ' without a figure' : null, r.otherMonth ? r.otherMonth + ' with a YTD to another month' : null].filter(Boolean);
+      const v = r.gap && r.gap.verdict;
+      const posText = !r.gap ? null : v === 'equal' ? 'At the median' : v === 'better' ? 'Ahead of median' : 'Behind median';
+      return el('tr', null,
+        el('th', { scope: 'row' }, r.label),
+        el('td', { class: 'num pz-am-t' }, r.tText ? el('span', { title: r.tTitle + (r.kind ? ' (' + srcWord(r) + ')' : '') }, r.tText) : NA(r.why.t)),
+        el('td', { class: 'num' }, r.medText ? el('span', { title: 'Median of the ' + r.have + ' funds with a figure' + (left.length ? '; left out: ' + left.join(', ') : '') }, r.medText) : NA(r.why.med)),
+        el('td', { class: 'num pz-am-gap' + (v ? ' pz-am-' + v : '') }, r.gapText ? el('span', { title: 'Taranis minus the peer median, in percentage points' + (r.drawdown ? ' (for drawdown, + = a smaller fall)' : '') }, r.gapText) : NA(r.why.t || r.why.med)),
+        el('td', { class: 'pz-am-rank' }, r.rank ? el('span', { title: (r.standing ? 'Percentile ' + r.standing.percentile + ' (100 = best). ' : '') + 'Rank 1 = best' + (r.drawdown ? ' (the smallest fall)' : '') + '. Taranis is counted in the total.' },
+          'Rank ' + r.rank.rank + ' of ' + r.rank.of, el('span', { class: 'pz-am-cap' }, ' funds with a figure')) : NA(r.why.rank)),
+        el('td', { class: 'pz-am-pos2' }, posText ? el('span', { class: 'pz-am-verdict pz-am-' + v }, (v === 'better' ? '▲ ' : v === 'worse' ? '▼ ' : '= ') + posText) : NA(r.why.t || r.why.med)));
+    }));
+    const wrapT = (t) => (A.scrollTable ? A.scrollTable(t) : t);   // narrow screens: the table scrolls, the measure column stays
+    const info = (window.PeersOverview && window.PeersOverview.infoTip) ? window.PeersOverview.infoTip('How to read this table', FOOT2) : null;
     host.append(
       el('h3', { class: 'pz-h3 pz-h3-0 pz-am-h' }, 'Taranis among the peers', info),
-      el('p', { class: 'pz-muted pz-am-sub' }, 'Taranis vs the peer set · rank 1 = best'),
-      el('table', { class: 'pz-table pz-mini pz-am' },
-        el('caption', { class: 'pz-am-cap0' }, 'Taranis against the peer median, with its rank and position among the peers with a figure'),
-        el('thead', null, el('tr', null, [['Measure'], ['Taranis', 'num'], ['Peer median', 'num'], ['Gap vs median', 'num'], ['Rank', 'num'], ['Position', 'pz-am-pcol']]
-          .map(([h, c]) => el('th', { scope: 'col', class: c || null }, h)))), tbody),
-      el('div', { class: 'pz-rv-actions pz-am-act' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
-        el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts')));
+      wrapT(el('table', { class: 'pz-table pz-mini pz-am' },
+        el('caption', { class: 'pz-am-cap0' }, 'Taranis against the peer median, with its rank among the funds with a figure'),
+        el('thead', null, el('tr', null, [['Measure'], ['Taranis', 'num'], ['Peer median', 'num'], ['Difference', 'num'], ['Rank'], ['Position']]
+          .map(([h, c]) => el('th', { scope: 'col', class: c || null }, h)))), tbody)),
+      el('div', { class: 'pz-rv-actions pz-am-act' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis')));
     if (!document.getElementById('pz-am-css')) {
       const css = el('style', { id: 'pz-am-css' });
-      css.textContent = '.pz-am-h{display:flex;align-items:center;gap:6px}.pz-am-sub{margin:2px 0 8px;font-size:12.5px}'
-        + '.pz-am{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.pz-am-cap0{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
-        + '.pz-am thead th{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b);background:none;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 5px;line-height:1.2}'
-        + '.pz-am{table-layout:auto}.pz-am tbody th,.pz-am tbody td{padding:9px 5px;border-bottom:1px solid var(--rule,#e2e8f0);vertical-align:middle;background:none}.pz-table.pz-am tbody tr:nth-child(n)>td,.pz-table.pz-am tbody tr:nth-child(n)>th{background:none;border-bottom:1px solid var(--rule,#e2e8f0)}.pz-table.pz-am tbody tr:nth-child(n):hover>td,.pz-table.pz-am tbody tr:nth-child(n):hover>th{background:color-mix(in srgb,var(--ink-2,#334155) 5%,var(--card,#fff))}'
-        + '.pz-am .num{text-align:right;white-space:nowrap}.pz-am-t>span:first-child{font-weight:700}'
-        + '.pz-am-gap{line-height:1.25}.pz-am-pp{display:block}.pz-am-verdict{display:block;font-size:11px}.pz-am-better{color:var(--good,#15803d)}.pz-am-worse{color:var(--bad,#b91c1c)}.pz-am-equal{color:var(--ink-3,#64748b)}'
-        + '.pz-am-rank{line-height:1.25}.pz-am-cap{display:block;font-size:10px;color:var(--ink-3,#64748b);white-space:nowrap}.pz-am-qm{display:block;margin-top:3px}.pz-am tbody th[scope=row]{min-width:0;white-space:normal}'
-        + '.pz-am-na{text-decoration:none;border-bottom:1px dotted currentColor;color:var(--ink-3,#64748b);cursor:help}'
-        + '.pz-am-pcol{width:30%;min-width:90px}.pz-am-pos{display:flex;align-items:center;gap:8px}'
-        + '.pz-am-bar{position:relative;flex:1;height:18px;min-width:70px;outline-offset:2px}.pz-am-bar>span:not(.pz-am-tip){position:absolute;top:50%;transform:translateY(-50%)}'
-        + '.pz-am-track{height:6px;border-radius:3px;background:var(--rule,#e2e8f0)}.pz-am-band{height:6px;border-radius:3px;background:var(--ink-3,#64748b);opacity:.55}'
-        + '.pz-am-med{width:2px;height:14px;margin-left:-1px;background:var(--ink,#0f172a)}'
-        + '.pz-am-dot{width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:var(--pc-taranis,#D97706);border:2px solid var(--card,#fff);box-shadow:0 0 0 1px var(--pc-taranis,#D97706)}'
-        + '.pz-am-byrank{font-size:10.5px;color:var(--ink-3,#64748b);white-space:nowrap}'
-        + '.pz-am-q{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}'
-        + '.pz-am-q1{color:var(--good,#15803d)}.pz-am-q2{color:var(--accent,#0e7490)}.pz-am-q3{color:var(--ink-3,#64748b)}.pz-am-q4{color:var(--bad,#b91c1c)}'
-        + '.pz-am-info{position:relative;display:inline-flex}.pz-am-ib{border:0;background:none;padding:0 2px;font:inherit;font-size:15px;line-height:1;color:var(--ink-3,#64748b);cursor:help}'
-        + '.pz-am-tip{display:none;position:absolute;z-index:30;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);background:var(--ink,#0f172a);color:var(--card,#fff);font-size:11.5px;font-weight:400;line-height:1.4;padding:6px 8px;border-radius:6px;white-space:nowrap;pointer-events:none;text-transform:none;letter-spacing:0}'
-        + '.pz-am-bar .pz-am-tip{left:auto;right:0;transform:none;white-space:normal;width:max-content;max-width:230px}.pz-am-bar:hover .pz-am-tip,.pz-am-bar:focus .pz-am-tip{display:block}.pz-am-info:hover .pz-am-tip,.pz-am-ib:focus+.pz-am-tip{display:block}'
-        + '.pz-am-foot{left:0;transform:none;top:calc(100% + 6px);bottom:auto;white-space:normal;width:min(340px,80vw)}.pz-am-fl{display:block;margin:2px 0}'
-        + '.pz-am-act{justify-content:flex-end}'
-        + '@media (max-width:640px){.pz-am .pz-am-pcol{display:none}.pz-am tbody th,.pz-am tbody td{padding:8px 3px}.pz-am thead th{padding:6px 3px}.pz-am-cap{white-space:normal}.pz-am-verdict{font-size:10.5px}}';
+      css.textContent = '.pz-am-h{display:flex;align-items:center;gap:6px}'
+        + '.pz-am{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}.pz-am-cap0{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
+        + '.pz-am thead th{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b);background:none;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 6px;line-height:1.2;text-align:left}.pz-am thead th.num{text-align:right}'
+        + '.pz-am tbody th,.pz-am tbody td{padding:8px 6px;border-bottom:1px solid var(--rule,#e2e8f0);vertical-align:middle;background:none}.pz-table.pz-am tbody tr:nth-child(n)>td,.pz-table.pz-am tbody tr:nth-child(n)>th{background:none;border-bottom:1px solid var(--rule,#e2e8f0)}'
+        + '.pz-am .num{text-align:right;white-space:nowrap}.pz-am-t>span{font-weight:700;color:var(--pc-taranis,#D97706)}.pz-am tbody th[scope=row]{font-weight:600;white-space:nowrap}'
+        + '.pz-am-better{color:var(--good,#15803d)}.pz-am-worse{color:var(--bad,#b91c1c)}.pz-am-equal{color:var(--ink-3,#64748b)}.pz-am-verdict{font-size:12px;font-weight:600;white-space:nowrap}'
+        + '.pz-am-rank{white-space:nowrap}.pz-am-cap{color:var(--ink-3,#64748b);font-size:11.5px}.pz-am [title]{cursor:help}'
+        + '.pz-am-na{text-decoration:none;border-bottom:1px dotted currentColor;color:var(--ink-3,#64748b);cursor:help}.pz-am-act{justify-content:flex-end;margin-top:8px}'
+        + '@media (max-width:640px){.pz-am{font-size:12px}.pz-am tbody th,.pz-am tbody td{padding:7px 3px}.pz-am thead th{padding:6px 3px}.pz-am-cap{display:none}.pz-am tbody th[scope=row]{white-space:normal}}';
       document.head.appendChild(css);
     }
   }
+  const FOOT2 = ['Same period: every row compares Taranis with the peers for the same months. YTD uses only funds whose YTD runs to Taranis\'s reporting month.',
+    'Funds without a figure are left out of the median and the rank; a missing figure is never read as zero.',
+    'Rank 1 = best; for drawdown, the smallest fall. "of N" counts Taranis and the funds with a figure.',
+    'Taranis\'s drawdown is calculated from its monthly returns for the year; the peers\' drawdowns are as reported.',
+    'Hover a value for its source (reported or calculated) and who was left out.'];
 
-  return { MINUS, MIN_RANGE, signed, fmtPct, fmtPp, measures, kindOf, gap, quartiles, standing, position, rows, FOOT, renderAmongCard };
+  return { MINUS, MIN_RANGE, signed, fmtPct, fmtPp, measures, kindOf, gap, quartiles, standing, position, rows, FOOT, FOOT2, renderAmongCard };
 });

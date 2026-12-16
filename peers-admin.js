@@ -37,25 +37,44 @@
   const fundBtn = (p) => el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name);
 
   // ================================================================================================ Overview
+  // 16 Dec 2026 (Peers redesign): one universe for the whole tab, the active funds counted once each (peers-overview.js), narrowed
+  // in place by the selection bar (All funds / High / Medium / Low / Not classified / chosen funds; kept in the URL as "ov").
+  // Every tile, card and chart below is drawn from that same list; nothing switches tab except the explicit action buttons.
+  const OVST = { index: null };
   function drawOverview(host) {
-    const d = D(), peers = d.peers, active = peers.filter(p => String(p.status || 'active') === 'active');
-    const T = A.taranis();
-    const byB = (b) => peers.filter(p => (b ? p.bucket === b : !p.bucket)).length;
-    const toCheck = peers.filter(p => O.issuesOf(p, issueCtx()).some(i => i.key === 'bucket_check')).length;
+    const OV = window.PeersOverview, d = D();
+    if (!OV) return drawOverviewPlain(host);
+    OV.ensureCss();
+    const redraw = () => { const y = window.scrollY; host.replaceChildren(); drawOverview(host); window.scrollTo(0, y); };
+    const U = OV.universe(d.peers, A.filters().ov, A.aumOf);
+    const list = U.list, T = A.taranis();
+    const month = String((d.bench && d.bench.period) || '').slice(0, 7);
+    const S = window.PeersStats, periodOf = S && S.figurePeriod ? (p, k) => S.figurePeriod(p, k) : null;
+    OV.renderSelectionBar(host, A, U, (ov) => { A.setFilter('ov', ov.length ? ov : []); redraw(); });
+    OV.renderDuplicates(host, A, U);
+
+    const byB = (b) => list.filter(p => (b ? p.bucket === b : !p.bucket)).length;
+    const cov = OV.coverage(list, month, periodOf);
+    const toCheck = list.filter(p => O.issuesOf(p, issueCtx()).some(i => i.key === 'bucket_check')).length;
     const grokReview = d.suggestions.filter(s => s.status === 'suggested' || s.status === 'uncertain').length;
-    const withIssues = peers.filter(p => O.issuesOf(p, issueCtx()).length).length;
+    const withIssues = list.filter(p => O.issuesOf(p, issueCtx()).length).length;
+    const pick = (b) => () => { A.setFilter('ov', [b]); redraw(); };
+    const share = (n) => (list.length ? Math.round(n / list.length * 100) + '% of ' + list.length : '');
     host.appendChild(el('div', { class: 'pz-tiles pz-kpis' },
-      tile('Peer funds', String(peers.length), { sub: active.length + ' active', onclick: () => A.openTab('table', { status: [], bucket: [], issue: [] }) }),
-      ...BUCKETS.map(b => tile(b, String(byB(b)), { cls: 'pz-kpi-' + b.toLowerCase(), sub: 'bucket', onclick: () => A.openTab('table', { bucket: [b], issue: [] }), title: A.bucketDef(b) })),
-      tile('Not classified', String(byB(null)), { onclick: () => A.openTab('classify', { cls: ['unclassified'] }) }),
-      tile('Classification to check', String(toCheck), { cls: toCheck ? 'warn' : '', onclick: () => A.openTab('classify', { cls: ['check'] }) }),
+      tile('Funds in view', String(list.length), { sub: U.records + ' active records' + (U.left.duplicate ? ', ' + U.left.duplicate + ' duplicate' + (U.left.duplicate === 1 ? '' : 's') + ' counted once' : '') }),
+      ...BUCKETS.map(b => tile(b, String(byB(b)), { cls: 'pz-kpi-' + b.toLowerCase(), sub: 'show only ' + b, onclick: pick(b), title: A.bucketDef(b) })),
+      tile('Not classified', String(byB(null)), { sub: 'show only these', onclick: pick('n/a') }),
+      tile('With November', String(cov.nov), { sub: share(cov.nov) }),
+      tile('YTD to ' + OV.monthLabel(month), String(cov.ytdSame), { sub: cov.ytdOther + cov.ytdUnknown ? (cov.ytdOther + cov.ytdUnknown) + ' more to other months' : 'all YTDs to this month', title: 'Funds whose YTD runs to the same month as Taranis\'s' }),
+      tile('No performance figure', String(cov.none), { sub: share(cov.none) }),
+      tile('Classification to check', String(toCheck), { cls: toCheck ? 'warn' : '', sub: 'open review', onclick: () => A.openTab('classify', { cls: ['check'] }) }),
       tile('Grok Bot suggestions', String(grokReview), { sub: 'to review', onclick: () => A.openTab('classify', { cls: ['grok'] }) }),
-      tile('Funds with data issues', String(withIssues), { onclick: () => A.openTab('quality') })));
+      tile('Funds with data issues', String(withIssues), { sub: 'open data quality', onclick: () => A.openTab('quality') })));
 
     const grid = el('div', { class: 'pz-ov-grid' });
-    // classification mix
+    // classification mix of the funds in view
     const mix = BUCKETS.map(b => [b, byB(b)]).concat([['Not classified', byB(null)]]);
-    const total = peers.length || 1;
+    const total = list.length || 1;
     grid.appendChild(section('Classification',
       el('div', { class: 'pz-stack', role: 'img', 'aria-label': mix.map(([k, n]) => k + ' ' + n).join(', ') },
         mix.map(([k, n]) => n ? el('span', { class: 'pz-stack-seg pz-bk-' + (k === 'Not classified' ? 'none' : k.toLowerCase()), style: 'flex:' + n, title: k + ': ' + n }) : null)),
@@ -63,48 +82,46 @@
         el('dd', null, n + ' (' + Math.round(n / total * 100) + '%)' + (k !== 'Not classified' ? ' · ' + A.bucketDef(k) : ' · no bucket yet'))]).flat()),
       el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('classify', { cls: ['check'] }) }, 'Review classifications')));
 
-    // Taranis among the peers (17 Dec 2026: drawn by peers-among.js from the same values; the table below is the fallback)
-    if (window.PeersAmong) { const box = el('section', { class: 'card pz-sec pz-am-card' }); grid.appendChild(box); window.PeersAmong.renderAmongCard(box, A, peers); }
-    else {
-    const tv = T.values, ranks = [['nov', 'November'], ['sep_nov', 'Sep–Nov'], ['ytd', 'YTD'], ['max_dd', 'Max drawdown']].map(([k, l]) => {
-      const r = P.rankAmong(tv[k], peers.map(p => p[k])), med = P.median(peers.map(p => p[k]));
-      return el('tr', null, el('th', { scope: 'row' }, l), el('td', { class: 'num' }, pctOr(tv[k])), el('td', { class: 'num' }, pctOr(med)),
-        el('td', { class: 'num' }, r ? r.rank + ' of ' + r.of : NA));
-    });
-    grid.appendChild(section('Taranis among the peers',
-      el('table', { class: 'pz-table pz-mini' }, el('thead', null, el('tr', null, ['', 'Taranis', 'Peer median', 'Rank'].map(h => el('th', { scope: 'col', class: h && h !== 'Rank' ? 'num' : null }, h)))), el('tbody', null, ranks)),
-      el('p', { class: 'pz-muted' }, 'Rank 1 is the best return (for drawdown, the smallest fall). Funds without a figure are left out of the rank. Taranis\'s YTD is the stated figure; its drawdown comes from the monthly returns.'),
-      el('div', { class: 'pz-rv-actions' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis'),
-        el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('charts') }, 'Open charts'))));
-    }
+    if (window.PeersAmong) { const box = el('section', { class: 'card pz-sec pz-am-card' }); grid.appendChild(box); window.PeersAmong.renderAmongCard(box, A, list); }
+    if (window.PeersYtd) { const box = el('section', { class: 'card pz-sec pz-ytd-card' }); grid.appendChild(box); window.PeersYtd.renderYtdCard(box, A, list); }
+    // index benchmarking: below the YTD heatmap, above AuM (structure only until index figures are stored)
+    { const box = el('section', { class: 'card pz-sec pov-idx-card' }); grid.appendChild(box);
+      OV.renderIndexCard(box, A, list, { index: OVST.index, onIndex: (k) => { OVST.index = k; redraw(); } }); }
+    if (window.PeersAum) { const box = el('section', { class: 'card pz-sec pz-aum-card' }); grid.appendChild(box); window.PeersAum.renderAumCard(box, A, list); }
 
-    // YTD ranking (16 Dec 2026): peers-ytd.js draws the card and the YTD heatmap
-    if (window.PeersYtd) { const box = el('section', { class: 'card pz-sec pz-ytd-card' }); grid.appendChild(box); window.PeersYtd.renderYtdCard(box, A); }
-
-    // AuM (16 Dec 2026): band card + per-fund AUM heatmap, drawn by peers-aum.js on the shared tile component
-    if (window.PeersAum) { const box = el('section', { class: 'card pz-sec pz-aum-card' }); grid.appendChild(box); window.PeersAum.renderAumCard(box, A); }
-
-    // coverage
-    const cov = O.coverage(peers);
-    grid.appendChild(section('Data coverage',
-      el('div', { class: 'pz-bars' }, cov.map(c => el('div', { class: 'pz-barrow' }, el('span', { class: 'pz-barlab' }, c.label),
-        el('span', { class: 'pz-bartrack', role: 'img', 'aria-label': c.label + ': ' + c.filled + ' of ' + c.of }, el('span', { class: 'pz-barfill' + (c.share < 0.5 ? ' low' : ''), style: 'width:' + Math.round((c.share || 0) * 100) + '%' })),
-        el('span', { class: 'num' }, Math.round((c.share || 0) * 100) + '%')))),
-      el('p', { class: 'pz-muted' }, 'Share of the ' + peers.length + ' funds where the information is stored. The rest is missing, shown as "Not available", never as zero.'),
-      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('quality') }, 'Open data quality')));
-
-    // last updates
+    // data coverage and last updates: secondary, compact
+    const rows = O.coverage(list);
+    const months = [...cov.otherMonths.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([m, n]) => OV.monthLabel(m) + ' ' + n).join(', ');
     const run = d.runs[0], lastLink = [...d.links.values()].map(c => c.checked_at).filter(Boolean).sort().pop();
     const lastSug = d.suggestions.map(s => s.answered_at).filter(Boolean).sort().pop();
-    const lastPeer = peers.map(p => p.updated_at).filter(Boolean).sort().pop();
+    const lastPeer = list.map(p => p.updated_at).filter(Boolean).sort().pop();
     const when = (v) => (v ? fmtDate(v) : 'Never');
-    grid.appendChild(section('Last updates', el('dl', { class: 'pz-kv' },
-      el('dt', null, 'Last import'), el('dd', null, run ? when(run.finished_at || run.started_at) + ' · ' + ({ seed: 'seed file', excel: 'Excel import', n8n: 'n8n workflow' }[run.source] || run.source) + ' · ' + (run.inserted || 0) + ' added, ' + (run.updated || 0) + ' updated' : 'Never'),
+    grid.appendChild(el('section', { class: 'card pz-sec pz-sec-minor' }, el('h3', { class: 'pz-h4' }, 'Data coverage'),
+      el('div', { class: 'pz-bars pz-bars-sm' }, rows.map(c => el('div', { class: 'pz-barrow' }, el('span', { class: 'pz-barlab' }, c.label),
+        el('span', { class: 'pz-bartrack', role: 'img', 'aria-label': c.label + ': ' + c.filled + ' of ' + c.of }, el('span', { class: 'pz-barfill' + (c.share < 0.5 ? ' low' : ''), style: 'width:' + Math.round((c.share || 0) * 100) + '%' })),
+        el('span', { class: 'num' }, c.filled + ' / ' + c.of)))),
+      el('p', { class: 'pz-minor' }, 'Of the ' + list.length + ' funds in view. Missing information shows as "Not available", never as zero. '
+        + 'YTD: ' + cov.ytdSame + ' to ' + OV.monthLabel(month) + (months ? '; to other months: ' + months : '') + (cov.ytdUnknown ? '; ' + cov.ytdUnknown + ' with no month stated' : '') + '.'),
+      el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => A.openTab('quality') }, 'Open data quality')));
+    grid.appendChild(el('section', { class: 'card pz-sec pz-sec-minor' }, el('h3', { class: 'pz-h4' }, 'Last updates'), el('dl', { class: 'pz-kv pz-kv-sm' },
+      el('dt', null, 'Last import'), el('dd', null, run ? when(run.finished_at || run.started_at) + ' · ' + ({ seed: 'Seed file', excel: 'Excel import', n8n: 'n8n workflow' }[run.source] || run.source) + ' · ' + (run.inserted || 0) + ' added, ' + (run.updated || 0) + ' updated' : 'Never'),
       el('dt', null, 'Last change to a fund'), el('dd', null, when(lastPeer)),
-      el('dt', null, 'Taranis figures'), el('dd', null, (d.bench ? 'Period ' + d.bench.period + ', updated ' + when(d.benchUpdated) : 'Not stored')),
-      el('dt', null, 'Figures as of (latest)'), el('dd', null, d.latest || NA),
+      el('dt', null, 'Taranis figures'), el('dd', null, (d.bench ? OV.monthLabel(month) + ', updated ' + when(d.benchUpdated) : 'Not stored')),
+      el('dt', null, 'Latest figure date'), el('dd', null, d.latest ? fmtDate(d.latest) : NA),
       el('dt', null, 'Last link check'), el('dd', null, when(lastLink)),
-      el('dt', null, 'Last Grok Bot answer'), el('dd', null, d.suggestionsReady ? when(lastSug) : 'Not set up yet (schema-50)'))));
+      el('dt', null, 'Last Grok Bot answer'), el('dd', null, d.suggestionsReady ? when(lastSug) : 'Not set up yet'))));
+    host.appendChild(grid);
+  }
+  // fallback when peers-overview.js is not loaded (older cached page): every stored fund, no selection
+  function drawOverviewPlain(host) {
+    const d = D(), peers = d.peers;
+    const byB = (b) => peers.filter(p => (b ? p.bucket === b : !p.bucket)).length;
+    host.appendChild(el('div', { class: 'pz-tiles pz-kpis' }, tile('Peer funds', String(peers.length)),
+      ...BUCKETS.map(b => tile(b, String(byB(b)), { cls: 'pz-kpi-' + b.toLowerCase(), title: A.bucketDef(b) })), tile('Not classified', String(byB(null)))));
+    const grid = el('div', { class: 'pz-ov-grid' });
+    if (window.PeersAmong) { const box = el('section', { class: 'card pz-sec pz-am-card' }); grid.appendChild(box); window.PeersAmong.renderAmongCard(box, A, peers); }
+    if (window.PeersYtd) { const box = el('section', { class: 'card pz-sec pz-ytd-card' }); grid.appendChild(box); window.PeersYtd.renderYtdCard(box, A); }
+    if (window.PeersAum) { const box = el('section', { class: 'card pz-sec pz-aum-card' }); grid.appendChild(box); window.PeersAum.renderAumCard(box, A); }
     host.appendChild(grid);
   }
 
@@ -690,7 +707,8 @@
   PP.registerTab('import', 'Import', drawImport, { before: 'profiles' });
   window.PeersAdmin = { fillDrawer };
   const css = document.createElement('style');
-  css.textContent = '.pz-kpis{margin:0 0 12px}.pz-tile-btn{border:1px solid var(--rule,#e2e8f0);cursor:pointer;text-align:left;font:inherit;color:inherit}.pz-tile-btn:hover,.pz-tile-btn:focus-visible{border-color:var(--accent,#0e7490)}'
+  css.textContent = '.pov-idx-card,.pz-aum-card{grid-column:1/-1}.pz-sec-minor{padding:10px 12px}.pz-h4{font-size:12.5px;font-weight:600;margin:0 0 6px;color:var(--ink-2,#334155)}.pz-minor{font-size:11px;color:var(--ink-3,#64748b);margin:6px 0;line-height:1.45}.pz-bars-sm .pz-barrow{font-size:11.5px}.pz-kv-sm{font-size:11.5px}.pz-tile-s{font-size:10.5px;color:var(--ink-3,#64748b)}'
+    + '.pz-kpis{margin:0 0 12px}.pz-tile-btn{border:1px solid var(--rule,#e2e8f0);cursor:pointer;text-align:left;font:inherit;color:inherit}.pz-tile-btn:hover,.pz-tile-btn:focus-visible{border-color:var(--accent,#0e7490)}'
     + '.pz-tile-s{font-size:11px;color:var(--ink-3,#64748b)}.pz-tile.warn .pz-tile-v{color:var(--signal,#946500)}.pz-kpi-high{box-shadow:inset 3px 0 0 #059669}.pz-kpi-medium{box-shadow:inset 3px 0 0 #0284c7}.pz-kpi-low{box-shadow:inset 3px 0 0 #94a3b8}'
     + '.pz-ov-grid,.pz-dq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin-bottom:12px}.pz-sec{padding:12px 14px}'
     + '.pz-stack{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:4px 0 10px;background:var(--paper,#F2F8F9)}.pz-stack-seg{display:block;height:100%;border-radius:0;padding:0}'

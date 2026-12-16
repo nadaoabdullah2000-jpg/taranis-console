@@ -181,11 +181,15 @@
 
   /* renderAumCard(host, A): host is an element in the Overview grid (e.g. a <section class="card pz-sec">); A = PeersPage.api.
      Choices live in ST, so a redraw keeps them. */
-  function renderAumCard(host, A) {
+  // list (16 Dec 2026, optional): the funds in view on the Overview (de-duplicated, narrowed by the selection); default: every stored fund
+  // the AUM description, in the words approved on 16 Dec 2026
+  const AUM_NOTE = 'Share of funds with fund-level AUM. Uses With Intelligence fund AUM, or TMS AUM explicitly identified as fund-level. '
+    + 'Firm-level and flagship AUM are excluded. Figures in USD millions (reported). Bands include the lower boundary and exclude the upper boundary.';
+  function renderAumCard(host, A, list) {
     injectCss();
-    const redraw = () => renderAumCard(host, A);
+    const redraw = () => renderAumCard(host, A, list);
     clear(host); host.classList.add('pa2-card');
-    const D = A.data() || {}, peers = D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
+    const D = A.data() || {}, peers = list || D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
     const refDate = (D.bench && D.bench.period) || new Date().toISOString().slice(0, 10);
     const res = aumRows(peers, { buckets: ST.buckets, sources: ST.source, aumOf: A.aumOf, refDate });
     const rows = res.rows, bc = bandCounts(rows);
@@ -226,8 +230,7 @@
           el('span', { class: 'pa2-sw na', 'aria-hidden': 'true' }), el('span', null, 'Not available'), el('span', { class: 'pa2-n' }, String(res.noAum.length)), el('span', { class: 'pa2-sh' }, '')))),
       el('p', { class: 'pa2-sum' }, 'Median ', el('b', null, bc.median === null ? 'n/a' : '$' + fmtAum(bc.median)), ', n = ', el('b', null, String(bc.n)),
         ' fund' + (bc.n === 1 ? '' : 's') + ' with an AUM' + (ST.source !== 'all' ? ' from ' + (ST.source === 'TMS' ? 'TMS' : 'With Intelligence') : '') + '.'),
-      el('p', { class: 'pa2-note' }, 'Share of the funds with a fund AUM: With Intelligence\'s fund AUM, else the TMS figure stated at fund level; firm AUM is left out. USD millions, reported (R). '
-        + 'Bands: from the lower edge, up to but not including the upper one (exactly 100m is in 100m to 500m).'));
+      el('p', { class: 'pa2-note' }, AUM_NOTE));
 
     // the heatmap
     const status = el('span', { class: 'pa2-note', 'aria-live': 'polite' });

@@ -10,6 +10,9 @@ import { PAGE_OPTIONS } from './browser.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 export const SCRIPTS = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-analytics.js'];
+// the whole Peers page, as index.html loads it (16 Dec 2026: for the Overview tests)
+export const SCRIPTS_FULL = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-among.js', 'peers-overview.js', 'peers-universe.js',
+  'peers-compare.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-admin.js', 'peers-analytics.js'];
 
 // Taranis's months (the shape of a real year; the tests only check what is drawn)
 export const TARANIS_MONTHS = { '2026-01': 0.003, '2026-02': -0.019, '2026-03': -0.112, '2026-04': 0.342, '2026-05': 0.193, '2026-06': -0.064,
@@ -32,7 +35,7 @@ export function fixtureBench() {
   return [{ period: '2026-11', data: { monthly: TARANIS_MONTHS, ytd: -0.0907, ytd_basis: 'Official, Jan–Nov 2026', nov: -0.147, sep_nov: -0.2425, aum_m: 140, aum_as_of: '2026-11-30' } }];
 }
 
-function stubHtml(css) {
+function stubHtml(css, full) {
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + css + '</style></head><body><main id="b"></main>'
     + '<script>\n'
     + 'window.RENDER = {}; window.DEMO = false; window.current = "peers";\n'
@@ -46,7 +49,7 @@ function stubHtml(css) {
     + 'function go() { window.__go = (window.__go || 0) + 1; clear(document.getElementById("b")); RENDER.peers(document.getElementById("b")); }\n'
     + '</script>'
     + '<script>window.__TABLES = window.__FIXTURE;</script>'
-    + SCRIPTS.map(s => '<script src="/' + s + '"></script>').join('')
+    + (full ? SCRIPTS_FULL : SCRIPTS).map(s => '<script src="/' + s + '"></script>').join('')
     + '<script>RENDER.peers(document.getElementById("b"));</script></body></html>';
 }
 
@@ -57,7 +60,7 @@ export async function serve() {
   server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');
-      if (url.pathname === '/peers-stub.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(stubHtml(css)); }
+      if (url.pathname === '/peers-stub.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(stubHtml(css, url.searchParams.get('full') === '1')); }
       const file = join(root, normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, ''));
       if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
       const body = await readFile(file);
@@ -73,9 +76,9 @@ export async function openPeers(browser, o = {}) {
   const s = await serve();
   const page = await browser.newPage({ ...PAGE_OPTIONS, viewport: { width: o.width || 1400, height: o.height || 1000 }, colorScheme: o.dark ? 'dark' : 'light' });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  const tables = { peers: o.peers || fixturePeers(), peer_benchmark: fixtureBench() };
+  const tables = Object.assign({ peers: o.peers || fixturePeers(), peer_benchmark: fixtureBench() }, o.tables || {});
   await page.addInitScript((t) => { window.__FIXTURE = t; }, tables);
-  await page.goto('http://127.0.0.1:' + s.address().port + '/peers-stub.html' + (o.hash ? '#peers?' + o.hash : ''));
+  await page.goto('http://127.0.0.1:' + s.address().port + '/peers-stub.html' + (o.full ? '?full=1' : '') + (o.hash ? '#peers?' + o.hash : ''));
   await page.waitForSelector('.pz-pane', { timeout: 10000 });
   page.__errors = errors;
   return page;

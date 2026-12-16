@@ -399,11 +399,12 @@
 
   /* renderYtdCard(host, A): host is an empty element in the Overview grid (e.g. a <section class="card pz-sec">); A = PeersPage.api.
      Choices live in ST, so a redraw (or a later call) keeps them. */
-  function renderYtdCard(host, A) {
+  // list (16 Dec 2026, optional): the funds in view on the Overview (de-duplicated, narrowed by the selection); default: every stored fund
+  function renderYtdCard(host, A, list) {
     injectCss();
-    const redraw = () => renderYtdCard(host, A);
+    const redraw = () => renderYtdCard(host, A, list);
     clear(host); host.classList.add('py-card');
-    const D = A.data() || {}, peers = D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
+    const D = A.data() || {}, peers = list || D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
     const tMonth = toMonth(D.bench && D.bench.period) || null;
     const aumOf = A.aumOf || defaultAumOf;
     const base = ytdRows(peers, { buckets: ST.buckets, aumOf });
@@ -456,7 +457,7 @@
       : ['Taranis: not ranked. ' + standingWhy(tv.ytd, rows)]);
 
     const heat = el('div', { class: 'py-heat', id: 'py-heat' });
-    host.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'YTD ranking'), filters, leftNote ? el('p', { class: 'py-note' }, leftNote) : null,
+    host.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'YTD ranking'), filters, leftNote ? el('p', { class: 'py-note' }, leftNote) : '',   // '' not null: append() would print "null"
       rows.length
         ? el('div', { class: 'py-two' },
           el('div', null, el('h4', { class: 'py-h4' }, 'Best ' + n), el('ol', { class: 'py-list' }, best.map((r, i) => rowEl(r, i + 1)))),
