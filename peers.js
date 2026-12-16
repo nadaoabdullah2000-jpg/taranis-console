@@ -48,11 +48,13 @@
     const q = (t, sel, ord) => readAllRows(t, 'select=' + sel + '&order=' + ord, 'peers.' + t, {}).catch(e => {
       if (/PGRST205|could not find the table|does not exist/i.test(String(e && e.message))) return null; throw e; });
     const opt = (t, query, key) => readAllRows(t, query, key, {}).catch(() => null);   // tables of later schemas: absent until applied
+    // 18 Dec 2026 (Peers integration): every paged read has a unique tiebreaker (name, then id; kind, then key), so a page boundary
+    // can never drop or repeat a row once a table passes 1,000 rows (the same fault that once lost monthly returns, below).
     const [peers, bench, profiles, review, excluded, sources, runs, settings, tms, groups, links, suggestions, months, indices] = await Promise.all([
-      q('peers', '*', 'name.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
+      q('peers', '*', 'name.asc,id.asc'), q('peer_benchmark', '*', 'period.desc'), q('peer_flagship_profiles', '*', 'name.asc'),
       q('peer_review_queue', '*', 'id.desc'), q('peer_excluded', '*', 'id.asc'), q('peer_sources', '*', 'id.asc'),
       q('peer_import_runs', 'id,source,run_name,file_name,started_at,finished_at,inserted,updated,unchanged,skipped,queued,flagged_conflicts,status', 'id.desc'),
-      q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc'),
+      q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc,key.asc'),
       q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc'),
       opt('peer_bucket_suggestions', 'select=*&order=id.desc', 'peers.suggestions'),
       // 18 Dec 2026: ordered by period AND id. Ordered by period alone, the 1,000-row pages were not stable: rows sharing a
@@ -182,6 +184,31 @@
     for (const v of FIL[key] || []) if (!c.has(v)) c.set(v, 0);
     return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }
+
+  // 18 Dec 2026 (Peers integration): the analysis universe shared by Analytics and Compare with Taranis.
+  //  - the Funds-table filters (passes: active by default; merged records never count);
+  //  - each underlying fund once, as the Overview counts it (PeersOverview.dedupe: the same normalised fund name; the record
+  //    with the most figures represents the fund; within one status, so an active fund is never represented by an inactive one).
+  //    Nothing is merged: the other record stays in the Funds table, Match review and the Overview's "stored twice" list;
+  //  - the Overview's Geography and Strategy display groups (FIL.ageo / FIL.astrat; the stored text is never changed).
+  let REP = null;
+  function repIds() {
+    if (REP && REP.data === DATA) return REP.ids;
+    const OV = window.PeersOverview, live = DATA.peers.filter(p => !p.merged_into && !p.deleted_at), byStatus = new Map();
+    for (const p of live) { const k = String(p.status || 'active').toLowerCase(); if (!byStatus.has(k)) byStatus.set(k, []); byStatus.get(k).push(p); }
+    const ids = new Set();
+    for (const list of byStatus.values()) (OV && OV.dedupe ? OV.dedupe(list, aumOf).funds : list).forEach(p => ids.add(p.id));
+    REP = { data: DATA, ids }; return ids;
+  }
+  const isFundRep = (p) => !!p && repIds().has(p.id);
+  function groupPasses(p) {
+    const OV = window.PeersOverview; if (!OV) return true;
+    const g = FIL.ageo || [], s = FIL.astrat || [];
+    return (!g.length || g.includes(OV.geoGroup(p).key)) && (!s.length || s.includes(OV.strategyOf(p).key));
+  }
+  function inUniverse(p, skip) { return passes(p, skip) && isFundRep(p) && groupPasses(p); }
+  // records left out of the universe as a second record of the same fund (within the other filters)
+  const twinsLeft = () => DATA.peers.filter(p => passes(p) && groupPasses(p) && !isFundRep(p) && !p.merged_into && !p.deleted_at);
 
   // ---------------------------------------------------------------------------------------------------- header strip
   // 16 Dec 2026 (Peers redesign): the tiles carry R (reported) or C (calculated); the monthly boxes sit beside a blue line of
@@ -384,7 +411,7 @@
     more.appendChild(ranges);
     const active = chips.length + (FIL.bucket || []).length + (FIL.q ? 1 : 0) + ['aum', 'nov', 'ytd'].filter(k => FIL[k] && (FIL[k].min !== null || FIL[k].max !== null)).length
       + ['hasYtd', 'has3y', 'hasWi'].filter(k => FIL[k]).length;
-    if (active) panel.insertBefore(el('div', { class: 'pz-freset' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const keep = { tab: FIL.tab, cmp: FIL.cmp, ov: FIL.ov, an: FIL.an, per: FIL.per, cper: FIL.cper };
+    if (active) panel.insertBefore(el('div', { class: 'pz-freset' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const keep = { tab: FIL.tab, cmp: FIL.cmp, ov: FIL.ov, ovgeo: FIL.ovgeo, ovstrat: FIL.ovstrat, ageo: FIL.ageo, astrat: FIL.astrat, an: FIL.an, per: FIL.per, cper: FIL.cper };
       FIL = Object.assign(P.queryToFilters(''), keep); FIL.status = ['active']; writeUrl(); redraw(true); } }, 'Reset filters (' + active + ')')), more);
     return panel;
   }
@@ -1456,5 +1483,6 @@
       showSources: () => SRC.on, setShowSources,
       reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
       canWrite, fmtVal, label, profileCard, chartBox, footnote, scrollTable, taranisNote: TARANIS_FEE_NOTE, peerFeeNote: PEER_FEE_NOTE,
-      drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), passesExcept: (p, k) => passes(p, k), CMP_MAX: () => CMP_MAX } };
+      drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), passesExcept: (p, k) => passes(p, k), CMP_MAX: () => CMP_MAX,
+      inUniverse: (p) => inUniverse(p), isFundRep, groupPasses, twinsLeft } };
 })();

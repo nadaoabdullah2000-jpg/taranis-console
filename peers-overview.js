@@ -7,6 +7,8 @@
      form one group, represented by the record with the most figures. Nothing is merged or changed in the database; the
      groups are listed so a person can decide.
    - A selection (a TMS bucket, several buckets, or chosen funds) narrows the Overview in place; it never opens another tab.
+   - The Geography and Strategy filters (URL keys ovgeo / ovstrat) narrow the same universe before the selection, so every tile,
+     card, chart and table follows them; Taranis is the reference and always stays shown. Their groups are for display only.
    - Missing figures stay missing: never zero, never estimated.
    - Index figures (With Intelligence indices) come only from the peer_indices table; nothing is invented when it is empty.
    Pure functions run in node for the tests; the render functions need the browser (el() from app.js). */
@@ -62,19 +64,107 @@
     if (sel.buckets.length) return sel.buckets.map(b => (b === NONE ? 'Not classified' : b)).join(' + ');
     return 'All funds';
   }
-  /* universe(all, ov, aumOf) -> { base, list, sel, groups, alias, left }
-     base: the de-duplicated active funds (before the selection); list: after the selection; left: records not counted, by reason. */
-  function universe(all, ov, aumOf) {
+  // ---- Geography and Strategy filters ----------------------------------------------------------------------------------------
+  // Display groups only: the stored text is never changed. 'n/a' is the key for "Not stated" (nothing stored).
+  // Geography: the first listed region names the group (With Intelligence lists the main region first; the full text stays on
+  // hover); remarks in brackets and badge counts are dropped; obvious variants are grouped ("US" and "United States" are one
+  // group, a European country is Europe). A first value that is not recognised stays its own group, never guessed.
+  const EUROPE = 'europe|western europe|eastern europe|eurozone|nordics|scandinavia|uk|united kingdom|great britain|ireland|france|germany|italy|spain|portugal|'
+    + 'netherlands|belgium|luxembourg|switzerland|austria|denmark|finland|norway|sweden|greece|poland|iceland|czech republic';
+  const APAC = 'asia|asia pacific|asia-pacific|apac|pacific|oceania|greater china|china|hong kong|macau|macao|taiwan|japan|south korea|korea|north korea|singapore|'
+    + 'india|australia|new zealand|indonesia|vietnam|thailand|malaysia|philippines';
+  const GEO_GROUPS = [
+    ['Emerging markets', /^(em|emerging markets?)(\s*-.*)?$/],
+    ['Global', /^(global|international|worldwide|world|developed markets)$/],
+    ['US', /^(us|u\.s\.?|usa|u\.s\.a\.?|united states( of america)?)$/],
+    ['North America', /^(north america|canada|developed markets\s*-\s*americas)$/],
+    ['Europe', new RegExp('^(' + EUROPE + ')$')],
+    ['Asia-Pacific', new RegExp('^(' + APAC + ')$')],
+    ['Latin America', /^(latin america|south america|brazil|mexico|argentina|chile|colombia|peru|uruguay)$/],
+    ['Middle East & Africa', /^(middle east|africa|south africa|israel|egypt|nigeria|kenya|ghana|saudi arabia|uae|united arab emirates)$/]];
+  const GEO_ORDER = GEO_GROUPS.map(g => g[0]);
+  function geoGroup(p) {
+    const raw = String((p && p.geo) || '').trim();
+    const first = raw.replace(/\([^)]*\)?/g, ' ').split(',')[0].replace(/\s+\d+\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (!first || /^(n\/?a|none|-+|not stated)$/i.test(first)) return { key: NONE, label: 'Not stated', raw };
+    const t = first.toLowerCase();
+    for (const [g, re] of GEO_GROUPS) if (re.test(t)) return { key: g, label: g, raw };
+    return { key: first, label: first, raw };
+  }
+  // Strategy: the TMS style when the fund has one (Growth L/S, Tech L/S, TMT L/S, Quant Tech, Other); otherwise the With
+  // Intelligence strategy text (primary, then secondary), grouped by the first strategy it names; otherwise "Not stated".
+  // Each fund is in exactly one group, so the counts add up to the funds in view.
+  const WI_STRAT = [['Long/short equity', /long\s*\/\s*short/i], ['Long-biased equity', /long[\s-]*bias/i],
+    ['Market neutral', /market[\s-]*neutral|statistical arbitrage/i], ['Short-biased', /short[\s-]*bias/i], ['Global macro', /global macro/i]];
+  const WI_PREFIX = 'WI: ';
+  function strategyOf(p) {
+    const C = getCore();
+    const st = p && p.style ? (C && C.canon ? C.canon('style', p.style) : String(p.style).trim()) : null;
+    if (st) return { key: st, label: st, kind: 'style', raw: st };
+    const raw = [p && p.strategy_primary, p && p.strategy_secondary].map(s => String(s || '').trim()).filter(Boolean).join(' / ');
+    if (!raw) return { key: NONE, label: 'Not stated', kind: 'none', raw: '' };
+    let best = null, at = Infinity;
+    for (const [g, re] of WI_STRAT) { const i = raw.search(re); if (i >= 0 && i < at) { at = i; best = g; } }
+    const g = best || 'Other';
+    return { key: WI_PREFIX + g, label: g, kind: 'wi', raw };
+  }
+  const STYLE_ORDER = ['Growth L/S', 'Tech L/S', 'TMT L/S', 'Quant Tech', 'Other'];
+  // a filter key, for the chips and the "Showing" line
+  function filterWord(kind, key) {
+    if (key === NONE) return 'Not stated';
+    if (kind === 'strat' && String(key).startsWith(WI_PREFIX)) return String(key).slice(WI_PREFIX.length) + ' (WI)';
+    return String(key);
+  }
+  // option counts: [{ key, label, n, kind }], the chosen keys kept (with 0) so they can be cleared; Not stated last
+  function facetOptions(funds, kind, chosen) {
+    const by = new Map();
+    for (const p of funds) {
+      const g = kind === 'geo' ? geoGroup(p) : strategyOf(p);
+      if (!by.has(g.key)) by.set(g.key, { key: g.key, label: g.label, n: 0, kind: g.kind || 'geo' });
+      by.get(g.key).n++;
+    }
+    for (const k of chosen || []) if (!by.has(k)) by.set(k, { key: k, label: filterWord(kind, k).replace(/ \(WI\)$/, ''), n: 0, kind: k === NONE ? 'none' : kind === 'strat' ? (k.startsWith(WI_PREFIX) ? 'wi' : 'style') : 'geo' });
+    const rank = (o) => {
+      if (o.key === NONE) return 1e6;
+      if (kind === 'geo') { const i = GEO_ORDER.indexOf(o.key); return i < 0 ? 1e5 : 0; }
+      return o.kind === 'style' ? 0 : 1e5;
+    };
+    return [...by.values()].sort((a, b) => rank(a) - rank(b) || b.n - a.n
+      || (kind === 'strat' ? STYLE_ORDER.indexOf(a.key) - STYLE_ORDER.indexOf(b.key) : 0) || a.label.localeCompare(b.label));
+  }
+  const cleanKeys = (xs) => [].concat(xs || []).map(String).filter(Boolean);
+
+  /* universe(all, ov, aumOf, flt) -> { base, scoped, list, sel, flt, filtered, facets, groups, alias, left, records }
+     base: the de-duplicated active funds; scoped: after the Geography and Strategy filters (flt: { geo: [], strat: [] });
+     list: after the selection too; facets: the option counts of each filter, over the funds that pass every other filter and
+     the selection; left: records not counted, by reason (within the filters); groups: funds stored twice, within the filters. */
+  function universe(all, ov, aumOf, flt) {
     const rows = all || [], act = rows.filter(eligible);
-    const left = { merged: rows.filter(p => p && p.merged_into).length,
-      inactive: rows.filter(p => p && !p.merged_into && !p.deleted_at && String(p.status || 'active').toLowerCase() !== 'active').length };
+    const F = { geo: cleanKeys(flt && flt.geo), strat: cleanKeys(flt && flt.strat) };
+    const okGeo = (p) => !F.geo.length || F.geo.includes(geoGroup(p).key);
+    const okStrat = (p) => !F.strat.length || F.strat.includes(strategyOf(p).key);
+    const inF = (p) => okGeo(p) && okStrat(p);
+    const left = { merged: rows.filter(p => p && p.merged_into && inF(p)).length,
+      inactive: rows.filter(p => p && !p.merged_into && !p.deleted_at && String(p.status || 'active').toLowerCase() !== 'active' && inF(p)).length };
     const d = dedupe(act, aumOf);
-    left.duplicate = act.length - d.funds.length;
     const sel = parseSel(ov);
-    let list = d.funds;
-    if (sel.funds.length) { const want = new Set(sel.funds.map(id => d.alias.get(id) || id)); list = d.funds.filter(p => want.has(p.id)); }
-    else if (sel.buckets.length) list = d.funds.filter(p => sel.buckets.includes(p.bucket || NONE));
-    return { base: d.funds, list, sel, groups: d.groups, alias: d.alias, left, records: act.length };
+    const want = sel.funds.length ? new Set(sel.funds.map(id => d.alias.get(id) || id)) : null;
+    const selOk = (p) => (want ? want.has(p.id) : sel.buckets.length ? sel.buckets.includes(p.bucket || NONE) : true);
+    const scoped = d.funds.filter(inF);
+    const list = scoped.filter(selOk);
+    const inScope = new Set(scoped.map(p => p.id));
+    const groups = d.groups.filter(g => inScope.has(g.rep.id));
+    left.duplicate = groups.reduce((n, g) => n + g.members.length - 1, 0);
+    const facets = { geo: facetOptions(d.funds.filter(p => okStrat(p) && selOk(p)), 'geo', F.geo),
+      strat: facetOptions(d.funds.filter(p => okGeo(p) && selOk(p)), 'strat', F.strat) };
+    return { base: d.funds, scoped, list, sel, flt: F, filtered: !!(F.geo.length || F.strat.length), facets, groups, alias: d.alias, left,
+      records: act.filter(inF).length };
+  }
+  // the record ids behind the funds in a list (a fund stored twice has two records)
+  function recordIds(U, list) {
+    const reps = new Set(list.map(p => p.id)), out = new Set();
+    for (const [rec, rep] of U.alias) if (reps.has(rep)) out.add(rec);
+    return out;
   }
   function bucketCounts(funds) {
     const c = { High: 0, Medium: 0, Low: 0 }; c[NONE] = 0;
@@ -212,8 +302,8 @@
   }
 
   /* the selection bar: All funds / High / Medium / Low / Not classified, a fund picker, and Reset */
-  function renderSelectionBar(host, A, U, onChange) {
-    const c = bucketCounts(U.base), sel = U.sel, d = A.data() || {};
+  function renderSelectionBar(host, A, U, onChange, onFilter) {
+    const base = U.scoped || U.base, c = bucketCounts(base), sel = U.sel, d = A.data() || {};
     const set = (ov) => { onChange(ov); };
     const isAll = !sel.funds.length && !sel.buckets.length;
     const btn = (key, label, n, cls) => {
@@ -228,7 +318,7 @@
     input.addEventListener('input', () => {
       const q = input.value.trim().toLowerCase(); while (list.firstChild) list.removeChild(list.firstChild);
       if (q.length < 2) { list.hidden = true; return; }
-      const hits = U.base.filter(p => (p.name + ' ' + (p.manager || '')).toLowerCase().includes(q)).slice(0, 8);
+      const hits = base.filter(p => (p.name + ' ' + (p.manager || '')).toLowerCase().includes(q)).slice(0, 8);
       for (const p of hits) list.appendChild(el('button', { class: 'pov-hit', role: 'option', type: 'button', onclick: () => pick(p) },
         el('span', null, p.name), el('span', { class: 'pov-hit-m' }, [p.bucket || 'Not classified', p.manager].filter(Boolean).join(' · '))));
       if (!hits.length) list.appendChild(el('span', { class: 'pov-hit-none' }, 'No fund matches'));
@@ -237,15 +327,96 @@
     input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { list.hidden = true; input.value = ''; } });
     const chosen = sel.funds.map(id => d.byId && d.byId.get(id)).filter(Boolean);
     host.appendChild(el('div', { class: 'pov-sel', role: 'group', 'aria-label': 'Peer universe shown on the Overview' },
-      el('div', { class: 'pov-segs' }, btn(null, 'All funds', U.base.length, 'pov-all'),
+      el('div', { class: 'pov-segs' }, btn(null, 'All funds', base.length, 'pov-all'),
         ...BUCKETS.map(b => btn(b, b, c[b], 'pov-' + b.toLowerCase())), btn(NONE, 'Not classified', c[NONE], 'pov-none')),
       el('div', { class: 'pov-pickwrap' }, input, list),
       chosen.length ? el('div', { class: 'pov-chips' }, chosen.map(p => el('span', { class: 'pov-chip' }, p.name,
         el('button', { type: 'button', class: 'pov-chip-x', 'aria-label': 'Remove ' + p.name, onclick: () => set(sel.funds.filter(id => id !== p.id).map(id => 'fund:' + id)) }, '×')))) : null,
       isAll ? null : el('button', { class: 'btn btn-sm pov-reset', type: 'button', onclick: () => set([]) }, 'Reset to all funds')));
-    host.appendChild(el('p', { class: 'pov-showing', role: 'status' }, 'Showing ', el('b', null, selWords(sel, d.byId)), ': ' + U.list.length + ' fund' + (U.list.length === 1 ? '' : 's'),
+    if (onFilter && U.facets) host.appendChild(renderFilterRow(U, onFilter));
+    host.appendChild(el('p', { class: 'pov-showing', role: 'status' }, 'Showing ', el('b', null, selWords(sel, d.byId)),
+      ...filterWords(U).map(([k, w]) => [' · ' + k + ' ', el('b', null, w)]).flat(),
+      ': ' + U.list.length + ' fund' + (U.list.length === 1 ? '' : 's'),
       U.left.duplicate ? ' · ' + U.left.duplicate + ' duplicate record' + (U.left.duplicate === 1 ? '' : 's') + ' counted once' : '',
       U.left.merged || U.left.inactive ? ' · ' + (U.left.merged + U.left.inactive) + ' merged or inactive left out' : ''));
+    // after a redraw, the filter that was being used stays open and keeps the keyboard focus
+    if (FOCUS.open || FOCUS.id) {
+      const det = FOCUS.open && host.querySelector('.pov-fd[data-key="' + FOCUS.open + '"]'); if (det) det.open = true;
+      const t = FOCUS.id && document.getElementById(FOCUS.id); if (t && typeof t.focus === 'function') t.focus();
+      FOCUS.open = null; FOCUS.id = null;
+    }
+  }
+  // [['Geography', 'Europe + US'], ['Strategy', 'Tech L/S']] for the filters in use
+  function filterWords(U) {
+    const F = U.flt || { geo: [], strat: [] }, out = [];
+    if (F.geo.length) out.push(['Geography', F.geo.map(k => filterWord('geo', k)).join(' + ')]);
+    if (F.strat.length) out.push(['Strategy', F.strat.map(k => filterWord('strat', k)).join(' + ')]);
+    return out;
+  }
+
+  /* the Geography and Strategy filters (multi-select, like the Funds tab's filters): a button opens the list of groups, each
+     with its count of funds (over the other filters and the selection); "All" clears; the chosen ones show as removable chips */
+  const FOCUS = { open: null, id: null };
+  const FILTER_DEFS = [
+    { kind: 'geo', key: 'ovgeo', label: 'Geography', all: 'All geographies',
+      hint: 'Grouped for display by the first region each fund lists ("US" and "United States" are one group); the stored text is not changed. "Not stated": no geography stored.' },
+    { kind: 'strat', key: 'ovstrat', label: 'Strategy', all: 'All strategies',
+      hint: 'The TMS style when the fund has one; otherwise the With Intelligence strategy (WI), grouped by the first strategy it names. Each fund is counted once. "Not stated": neither is stored.' }];
+  const safeId = (s) => String(s).replace(/[^a-z0-9]+/gi, '-');
+  function renderFilterRow(U, onFilter) {
+    ensureOutsideClose();
+    const row = el('div', { class: 'pov-flt', role: 'group', 'aria-label': 'Filter the Overview by geography and strategy' });
+    const chips = [];
+    for (const def of FILTER_DEFS) {
+      const opts = U.facets[def.kind], chosen = U.flt[def.kind], total = opts.reduce((n, o) => n + o.n, 0);
+      const idBase = 'pov-f-' + def.kind;
+      const apply = (vals, focusId) => { FOCUS.open = def.kind; FOCUS.id = focusId || null; onFilter(def.key, vals); };
+      const sumWord = chosen.length === 0 ? 'All' : chosen.length === 1 ? filterWord(def.kind, chosen[0]) : chosen.length + ' chosen';
+      const det = el('details', { class: 'pov-fd' + (chosen.length ? ' on' : ''), 'data-key': def.kind });
+      det.appendChild(el('summary', { class: 'pov-fd-s', id: idBase + '-s', 'aria-label': def.label + ' filter: ' + sumWord },
+        el('span', { class: 'pov-fd-k' }, def.label), el('span', { class: 'pov-fd-v' }, sumWord), el('span', { class: 'pov-fd-c', 'aria-hidden': 'true' }, '▾')));
+      const box = el('div', { class: 'pov-fd-list', role: 'group', 'aria-label': def.label + ' options' });
+      box.appendChild(el('button', { type: 'button', id: idBase + '-all', class: 'pov-fd-all' + (chosen.length ? '' : ' on'), 'aria-pressed': String(!chosen.length),
+        onclick: () => apply([], idBase + '-all') }, el('span', null, def.all), el('span', { class: 'pov-fd-n' }, String(total))));
+      let head = null;
+      for (const o of opts) {
+        const h = def.kind === 'strat' ? (o.kind === 'style' ? 'TMS style' : o.kind === 'wi' ? 'With Intelligence strategy (no TMS style)' : '') : (o.key === NONE ? '' : GEO_ORDER.includes(o.key) ? 'Regions' : 'Other (as stored)');
+        if (h && h !== head) { head = h; box.appendChild(el('p', { class: 'pov-fd-h' }, h)); }
+        else if (!h && head !== '' && head !== null) { head = '';box.appendChild(el('hr', { class: 'pov-fd-hr' })); }
+        const id = idBase + '-' + safeId(o.key);
+        const cb = el('input', { type: 'checkbox', id, value: o.key });
+        cb.checked = chosen.includes(o.key);
+        cb.addEventListener('change', () => apply(cb.checked ? chosen.concat([o.key]) : chosen.filter(k => k !== o.key), id));
+        box.appendChild(el('label', { for: id, class: 'pz-check pov-fd-o' + (o.n ? '' : ' pz-zero') }, cb, el('span', { class: 'pov-fd-l' }, o.key === NONE ? 'Not stated' : o.label), el('span', { class: 'pov-fd-n' }, String(o.n))));
+      }
+      box.appendChild(el('p', { class: 'pz-facet-hint pov-fd-hint' }, def.hint));
+      det.appendChild(box);
+      det.addEventListener('keydown', (e) => { if (e.key === 'Escape' && det.open) { e.preventDefault(); det.open = false; const s = det.querySelector('summary'); if (s) s.focus(); } });
+      row.appendChild(det);
+      for (const k of chosen) chips.push(el('span', { class: 'pov-chip' }, def.label + ': ' + filterWord(def.kind, k),
+        el('button', { type: 'button', class: 'pov-chip-x', 'aria-label': 'Remove ' + def.label + ' ' + filterWord(def.kind, k), onclick: () => { FOCUS.open = null; FOCUS.id = idBase + '-s'; onFilter(def.key, chosen.filter(x => x !== k)); } }, '×')));
+    }
+    if (chips.length) row.appendChild(el('div', { class: 'pov-chips' }, chips));
+    if (U.filtered) row.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-quiet pov-fclear', id: 'pov-f-clear',
+      onclick: () => { FOCUS.open = null; FOCUS.id = 'pov-f-geo-s'; onFilter(null, null); } }, 'Clear geography and strategy'));
+    return row;
+  }
+  // a click outside an open filter list closes it (installed once)
+  let outsideBound = false;
+  function ensureOutsideClose() {
+    if (outsideBound || typeof document === 'undefined') return; outsideBound = true;
+    // a click whose target was redrawn away (a choice inside the list) is not "outside"
+    document.addEventListener('click', (e) => { if (!e.target || !e.target.isConnected) return; for (const d of document.querySelectorAll('.pov-fd[open]')) if (!d.contains(e.target)) d.open = false; });
+  }
+  /* the empty result: nothing matches the filters and the selection; the ways out are right there */
+  function renderEmpty(host, U, onReset, onClearFilters) {
+    const words = [selWords(U.sel)].concat(filterWords(U).map(([k, w]) => k + ': ' + w)).join(' · ');
+    host.appendChild(el('section', { class: 'card pz-sec pov-none-card', role: 'status' },
+      el('h3', { class: 'pz-h3 pz-h3-0' }, 'No fund matches these filters'),
+      el('p', { class: 'pov-muted' }, words + '. Taranis\'s own figures stay in the strip above. Widen the filters to see the peers again.'),
+      el('div', { class: 'pov-none-act' },
+        U.filtered ? el('button', { type: 'button', class: 'btn btn-sm', onclick: onClearFilters }, 'Clear geography and strategy') : null,
+        U.sel.funds.length || U.sel.buckets.length ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: onReset }, 'Reset to all funds') : null)));
   }
 
   /* the duplicate groups (counted once), for the person to decide; nothing is merged here */
@@ -392,12 +563,26 @@
     + '.pov-ivs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.pov-ivs>div{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border:1px solid var(--rule);border-radius:8px}'
     + '.pov-k{font-size:11px;color:var(--ink-3)}.pov-delta{font-weight:700;font-variant-numeric:tabular-nums}.pov-delta.up{color:var(--good,#15803d)}.pov-delta.down{color:var(--bad,#b91c1c)}.pov-na{color:var(--ink-3)}'
     + '.pov-idet summary{cursor:pointer;font-size:12.5px;margin:4px 0}.pov-itable{font-size:12px}.pov-itable .pov-igrp>th{position:static;text-align:left;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);background:color-mix(in srgb,var(--ink-2) 6%,var(--card));padding:6px 8px}.pov-src{font-size:10.5px;color:var(--ink-3);margin:6px 0 0;text-align:right}'
-    + '@media (max-width:640px){.pov-pick{width:100%}.pov-pickwrap{flex:1 1 100%}.pov-reset{margin-left:0}.pov-hits{min-width:0;width:100%}}';
+    // the Geography and Strategy filters
+    + '.pov-flt{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 2px}.pov-fd{position:relative}'
+    + '.pov-fd-s{list-style:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule,#cbd5e1);background:var(--card,#fff);color:var(--ink,#0f172a);border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer;min-height:32px;box-sizing:border-box}'
+    + '.pov-fd-s::-webkit-details-marker{display:none}.pov-fd-s:hover{border-color:var(--ink-3,#64748b)}.pov-fd-k{color:var(--ink-3,#64748b)}.pov-fd-v{font-weight:600;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pov-fd-c{font-size:10px;color:var(--ink-3)}'
+    + '.pov-fd.on>.pov-fd-s{border-color:var(--ink,#0f172a);box-shadow:inset 0 0 0 1px var(--ink,#0f172a)}'
+    + '.pov-fd-s:focus-visible,.pov-fd-all:focus-visible,.pov-fd-o input:focus-visible,.pov-fclear:focus-visible,.pov-chip-x:focus-visible,.pov-seg:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:2px}'
+    + '.pov-fd-list{position:absolute;z-index:45;top:calc(100% + 4px);left:0;width:300px;max-width:calc(100vw - 24px);max-height:min(380px,70vh);overflow:auto;background:var(--card,#fff);border:1px solid var(--rule,#cbd5e1);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:1px}'
+    + '.pov-fd-all{display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;background:none;border-radius:6px;padding:6px 8px;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer;text-align:left}.pov-fd-all:hover{background:var(--paper)}.pov-fd-all.on{font-weight:650}'
+    + '.pov-fd-h{margin:6px 8px 2px;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b)}.pov-fd-hr{border:0;border-top:1px solid var(--rule,#e2e8f0);margin:4px 6px;width:auto}'
+    + '.pov-fd-o{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;font-size:12.5px;cursor:pointer}.pov-fd-o:hover{background:var(--paper)}.pov-fd-l{flex:1 1 auto}'
+    + '.pov-fd-n{font-size:11px;min-width:22px;text-align:center;padding:0 6px;border-radius:999px;background:var(--paper,#eef2f6);font-variant-numeric:tabular-nums;color:var(--ink-2,#334155)}.pov-fd-hint{margin:6px 8px 2px}'
+    + '.pov-none-card p{margin:6px 0 10px}.pov-none-act{display:flex;flex-wrap:wrap;gap:8px}'
+    + '@media (max-width:640px){.pov-pick{width:100%}.pov-pickwrap{flex:1 1 100%}.pov-reset{margin-left:0}.pov-hits{min-width:0;width:100%}'
+    + '.pov-flt{position:relative}.pov-fd{position:static}.pov-fd-list{left:0;right:0;width:auto;max-width:none}}';
   function ensureCss() {
     if (typeof document === 'undefined' || document.getElementById('pov-css')) return;
     const s = document.createElement('style'); s.id = 'pov-css'; s.textContent = CSS; document.head.appendChild(s);
   }
 
   return { BUCKETS, NONE, eligible, fundKey, figureCount, dedupe, parseSel, selWords, universe, bucketCounts, coverage, growthPath, indexList, vsIndex,
-    niceStep, monthLabel, stripChart, ddInfo, infoTip, tagRC, renderSelectionBar, renderDuplicates, renderIndexCard, barsSvg, ensureCss };
+    geoGroup, strategyOf, facetOptions, filterWord, filterWords, recordIds, GEO_ORDER,
+    niceStep, monthLabel, stripChart, ddInfo, infoTip, tagRC, renderSelectionBar, renderFilterRow, renderEmpty, renderDuplicates, renderIndexCard, barsSvg, ensureCss };
 });
