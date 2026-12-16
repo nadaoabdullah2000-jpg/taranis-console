@@ -56,8 +56,8 @@ const SYN = {
   id: 990101, name: 'Synthetic Alpine Pension Fund', tier: 3, tech: 'Not stated', emerging: 'Yes', source_file: 'synthetic.xlsm',
   wi_id: '990101', wi_url: 'https://platform.withintelligence.com/explore/investors/990101', mandate_id: null,
   investor_type: null, investor_country: null, investor_city: null, aum_usd: null, aum_band: null, contacts: [], iconn_contacts: [],
-  field_sources: { row: {}, wi_profile: { country: 'CH', city: 'Geneva', type: 'Corporate D.B.', aum_usd: 17800000000,
-    aum_as_of: '2025-12-31', aum_level: 'firm', aum_text: 'USD 17.8bn as of 31 Dec 2025', profile_updated: '2026-03-12',
+  field_sources: { row: {}, wi_profile: { country: 'CH', city: 'Sampleville', type: 'Pension Fund', aum_usd: 12300000000,
+    aum_as_of: '2025-12-31', aum_level: 'firm', aum_text: 'USD 12.3bn as of 31 Dec 2025', profile_updated: '2026-01-01',
     source_url: 'https://platform.withintelligence.com/explore/investors/990101', read_at: '2026-12-16T18:39:24Z' } }
 };
 
@@ -70,8 +70,8 @@ test('allocWithProfile fills blanks from field_sources.wi_profile and never repl
       const banded = allocWithProfile(Object.assign(JSON.parse(JSON.stringify(syn)), { aum_band: '$1bn-$5bn' }));
       const bad = allocWithProfile(Object.assign(JSON.parse(JSON.stringify(syn)), { field_sources: { wi_profile: { country: 'Switzerland', aum_usd: 'n/a', type: '  ' } } }));
       const none = allocWithProfile(Object.assign(JSON.parse(JSON.stringify(syn)), { field_sources: { row: {} } }));
-      const viewDone = allocWithProfile(Object.assign(JSON.parse(JSON.stringify(syn)), { investor_country: 'CH', investor_type: 'Corporate D.B.',
-        aum_usd: 17800000000, wi_profile_fields: ['country', 'type', 'AUM'], wi_profile_read_at: '2026-12-16T18:39:24Z', field_sources: null }));
+      const viewDone = allocWithProfile(Object.assign(JSON.parse(JSON.stringify(syn)), { investor_country: 'CH', investor_type: 'Pension Fund',
+        aum_usd: 12300000000, wi_profile_fields: ['country', 'type', 'AUM'], wi_profile_read_at: '2026-12-16T18:39:24Z', field_sources: null }));
       return {
         a: [a.investor_country, a.investor_city, a.investor_type, a.aum_usd, a.aum_as_of, a._profileFields],
         piped: [piped.investor_country, piped.investor_city, piped.investor_type, piped.aum_usd, piped._profileFields],
@@ -83,7 +83,7 @@ test('allocWithProfile fills blanks from field_sources.wi_profile and never repl
         again: allocWithProfile(a)._profileFields
       };
     }, SYN);
-    assert.deepEqual(r.a, ['CH', 'Geneva', 'Corporate D.B.', 17800000000, '2025-12-31', ['country', 'type', 'AUM']]);
+    assert.deepEqual(r.a, ['CH', 'Sampleville', 'Pension Fund', 12300000000,'2025-12-31', ['country', 'type', 'AUM']]);
     assert.deepEqual(r.piped, ['US', 'Boston', 'Endowment', 975000000, []], 'the pipeline row wins; nothing filled');
     assert.deepEqual(r.banded, [null, '$1bn-$5bn', ['country', 'type']], 'an AUM range already stated is not replaced');
     assert.deepEqual(r.bad, [null, null, null, []], 'malformed values are ignored');
@@ -116,7 +116,7 @@ test('Opportunities card and Geography filter use the profile country', { skip }
         return out;
       }, SYN);
       assert.match(r.sub, /Switzerland/);
-      assert.match(r.sub, /AUM \$17\.8bn \(31\/12\/2025\)/);
+      assert.match(r.sub, /AUM \$12\.3bn \(31\/12\/2025\)/);
       assert.equal(r.prof, 'Country, type and AUM from the With Intelligence profile, read 16/12/2026');
       assert.match(r.sub0, /Country not stated/);
       assert.equal(r.prof0, false);

@@ -5807,7 +5807,7 @@ function allocProfileNote(a) {
   const names = f.join(', ').replace(/, ([^,]*)$/, ' and $1');
   return names.charAt(0).toUpperCase() + names.slice(1) + ' from the With Intelligence profile' + read;
 }
-// "AUM $1.6tn (31 Dec 2023, fund level)": the date and the level the figure is for, when stored.
+// "AUM $12.3bn (31 Dec 2025, fund level)": the date and the level the figure is for, when stored.
 function allocAumSuffix(a) {
   if (!a) return '';
   const bits = [a.aum_as_of ? fmtDate(a.aum_as_of) : '', a.aum_level === 'fund' ? 'fund level' : ''].filter(Boolean);

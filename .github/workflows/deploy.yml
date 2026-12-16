@@ -76,7 +76,8 @@ jobs:
           printf '%s' "${BUILD}" > build.txt
           sed -i "s|<script src=\"./meeting-time.js\"></script>|<script src=\"./meeting-time.js?v=${BUILD}\"></script>|" index.html
           sed -i "s|<script src=\"./app.js\"></script>|<script src=\"./config.js?v=${BUILD}\"></script><script src=\"./app.js?v=${BUILD}\"></script>|" index.html
-          for f in peers-core peers-charts peers-stats peers-ops peers peers-admin peers-analytics; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
+          # every Peers script carries the build stamp (release 2026-12: peers-overview, -compare, -workspace changed with peers.js)
+          for f in peers-core peers-charts peers-stats peers-ytd peers-aum peers-among peers-overview peers-universe peers-compare peers-workspace peers-perf peers-ops peers peers-admin peers-analytics; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
           echo "Built ${BUILD}"; grep -o 'config.js?v=[a-f0-9]*' index.html
 
       # Fail the build rather than publish a private key or bot token by accident.

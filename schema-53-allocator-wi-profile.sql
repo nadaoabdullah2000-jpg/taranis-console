@@ -6,10 +6,10 @@
 --
 -- What changes: the view only. No table, column, policy or grant changes.
 --   * The facts live in allocators.field_sources.wi_profile (jsonb, written only by an approved repair, fill blanks only):
---       { "country": "CH", "city": "Zurich", "type": "Wealth Manager", "aum_usd": 1600000000000,
---         "aum_as_of": "2023-12-31", "aum_level": "firm", "aum_text": "USD 1.6tr as of 31 Dec 2023",
---         "profile_updated": "2026-05-21", "source_url": "https://platform.withintelligence.com/explore/investors/<id>",
---         "read_at": "2026-12-16T18:39:24Z" }
+--       { "country": "<ISO-2>", "city": "<city>", "type": "<investor type>", "aum_usd": <full dollars>,
+--         "aum_as_of": "<YYYY-MM-DD>", "aum_level": "firm" | "fund", "aum_text": "<as the profile words it>",
+--         "profile_updated": "<YYYY-MM-DD>", "source_url": "https://platform.withintelligence.com/explore/investors/<id>",
+--         "read_at": "<ISO timestamp>" }
 --   * investor_country / investor_city / investor_type / aum_usd: the pipeline row's value when it has one (unchanged),
 --     else the profile's. A row without field_sources.wi_profile gets exactly what it gets today.
 --   * Four new columns at the end: aum_as_of (date), aum_level ('firm' | 'fund'), wi_profile_read_at (timestamptz),
