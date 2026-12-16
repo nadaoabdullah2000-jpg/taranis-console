@@ -104,7 +104,9 @@
     ['website_url', /^(website|web site|official website)$/], ['linkedin_url', /^(linkedin( page| url)?)$/], ['data_quality', /^(data quality|quality)$/],
     ['aum_wi_as_of', /^(wi aum as of|aum wi as of|fund aum as of)$/], ['aum_as_of', /^(aum as of|aum date|tms aum as of)$/], ['ytd_as_of', /^(ytd as of|ytd date)$/],
     ['as_of', /^(as of|figures as of|perf as of)$/], ['strategy_blurb', /^(strategy|strategy description|strategie)$/], ['identifier', /^(identifier|isin|crd|ticker)$/],
-    ['liquidity', /^liquidity$/], ['style', /^style$/], ['notes', /^notes?$/], ['ytd', /^ytd(\s*20\d\d)?\s*%?$/], ['nov', /^nov(ember)?(\s*20\d\d)?\s*%?$/]
+    ['liquidity', /^liquidity$/], ['style', /^style$/], ['notes', /^notes?$/], ['ytd', /^ytd(\s*20\d\d)?\s*%?$/], ['nov', /^nov(ember)?(\s*20\d\d)?\s*%?$/],
+    // v3: a person's written reason that a row is a different fund from a stored one it resembles (never sent to the database)
+    ['different_fund', /^(different fund|different fund reason|not the same fund|not a duplicate)$/]
   ];
   const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
     janv: 1, fev: 2, fevr: 2, mars: 3, avr: 4, mai: 5, juin: 6, juil: 7, aout: 8, déc: 12 };
@@ -160,6 +162,16 @@
   const MONEY_FIELDS = new Set(P.MONEY);
   const DATE_FIELDS = new Set(['as_of', 'aum_wi_as_of', 'aum_as_of', 'inception', 'last_reviewed']);
 
+  // v3: one sentence per duplicate-check hit (the same wording as the Match review cards)
+  function guardWhy(h, ix) {
+    const p = (ix && ix.byId && ix.byId.get(h.peerId)) || {}, f = (p.name || h.peerId) + ' (' + h.peerId + ')';
+    const copies = h.copies && h.copies.length ? ' It is also stored as ' + h.copies.join(', ') + ', a numbered copy.' : '';
+    const t = { isin: 'ISIN ' + h.value + ' already belongs to ' + f + '.', share_class: 'With Intelligence ID ' + h.value + ' is a share class of ' + f + '.',
+      name: 'The name is the same as the stored fund ' + f + '.', wi_id: 'With Intelligence ID ' + h.value + ' is already ' + f + '\'s WI ID.',
+      legal_name: 'Its name only names the manager (a legal-fund name), and this manager has one stored fund: ' + f + '.',
+      similar: 'The name is close to the stored fund ' + f + ', with a compatible manager and vehicle.' }[h.rule] || ('It matches ' + f + ' (' + h.rule + ').');
+    return t + copies;
+  }
   // ---- import: the plan ----------------------------------------------------------------------------------------------------
   // rows: arrays of cell values (the header row included); headerIndex: which row holds the headers; peers: the stored funds.
   // Returns everything the preview shows; buildPayload turns it into what peers_console_import receives.
@@ -183,6 +195,8 @@
       if (s === 'mixed') { m.note = 'Mixes decimals and whole percents: choose how to read this column. Not imported until then.'; errors.push('Column "' + m.header + '" mixes decimals and whole percents: choose how to read it.'); }
     }
     const byId = new Map(peers.map(p => [p.id, p])), index = P.buildIndex(peers);
+    // v3: the Match review duplicate index (share classes' WI IDs, stored ISINs, known-different pairs: from opts when given)
+    const gix = opts.dupIndex || P.dupIndex(peers, opts.classes || [], opts.isins || [], opts.distinct || null);
     const byName = new Map();
     for (const p of peers) { const k = P.normName(p.name); if (!k) continue; if (!byName.has(k)) byName.set(k, []); byName.get(k).push(p); }
     const seen = new Map(), seenName = new Map(), targeted = new Map(), records = [];
@@ -214,6 +228,10 @@
           const d = typeof cell === 'number' ? P.excelSerialToISO(cell) : String(cell).trim(); rec.data[f] = d;
         } else rec.data[f] = typeof cell === 'string' ? cell.trim() : String(cell);
       }
+      // v3: the "Different fund" column is the person's reason, not a field of the fund: kept on the record, not sent
+      const differentFund = rec.data.different_fund ? String(rec.data.different_fund).trim() : '';
+      delete rec.data.different_fund;
+      if (differentFund) rec.differentFund = differentFund;
       const std = P.standardize(rec.data);
       rec.data = Object.fromEntries(Object.entries(std.row).filter(([, v]) => v !== null && v !== undefined));
       const chk = P.checkPeer(rec.data);
@@ -255,6 +273,27 @@
         targeted.set(match.peerId, rowNo);
       }
       rec.match = match;
+      // v3 (16 Dec 2026): the Match review duplicate check also runs on every NEW fund of the file, against the stored funds.
+      //   blocked (an active fund's ISIN, from peer_identifiers): not imported ('duplicate').
+      //   to check (a share class's WI ID, the same or a similar name, a legal-fund name of a one-fund manager): held, not sent,
+      //   unless the row carries a written reason in a "Different fund" column (then imported as new, the reason listed).
+      //   The display-only hint (possibly the same fund) is listed and changes nothing.
+      if (match.action === 'insert') {
+        const g = P.dupCheck(rec.data, gix);
+        rec.guard = g;
+        rec.related = P.relatedForIncoming(rec.data, gix, g.hits, undefined, opts.notSame);
+        const why = (h) => guardWhy(h, gix);
+        if (g.outcome === 'blocked') {
+          rec.match = match = { action: 'duplicate', guard: 'blocked', storedId: g.hits[0].peerId, reason: why(g.hits[0]) + ' Not imported: the fund is already stored.' };
+        } else if (g.outcome === 'review') {
+          if (P.overrideReasonOk(rec.differentFund)) rec.notes.push('Marked a different fund in the file ("' + rec.differentFund + '"), although ' + g.hits.map(why).join(' ') + ' Imported as a new fund.');
+          else rec.match = match = { action: 'held', guard: 'review', storedId: g.hits[0].peerId, candidates: g.hits.map(h => h.peerId),
+            reason: 'May already be stored: ' + why(g.hits[0]) + (g.hits.length > 1 ? ' (' + (g.hits.length - 1) + ' more possible match' + (g.hits.length === 2 ? '' : 'es') + ')' : '')
+              + ' Not imported. Same fund: put that fund\'s id or WI ID in the row and import again (the row then updates it). A different fund: write why in a "Different fund" column (a short sentence) and import again.' };
+        }
+        for (const x of rec.related) rec.notes.push('Hint (display only): possibly the same fund as ' + ((byId.get(x.peerId) || {}).name || x.peerId) + ' (' + x.peerId + '), '
+          + (x.kind === 'tms_tms' ? 'two TMS strategy records of the same manager' : 'same manager, TMS strategy record vs With Intelligence legal fund') + '. Needs evidence before any merge.');
+      }
       if (match.action === 'update') {
         const cur = byId.get(match.peerId) || {};
         rec.changes = [];
@@ -274,6 +313,7 @@
     const tar = records.find(r => r.taranis);
     const summary = {
       rows: records.length, new: cnt(r => r.match.action === 'insert'), existing: cnt(r => r.match.action === 'update'), review: cnt(r => r.match.action === 'review'),
+      held: cnt(r => r.match.action === 'held'), hints: cnt(r => (r.related || []).length > 0),
       duplicates: cnt(r => r.match.action === 'duplicate'), skipped: cnt(r => r.match.action === 'skip'),
       changed: cnt(r => (r.changes || []).some(c => c.kind !== 'fill')), filled: cnt(r => (r.changes || []).some(c => c.kind === 'fill')),
       unchanged: cnt(r => r.match.action === 'update' && !(r.changes || []).length && !(r.monthlyDiff || []).some(m => m.kind !== 'same')),

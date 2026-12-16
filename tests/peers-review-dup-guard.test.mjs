@@ -243,7 +243,9 @@ test('browser: the override needs a written reason; nothing is written until the
     assert.deepEqual(await calls(p), [[902, 'approve', 'preview']], 'a preview only: nothing written');
     await card.locator('.pz-preview button', { hasText: 'Confirm: add as a different fund' }).click();
     await p.waitForFunction(() => window.__calls.length === 2);
-    assert.deepEqual(await p.evaluate(() => window.__calls[1][1]), { p_queue_id: 902, p_action: 'approve', p_target: null, p_dry_run: false, p_plan: 'plan-test' });
+    // v3: the written reason goes with the preview and with the write (p_note, kept in the decision log)
+    assert.equal(await p.evaluate(() => window.__calls[0][1].p_note), 'Separate Irish UCITS vehicle with its own ISINs');
+    assert.deepEqual(await p.evaluate(() => window.__calls[1][1]), { p_queue_id: 902, p_action: 'approve', p_target: null, p_dry_run: false, p_plan: 'plan-test', p_note: 'Separate Irish UCITS vehicle with its own ISINs' });
     // closing as the same fund stays available on a to-check item (preview first)
     const c3 = p.locator('.pz-rv[data-queue="903"]');
     await c3.locator('button', { hasText: 'Close: the same fund as Larkspur European Long/Short UCITS' }).click();
