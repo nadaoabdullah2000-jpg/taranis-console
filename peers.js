@@ -384,7 +384,7 @@
     more.appendChild(ranges);
     const active = chips.length + (FIL.bucket || []).length + (FIL.q ? 1 : 0) + ['aum', 'nov', 'ytd'].filter(k => FIL[k] && (FIL[k].min !== null || FIL[k].max !== null)).length
       + ['hasYtd', 'has3y', 'hasWi'].filter(k => FIL[k]).length;
-    if (active) panel.insertBefore(el('div', { class: 'pz-freset' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const keep = { tab: FIL.tab, cmp: FIL.cmp, ov: FIL.ov, an: FIL.an, per: FIL.per, cper: FIL.cper };
+    if (active) panel.insertBefore(el('div', { class: 'pz-freset' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { const keep = { tab: FIL.tab, cmp: FIL.cmp, ov: FIL.ov, ovgeo: FIL.ovgeo, ovstrat: FIL.ovstrat, an: FIL.an, per: FIL.per, cper: FIL.cper };
       FIL = Object.assign(P.queryToFilters(''), keep); FIL.status = ['active']; writeUrl(); redraw(true); } }, 'Reset filters (' + active + ')')), more);
     return panel;
   }

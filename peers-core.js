@@ -225,7 +225,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf'];   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf', 'ovgeo', 'ovstrat'];   // ovgeo / ovstrat: the Overview's Geography and Strategy filters (display groups, Overview filters)   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
   const RANGE = ['aum', 'nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {

@@ -46,17 +46,28 @@
     if (!OV) return drawOverviewPlain(host);
     OV.ensureCss();
     const redraw = () => { const y = window.scrollY; host.replaceChildren(); drawOverview(host); window.scrollTo(0, y); };
-    const U = OV.universe(d.peers, A.filters().ov, A.aumOf);
+    const fl = A.filters();
+    const U = OV.universe(d.peers, fl.ov, A.aumOf, { geo: fl.ovgeo, strat: fl.ovstrat });
     const list = U.list, T = A.taranis();
     const month = String((d.bench && d.bench.period) || '').slice(0, 7);
     const S = window.PeersStats, periodOf = S && S.figurePeriod ? (p, k) => S.figurePeriod(p, k) : null;
-    OV.renderSelectionBar(host, A, U, (ov) => { A.setFilter('ov', ov.length ? ov : []); redraw(); });
+    const setOv = (ov) => { A.setFilter('ov', ov.length ? ov : []); redraw(); };
+    // the Geography and Strategy filters (key null: clear both)
+    const setF = (k, v) => { if (k) A.setFilter(k, v || []); else { A.setFilter('ovgeo', []); A.setFilter('ovstrat', []); } redraw(); };
+    OV.renderSelectionBar(host, A, U, setOv, setF);
+    if (!list.length && (U.filtered || U.sel.funds.length || U.sel.buckets.length) && OV.renderEmpty) {
+      OV.renderEmpty(host, U, () => setOv([]), () => { setF(null); const b = host.querySelector('.pov-fd-s'); if (b) b.focus(); });
+      return;
+    }
     OV.renderDuplicates(host, A, U);
 
     const byB = (b) => list.filter(p => (b ? p.bucket === b : !p.bucket)).length;
     const cov = OV.coverage(list, month, periodOf);
     const toCheck = list.filter(p => O.issuesOf(p, issueCtx()).some(i => i.key === 'bucket_check')).length;
-    const grokReview = d.suggestions.filter(s => s.status === 'suggested' || s.status === 'uncertain').length;
+    // narrowed view (a selection or a filter): only the suggestions for the funds in view
+    const narrowed = U.filtered || U.sel.funds.length || U.sel.buckets.length;
+    const inView = narrowed && OV.recordIds ? OV.recordIds(U, list) : null;
+    const grokReview = d.suggestions.filter(s => (s.status === 'suggested' || s.status === 'uncertain') && (!inView || inView.has(s.peer_id))).length;
     const withIssues = list.filter(p => O.issuesOf(p, issueCtx()).length).length;
     const pick = (b) => () => { A.setFilter('ov', [b]); redraw(); };
     const share = (n) => (list.length ? Math.round(n / list.length * 100) + '% of ' + list.length : '');
