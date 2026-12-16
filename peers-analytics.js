@@ -210,6 +210,12 @@
     }
     if (cur) {
       const av = S.periodAvailability(universe().map(p => monthsOf(p.id)), cur), tc = S.periodCoverage(monthsOf('taranis'), cur);
+      // 18 Dec 2026: the shared coverage note (Compare's): names incomplete histories and offers the window they do cover
+      if (window.PeersCompare && window.PeersCompare.coverageNote && S.coverageDetail) {
+        box.appendChild(window.PeersCompare.coverageNote({ win: cur, tc, word: 'universe funds', cls: 'pa-pcov', detail: S.coverageDetail(universe().map(p => monthsOf(p.id)), cur),
+          onShorter: (to) => { setF('per', ['custom', cur.from, to]); redraw(); } }));
+        return box;
+      }
       box.appendChild(el('p', { class: 'pa-pcov', role: 'status' }, el('b', null, spanOf(cur)), ' (' + cnt(cur.months, 'month') + '). Monthly data: Taranis ' + tc.have + ' of ' + tc.need
         + ' · universe funds with every month ' + av.complete + ', some ' + av.partial + ', none ' + av.none + '. Funds without every month use a reported figure only when it covers exactly this period; otherwise N/A with the reason.'));
     }
@@ -900,6 +906,9 @@
     + '.pa-r{color:var(--ink-3,#64748b)}.pa-c{color:var(--accent,#0e7490)}.pa-na{color:var(--ink-3,#64748b);font-style:italic;cursor:help;border-bottom:1px dotted currentColor}'
     + '.pa-table td,.pa-table th{white-space:nowrap}.pa-table .pa-t{font-weight:700;color:var(--pc-taranis,#B45309)}.pa-row-t{background:rgba(217,119,6,.09)}.pa-row-t th,.pa-row-t td{font-weight:600}'
     + '.pa-sort{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}.pa-sort.on{color:var(--accent,#0e7490)}'
+    // 18 Dec 2026: one quieter scale for Analytics: smaller chart titles, axis text and table text; method and footnotes muted
+    + '.pz-pane .pz-chart svg text[font-size="14"]{font-size:12.5px}.pz-pane .pz-chart svg text[font-size="11"],.pz-pane .pz-chart svg text[font-size="10.5"]{font-size:10px}.pz-pane .pz-chart{box-shadow:none}'
+    + '.pa-body .pz-h3{font-size:14px}.pa-table{font-size:12px}.pa-meta,.pa-meta .pa-cover,.pa-how{font-size:11.5px;color:var(--ink-3)}.pa-how li{margin:2px 0;line-height:1.5}.pa-note-fixed{font-size:11.5px;color:var(--ink-3)}'
     + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:13px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--bad,#B91C1C)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
     + '.pa-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}'
     + '.pa-v.neg{color:var(--bad,#b91c1c)}.pa-v.pos{color:var(--good,#15803d)}'
@@ -919,9 +928,9 @@
     // Stage 4 (17 Dec 2026): colour roles for every Analytics and performance chart (peers-charts.js, peers-perf.js): Taranis
     // orange (--pc-taranis, peers.js); chosen funds --pc-s1..6 (no orange, no bucket hue, not the index blue); the peer median a
     // dashed neutral (--pc-median); indices blue (--pc-index); falls in --pc-neg (a red, not the salmon --bad of the dark theme)
-    + ':root{--pc-s1:#7C3AED;--pc-s2:#BE185D;--pc-s3:#0E7490;--pc-s4:#A21CAF;--pc-s5:#5B21B6;--pc-s6:#9F1239;--pc-median:#1F2937;--pc-index:#2563EB;--pc-neg:#B42318}'
-    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#E5E7EB;--pc-index:#60A5FA;--pc-neg:#F87171}}'
-    + ':root[data-theme="dark"]{--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#E5E7EB;--pc-index:#60A5FA;--pc-neg:#F87171}'
+    + ':root{--pc-s1:#7C3AED;--pc-s2:#BE185D;--pc-s3:#0E7490;--pc-s4:#A21CAF;--pc-s5:#5B21B6;--pc-s6:#9F1239;--pc-median:#6B7280;--pc-index:#2563EB;--pc-neg:#B42318}'
+    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#9CA3AF;--pc-index:#60A5FA;--pc-neg:#F87171}}'
+    + ':root[data-theme="dark"]{--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#9CA3AF;--pc-index:#60A5FA;--pc-neg:#F87171}'
     // flat, institutional: no shadow, glow or halo anywhere in Analytics (cards, tiles, chart boxes, buttons, chips, SVG marks)
     + '.pa-root .card,.pa-root .pz-chart,.pa-root .btn,.pa-root .btn:hover,.pa-root .chip,.pa-root .pz-scroll,.pa-root details,.pa-root .pz-pcard,.pa-root .pz-tip,.pa-root .pz-navtab.on{box-shadow:none!important;text-shadow:none!important}'
     + '.pa-root svg [stroke^="var(--card"],.pa-root svg text[paint-order]{stroke:none}.pa-root .src-ic{box-shadow:none!important}'

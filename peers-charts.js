@@ -24,11 +24,11 @@
   const NOBUCKET = 'var(--chart-0, #475569)';
   // Stage 4 (17 Dec 2026): one colour role per kind of series, the same in every Analytics and performance chart.
   //   Taranis: orange (--pc-taranis), reserved. Buckets: --bk-high / --bk-medium / --bk-low. With Intelligence indices: blue
-  //   (--pc-index). The peer median: a dashed near-black / near-white neutral (--pc-median), never orange, never a bucket hue.
+  //   (--pc-index). The peer median: a dashed mid grey (--pc-median; 18 Dec 2026, was near-black), never orange, never a bucket hue.
   //   Chosen funds: violet, magenta, teal, plum, indigo-violet, rose (--pc-s1..6): none orange, none a bucket colour, none the
   //   index blue. The variables (light and dark) are set by peers-analytics.js; the fallbacks are the light values.
   const SERIES = ['var(--pc-s1, #7C3AED)', 'var(--pc-s2, #BE185D)', 'var(--pc-s3, #0E7490)', 'var(--pc-s4, #A21CAF)', 'var(--pc-s5, #5B21B6)', 'var(--pc-s6, #9F1239)'];
-  const MEDIAN = 'var(--pc-median, #1F2937)', INDEX = 'var(--pc-index, #2563EB)';
+  const MEDIAN = 'var(--pc-median, #6B7280)', INDEX = 'var(--pc-index, #2563EB)';
   const NEG = 'var(--pc-neg, #B42318)';
   // the light-theme values used when a chart leaves the page (PNG export: white background, no page CSS)
   const LIGHT = { '--pc-taranis': TARANIS_HEX, '--chart-0': '#475569', '--chart-1': '#0E7490', '--chart-2': '#2563EB', '--chart-3': '#6B7280',

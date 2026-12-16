@@ -55,7 +55,10 @@
       q('peer_settings', '*', 'key.asc'), q('tms_profile', '*', 'id.asc'), q('peer_groups', '*', 'kind.asc'),
       q('peer_link_checks', 'url,status,http_code,final_url,note,checked_at,fail_count', 'url.asc'),
       opt('peer_bucket_suggestions', 'select=*&order=id.desc', 'peers.suggestions'),
-      opt('peer_metrics_history', 'select=peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc', 'peers.months'),
+      // 18 Dec 2026: ordered by period AND id. Ordered by period alone, the 1,000-row pages were not stable: rows sharing a
+      // period at a page boundary came back twice or not at all (10 May 2026 returns of 2,084 were lost, so 7 funds lost a
+      // complete Jan–Nov history). The id also lets readAllRows drop a row read twice.
+      opt('peer_metrics_history', 'select=id,peer_id,period,value,basis,source,ingested_at&metric=eq.month&order=period.asc,id.asc', 'peers.months'),
       opt('peer_indices', 'select=*&order=period.desc', 'peers.indices')]);   // 16 Dec 2026: With Intelligence index figures (absent until set up)
     const live = (peers || []).filter(p => p && p.name && !p.deleted_at);
     const byId = new Map(live.map(p => [p.id, p]));
@@ -146,6 +149,8 @@
   // ---------------------------------------------------------------------------------------------------- filtering
   // skip (16 Dec 2026): leave one filter out, so each filter's option counts follow every other filter (cascading counts)
   function passes(p, skip) {
+    // 18 Dec 2026: a record merged into another fund is not a fund of its own (it stays stored and visible in Match review)
+    if (p && p.merged_into) return false;
     const inSet = (key, v) => { const arr = FIL[key]; return key === skip || !arr || !arr.length || arr.includes(v === null || v === undefined || v === '' ? 'n/a' : String(v)); };
     if (!inSet('src', srcLabel(p.src))) return false;
     if (!inSet('bucket', p.bucket)) return false;
@@ -438,7 +443,7 @@
     let shown = 60;
     function paint() {
       rows = sorted(DATA.peers.filter(p => passes(p)));
-      clear(count); count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + DATA.peers.length), ' funds');
+      clear(count); count.append(el('span', { class: 'find-count-n' }, rows.length + ' of ' + DATA.peers.filter(p => !p.merged_into).length), ' funds');
       clear(out);
       if (!rows.length) return out.appendChild(empty('No fund matches', 'Change the search or the filters; all ' + DATA.peers.length + ' funds are still here.'));
       if (PV.view === 'cards') {
@@ -662,8 +667,9 @@
   // only while there is more to the right. Returns the wrapper to append; the table itself is unchanged.
   function scrollTable(table) {
     table.classList.add('pz-sticky1');
-    const box = el('div', { class: 'pz-scroll pz-scrollx-box' }, table), hint = el('span', { class: 'pz-scroll-hint', 'aria-hidden': 'true' }, 'Scroll →');
-    const wrap = el('div', { class: 'pz-scrollx' }, box, hint);
+    // 18 Dec 2026: the hint sits above the table, never over a heading or a value; a thin fade marks the right edge
+    const box = el('div', { class: 'pz-scroll pz-scrollx-box' }, table), hint = el('span', { class: 'pz-scroll-hint', 'aria-hidden': 'true' }, 'More columns: scroll →');
+    const wrap = el('div', { class: 'pz-scrollx' }, hint, box);
     const upd = () => { const more = box.scrollWidth - box.clientWidth - box.scrollLeft > 4; wrap.classList.toggle('pz-more', more); };
     box.addEventListener('scroll', upd, { passive: true });
     if (typeof ResizeObserver === 'function') new ResizeObserver(upd).observe(box); else window.addEventListener('resize', upd);
@@ -906,6 +912,10 @@
       el('div', { class: 'pz-cd-h' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Detailed comparison with Taranis'), info),
       el('div', { class: 'pov-segs', role: 'group', 'aria-label': 'TMS bucket' }, seg(null, 'All funds', 'pov-all'), seg('High', 'High', 'pov-high'), seg('Medium', 'Medium', 'pov-medium'), seg('Low', 'Low', 'pov-low')),
       el('p', { class: 'pz-cd-sum', role: 'status' }, R.pool.length + ' funds in this group: ', el('b', null, R.withData.length + ' with available data'), ', ' + R.without.length + ' without. Choose up to ' + CMP_MAX + ' to see side by side.')));
+    // 18 Dec 2026: the one-fund workspace (peers-workspace.js): any eligible fund against Taranis, over the same pool (cb)
+    if (window.PeersWorkspace) { const ws = el('div'); host.appendChild(ws);
+      try { window.PeersWorkspace.render(ws, window.PeersPage.api, { pool: (p) => passes(p, 'bucket'), onChange: redraw }); }
+      catch (e) { ws.appendChild(el('p', { class: 'pz-warn', role: 'alert' }, 'The one-fund comparison could not be drawn: ' + String((e && e.message) || e))); } }
     // the two lists
     const softTxt = (x) => (x.soft.length ? el('span', { class: 'pz-cd-soft', title: x.soft.join('; ') }, x.soft.map(s => /drawdown/.test(s) ? 'no DD' : 'no AUM').join(', ')) : null);
     const pickList = el('div', { class: 'pz-cd-list', role: 'group', 'aria-label': 'Funds with available data' });
@@ -1374,7 +1384,7 @@
       + '.pz-fcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}'
       + '.pz-fc{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--card);cursor:pointer;box-shadow:none;min-width:0}'
       + '.pz-fc:hover,.pz-fc:focus-visible{border-color:var(--ink-2,#334155);outline:none}.pz-fc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pz-fc-t{display:flex;flex-direction:column;min-width:0}'
-      + '.pz-fc-open{font-weight:650;font-size:14px;text-align:left;overflow-wrap:anywhere}.pz-fc-m{font-size:12px;color:var(--ink-3)}'
+      + '.pz-fc-open{font-weight:650;font-size:14px;text-align:left;overflow-wrap:anywhere}.pz-fc .pz-open.pz-fc-open{color:var(--ink,#0f172a);font-weight:700;font-size:14.5px;line-height:1.3;text-decoration:none;letter-spacing:-.005em}.pz-fc .pz-open.pz-fc-open:hover{text-decoration:underline}.pz-fc-m{color:var(--ink-3)}.pz-fc-m{font-size:12px;color:var(--ink-3)}'
       + '.pz-fc-tags{display:flex;flex-wrap:wrap;gap:4px}.pz-fc-tags>span{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--paper);color:var(--ink-2);border:1px solid var(--rule)}'
       + '.pz-fc-figs{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:6px}.pz-fc-fig{display:flex;flex-direction:column;min-width:0}.pz-fc-k{font-size:10.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}'
       + '.pz-fc-v{font-weight:650;font-variant-numeric:tabular-nums;font-size:13.5px}.pz-fc-v.neg{color:var(--bad,#b91c1c)}.pz-fc-v.pos{color:var(--good,#15803d)}.pz-fc-v.na{color:var(--ink-3);font-weight:400}.pz-fc-aum .pz-fc-v{font-size:12.5px;font-weight:600}.pz-fc-aum .pz-aum-other{display:block;font-size:11px}'
@@ -1425,8 +1435,9 @@
       + '.pz-foot-i:hover .pz-foot-tip,.pz-foot-ib:focus+.pz-foot-tip{display:block}.pz-foot-tl{display:block;margin:2px 0}'
       + '.pz-foot-l{max-width:100%}.pz-card-foot{display:flex;justify-content:flex-end;margin-top:6px}'
       + '.pz-scrollx{position:relative}.pz-scrollx .pz-scroll{max-width:100%;overflow:auto}'
-      + '.pz-scroll-hint{display:none;position:absolute;right:1px;top:1px;bottom:1px;width:72px;align-items:flex-start;justify-content:flex-end;padding:9px 8px 0 0;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;border-radius:0 10px 10px 0;background:linear-gradient(to right,color-mix(in srgb,var(--card,#fff) 0%,transparent),var(--card,#fff) 70%);z-index:3}'
-      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}.pz-chart-hint{width:110px;align-items:center;padding:0 8px 0 0;border-radius:0}.pz-aum-other{color:var(--ink-3,#6B7280);font-weight:400}.pz-aum-not{font-size:.85em}.pz-scroll-hintl{display:none;position:absolute;left:0;top:0;bottom:0;width:60px;align-items:center;padding-left:6px;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;background:linear-gradient(to left,transparent,var(--card,#fff) 70%);z-index:3}.pz-scrollx.pz-less .pz-scroll-hintl{display:flex}'
+      + '.pz-scroll-hint{display:none;align-items:center;justify-content:flex-end;font-size:10.5px;font-weight:600;color:var(--ink-3,#64748b);margin:0 2px 3px;pointer-events:none}'
+      + '.pz-scrollx.pz-more:not(.pz-chartx)::after{content:"";position:absolute;right:0;bottom:0;top:20px;width:16px;pointer-events:none;background:linear-gradient(to right,transparent,color-mix(in srgb,var(--ink-2,#334155) 14%,transparent));border-radius:0 10px 10px 0}'
+      + '.pz-scrollx.pz-more .pz-scroll-hint{display:flex}.pz-chart-hint{position:absolute;right:1px;top:1px;bottom:1px;width:110px;margin:0;align-items:center;padding:0 8px 0 0;border-radius:0;color:var(--ink-2,#334155);background:linear-gradient(to right,transparent,var(--card,#fff) 70%);z-index:3}.pz-aum-other{color:var(--ink-3,#6B7280);font-weight:400}.pz-aum-not{font-size:.85em}.pz-scroll-hintl{display:none;position:absolute;left:0;top:0;bottom:0;width:60px;align-items:center;padding-left:6px;font-size:11px;font-weight:600;color:var(--ink-2,#334155);pointer-events:none;background:linear-gradient(to left,transparent,var(--card,#fff) 70%);z-index:3}.pz-scrollx.pz-less .pz-scroll-hintl{display:flex}'
       + '.pz-sticky1 tr>:first-child{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--rule,#e2e8f0)}.pz-sticky1 thead tr>:first-child{z-index:4}'
       + '.pz-sticky1 tr>td:first-child{background:var(--card,#fff)}.pz-sticky1 tbody tr:nth-child(even)>td:first-child{background:color-mix(in srgb,var(--ink-2) 4%,var(--card))}'
       + '.pz-sticky1 tr>th:first-child{background:color-mix(in srgb,var(--ink-2) 11%,var(--card,#fff))}.pz-sticky1 .pa-row-t>:first-child{background:color-mix(in srgb,var(--pc-taranis) 9%,var(--card))}'
@@ -1445,5 +1456,5 @@
       showSources: () => SRC.on, setShowSources,
       reload: () => go('peers', { keepScroll: true }), bucketChip, bucketDef, badgeNodes, linkNodes, linkFlag, ext, pct, aumOf, levelOf, srcLabel, taranis, monthName,
       canWrite, fmtVal, label, profileCard, chartBox, footnote, scrollTable, taranisNote: TARANIS_FEE_NOTE, peerFeeNote: PEER_FEE_NOTE,
-      drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), CMP_MAX: () => CMP_MAX } };
+      drawRuns: (h) => drawRuns(h), passes: (p) => passes(p), passesExcept: (p, k) => passes(p, k), CMP_MAX: () => CMP_MAX } };
 })();

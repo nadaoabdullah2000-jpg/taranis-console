@@ -302,14 +302,19 @@
       el('div', null, el('span', { class: 'pov-k' }, 'Funds ahead of the index, November'), el('b', null, res.nov.ahead + ' of ' + res.nov.n)),
       el('div', null, el('span', { class: 'pov-k' }, 'Funds ahead of the index, YTD'), el('b', null, res.ytd.ahead + ' of ' + res.ytd.n))));
     // every fund against the index
-    const rows = res.rows.slice().sort((a, b) => (isNum(b.dNov) ? b.dNov : -1e9) - (isNum(a.dNov) ? a.dNov : -1e9));
+    // 18 Dec 2026: ordered by TMS bucket and completeness (High with November and a same-month YTD first, ... Not classified
+    // last), then by YTD, then November, best first; a group heading row names each group. Missing stays n/a, never 0.
+    const ord = P.tmsOrder ? P.tmsOrder(res.rows, { bucketOf: (r) => r.p.bucket, values: (r) => [r.nov, r.ytd], perf: (r) => [r.ytd, r.nov], nameOf: (r) => r.p.name })
+      : { rows: res.rows, groups: [{ label: '', rows: res.rows }] };
+    const rows = ord.rows;
+    const naWhy = (r, k) => el('span', { class: 'pov-na', title: k === 'ytd' ? (isNum(r.p.ytd) ? 'YTD runs to another month than the index' : 'No YTD reported') : 'No November figure' }, 'n/a');
     const tbl = el('table', { class: 'pz-table pov-itable' },
       el('thead', null, el('tr', null, ['Fund', 'Bucket', 'November', 'vs index', 'YTD', 'vs index'].map((h, i) => el('th', { scope: 'col', class: i > 1 ? 'num' : null }, h)))),
-      el('tbody', null, rows.map(r => el('tr', null,
+      el('tbody', null, ord.groups.map(g => [g.label ? el('tr', { class: 'pz-sec pov-igrp' }, el('th', { scope: 'rowgroup', colspan: '6' }, g.label + ' (' + g.rows.length + ')')) : null].concat(g.rows.map(r => el('tr', null,
         el('td', null, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name)),
         el('td', null, A.bucketChip(r.p.bucket)),
-        el('td', { class: 'num' }, isNum(r.nov) ? fmt(r.nov) : el('span', { class: 'pov-na' }, 'n/a')), el('td', { class: 'num' }, ahead(r.dNov)),
-        el('td', { class: 'num' }, isNum(r.ytd) ? fmt(r.ytd) : el('span', { class: 'pov-na' }, 'n/a')), el('td', { class: 'num' }, ahead(r.dYtd))))));
+        el('td', { class: 'num' }, isNum(r.nov) ? fmt(r.nov) : naWhy(r, 'nov')), el('td', { class: 'num' }, ahead(r.dNov)),
+        el('td', { class: 'num' }, isNum(r.ytd) ? fmt(r.ytd) : naWhy(r, 'ytd')), el('td', { class: 'num' }, ahead(r.dYtd)))))).flat()));
     host.appendChild(el('details', { class: 'pov-idet' }, el('summary', null, 'Each fund against the index (' + rows.length + ')'), A.scrollTable ? A.scrollTable(tbl) : tbl,
       el('p', { class: 'pov-muted' }, res.noFigure.length + ' without a November or same-month YTD figure; ' + res.ytdOther.length + ' with a YTD to another month (not compared on YTD).')));
     host.appendChild(el('p', { class: 'pov-src' }, 'Source: ' + (cur.source || cur.provider || 'With Intelligence') + (cur.notes ? ' · ' + cur.notes : '')));
@@ -386,7 +391,7 @@
     + '.pov-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--ink-3);margin-top:4px}.pov-sw-b{display:inline-block;width:10px;height:10px;border-radius:2px}'
     + '.pov-ivs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.pov-ivs>div{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border:1px solid var(--rule);border-radius:8px}'
     + '.pov-k{font-size:11px;color:var(--ink-3)}.pov-delta{font-weight:700;font-variant-numeric:tabular-nums}.pov-delta.up{color:var(--good,#15803d)}.pov-delta.down{color:var(--bad,#b91c1c)}.pov-na{color:var(--ink-3)}'
-    + '.pov-idet summary{cursor:pointer;font-size:12.5px;margin:4px 0}.pov-itable{font-size:12px}.pov-src{font-size:10.5px;color:var(--ink-3);margin:6px 0 0;text-align:right}'
+    + '.pov-idet summary{cursor:pointer;font-size:12.5px;margin:4px 0}.pov-itable{font-size:12px}.pov-itable .pov-igrp>th{position:static;text-align:left;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);background:color-mix(in srgb,var(--ink-2) 6%,var(--card));padding:6px 8px}.pov-src{font-size:10.5px;color:var(--ink-3);margin:6px 0 0;text-align:right}'
     + '@media (max-width:640px){.pov-pick{width:100%}.pov-pickwrap{flex:1 1 100%}.pov-reset{margin-left:0}.pov-hits{min-width:0;width:100%}}';
   function ensureCss() {
     if (typeof document === 'undefined' || document.getElementById('pov-css')) return;

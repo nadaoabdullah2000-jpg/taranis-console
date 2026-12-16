@@ -125,6 +125,30 @@
     for (const s of seriesList || []) { const c = periodCoverage(s, period); if (c.complete) out.complete++; else if (c.have > 0) out.partial++; else out.none++; }
     return out;
   }
+  /* coverageDetail(seriesList, period) (18 Dec 2026): why funds lack a complete history over the period, so the page can say
+     "incomplete" instead of "no data". -> { complete, partial, none, stopsEarly: [{ month, n }] (partial funds whose months run
+     without a gap from the start and stop before the end, by their last month, latest first), otherGaps (the other partial
+     funds: a gap inside, or a later start), shorter: { to, complete } (the latest earlier end month, at least 3 months after the
+     start, that gives more funds with every month than the period itself) }. Nothing is filled or estimated. */
+  function coverageDetail(seriesList, period) {
+    const out = Object.assign(periodAvailability(seriesList, period), { stopsEarly: [], otherGaps: 0, shorter: null });
+    if (!period || !MONTH.test(period.from || '') || !MONTH.test(period.to || '')) return out;
+    const want = monthsBetween(period.from, period.to), stops = new Map(), list = (seriesList || []).map(series);
+    for (const s of list) {
+      const at = new Set(s.map(m => m.period)), have = want.filter(p => at.has(p)).length;
+      if (!have || have === want.length) continue;
+      let run = 0; while (run < want.length && at.has(want[run])) run++;
+      if (run === have) { const m = want[run - 1]; stops.set(m, (stops.get(m) || 0) + 1); } else out.otherGaps++;
+    }
+    out.stopsEarly = [...stops.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([month, n]) => ({ month, n }));
+    let best = null;
+    for (let i = want.length - 2; i >= 2; i--) {
+      const to = want[i], n = list.filter(s => window(s, period.from, to).complete).length;
+      if (n > out.complete) { best = { to, complete: n }; break; }   // the latest end month that adds funds
+    }
+    out.shorter = best;
+    return out;
+  }
 
   // ---- reported figures standing in for a period ---------------------------------------------------------------------------
   // the reported column on the peers table that genuinely covers this period ending at latest, or null
@@ -255,5 +279,5 @@
 
   return { MIN_ANN, MIN_VOL, isNum, monthIndex, addMonths, monthsBetween, series, window, latestRun, commonWindow, presets, compound, cumulative, stdev,
     drawdowns, stats, calendarYears, percentile, medianPath, summary, standing, toMonth, figurePeriod,
-    monthLabel, resolvePeriod, customPeriod, periodCoverage, periodStats, periodAvailability, reportedFor, reportedValue };
+    monthLabel, resolvePeriod, customPeriod, periodCoverage, periodStats, periodAvailability, coverageDetail, reportedFor, reportedValue };
 });

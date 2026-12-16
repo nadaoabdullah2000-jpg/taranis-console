@@ -60,7 +60,8 @@
     for (const p of peers || []) {
       if (!p) continue;
       if (want.length && !want.includes(bucketKey(p.bucket))) continue;
-      const base = { id: p.id, name: p.name || p.id, manager: p.manager || null, bucket: p.bucket || null };
+      const base = { id: p.id, name: p.name || p.id, manager: p.manager || null, bucket: p.bucket || null,
+        nov: isNum(p.nov) ? Number(p.nov) : null, sep_nov: isNum(p.sep_nov) ? Number(p.sep_nov) : null };
       if (!isNum(p.ytd)) { noYtd.push(Object.assign(base, { why: 'No YTD reported' })); continue; }
       const month = S().figurePeriod ? S().figurePeriod(p, 'ytd') : null;
       if (o.sameMonth && month !== o.sameMonth) {
@@ -390,7 +391,7 @@
     + '.py-add{margin-left:auto;font-size:11.5px;padding:1px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink-2);cursor:pointer}.py-add:disabled{opacity:.55;cursor:default}'
     + '.py-taranis{border-left:3px solid var(--pc-taranis,#D97706);padding:6px 10px;border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--pc-taranis,#D97706) 8%,var(--card));color:var(--ink);font-size:13px;margin:0}'
     + '.py-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12.5px;color:var(--ink-2)}.py-heat{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:10px;scroll-margin-top:72px}'
-    + '.py-heat .pz-chart{margin:0}.py-details summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}.py-details ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;columns:2 220px}.py-details li{margin:2px 0;break-inside:avoid}'
+    + '.py-heat .pz-chart{margin:0}.py-details{border-top:1px solid var(--rule);padding-top:6px}.py-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--ink-2);padding:2px 0}.py-lnote{font-style:italic;color:var(--ink-3);font-size:11.5px;line-height:1.5}.py-flist{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));column-gap:22px;font-size:11.5px;font-style:italic;color:var(--ink-3)}.py-fgrp{grid-column:1/-1;font-style:normal;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);margin:10px 0 2px;padding-bottom:3px;border-bottom:1px solid var(--rule)}.py-fi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;align-items:start;padding:5px 0;border-bottom:1px dotted color-mix(in srgb,var(--rule) 80%,transparent);line-height:1.4;min-width:0}.py-fn{min-width:0;overflow-wrap:anywhere}.py-fn .pz-open{font-style:normal;font-weight:550;font-size:12px;color:var(--ink-2);text-align:left;white-space:normal;text-decoration:none}.py-fn .pz-open:hover{text-decoration:underline}.py-fi .pz-bk{justify-self:end;font-style:normal}.py-fm{grid-column:1/-1}'
     + '@media (max-width:640px){.py-two{grid-template-columns:1fr}.py-ctl{gap:6px 10px}.py-seg button{padding:4px 8px}}';
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('py-css')) return;
@@ -457,7 +458,7 @@
       : ['Taranis: not ranked. ' + standingWhy(tv.ytd, rows)]);
 
     const heat = el('div', { class: 'py-heat', id: 'py-heat' });
-    host.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'YTD ranking'), filters, leftNote ? el('p', { class: 'py-note' }, leftNote) : '',   // '' not null: append() would print "null"
+    host.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'YTD ranking'), filters, leftNote ? el('p', { class: 'py-note' + (sameOn && res.leftOut.length ? ' py-lnote' : '') }, leftNote) : '',   // '' not null: append() would print "null"
       rows.length
         ? el('div', { class: 'py-two' },
           el('div', null, el('h4', { class: 'py-h4' }, 'Best ' + n), el('ol', { class: 'py-list' }, best.map((r, i) => rowEl(r, i + 1)))),
@@ -482,11 +483,22 @@
       ST.sizeBy === 'aum' ? 'Tile area is proportional to AUM; funds without AUM are in the grey strip, not sized.' : '',
       'Click a tile to open the fund.'].filter(Boolean).join(' ');
     heat.appendChild(A.chartBox('YTD heatmap', chart, notes));
-    const fundLi = (p, extra) => el('li', null, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name), ' ', A.bucketChip(p.bucket), extra ? ' ' + extra : '');
+    // 18 Dec 2026: the two lists in one order (TMS bucket, then funds with November and Sep–Nov before funds missing one, then
+    // the figure, best first), one fund per row with its name on its own line and the figures below, two columns when wide
+    const P = (typeof self !== 'undefined' && self.PeersCore) || null;
+    const fmtFig = (k, v) => k + ' ' + (isNum(v) ? fmtPct(v, 1) + ' R' : 'n/a');
+    const figs = (p) => [fmtFig('Nov', p.nov), fmtFig('Sep–Nov', p.sep_nov)].join(' · ');
+    const fundList = (items, perf, meta) => {
+      const ord = P && P.tmsOrder ? P.tmsOrder(items, { values: (p) => [p.nov, p.sep_nov], perf, nameOf: (p) => p.name }) : { groups: [{ label: '', rows: items }] };
+      return el('ul', { class: 'py-flist' }, ord.groups.map(g => [g.label ? el('li', { class: 'py-fgrp' }, g.label + ' (' + g.rows.length + ')') : null]
+        .concat(g.rows.map(p => el('li', { class: 'py-fi' }, el('span', { class: 'py-fn' }, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name)),
+          A.bucketChip(p.bucket), el('span', { class: 'py-fm' }, meta(p)))))).flat().filter(Boolean));
+    };
     if (res.leftOut.length) heat.appendChild(el('details', { class: 'py-details' }, el('summary', null, 'Left out: YTD to another month (' + res.leftOut.length + ')'),
-      el('ul', null, res.leftOut.map(p => fundLi(p, fmtPct(p.ytd, 1) + ' R, ' + p.why)))));
+      el('p', { class: 'py-lnote' }, 'Kept apart from the like-for-like ranking: ' + lo.map(x => x.label.replace('YTD to ', '') + ' ' + x.n).join(' · ') + '. Their YTD and its month are shown as reported.'),
+      fundList(res.leftOut, (p) => [p.ytd], (p) => 'YTD ' + fmtPct(p.ytd, 1) + ' R, ' + (p.month ? 'to ' + monthLabel(p.month) : 'month unknown') + ' · ' + figs(p))));
     heat.appendChild(el('details', { class: 'py-details' }, el('summary', null, 'No YTD (' + res.noYtd.length + ')'),
-      res.noYtd.length ? el('ul', null, res.noYtd.map(p => fundLi(p))) : el('p', { class: 'py-note' }, 'Every fund in this selection has a YTD.')));
+      res.noYtd.length ? fundList(res.noYtd, (p) => [p.nov, p.sep_nov], (p) => 'No YTD reported · ' + figs(p)) : el('p', { class: 'py-note' }, 'Every fund in this selection has a YTD.')));
     heat.appendChild(el('div', { class: 'py-foot' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
       const csvRows = (tByYtd ? [Object.assign({}, taranisT, { aumAsOf: taranisT.aumAsOf, bucket: null, manager: null })] : []).concat(rows);
       const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + toCsv(csvRows)], { type: 'text/csv;charset=utf-8' })), download: 'peers-ytd' + (sameOn ? '-' + tMonth : '') + '.csv' });

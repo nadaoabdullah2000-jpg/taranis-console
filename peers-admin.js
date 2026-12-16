@@ -230,8 +230,8 @@
     host.appendChild(el('details', { class: 'card pz-defs', open: '' }, el('summary', null, el('b', null, 'What High, Medium and Low mean')),
       el('dl', { class: 'pz-kv' }, BUCKETS.map(b => [el('dt', null, A.bucketChip(b)), el('dd', null, A.bucketDef(b))]).flat(),
         el('dt', null, A.bucketChip(null)), el('dd', null, 'No bucket yet. Grok Bot can suggest one; a person decides.')),
-      el('p', { class: 'pz-muted' }, '"To check" lists funds whose bucket contradicts their own style or strategy text. Nothing is reclassified automatically: every change is previewed, needs a reason, is logged and can be undone.')));
-    host.appendChild(el('div', { class: 'pz-intro' }, el('b', null, 'Only a person decides. '), 'Grok Bot answers and the bucket definitions are suggestions: they never change, reject or remove a fund. When the information is not enough, the fund stays "Not classified" or the suggestion is marked uncertain, and it stays here for a person. Buckets a person set are kept as they are.'));
+      el('p', { class: 'pz-muted pz-cls-note' }, '"To check" lists funds whose bucket contradicts their own style or strategy text. Nothing is reclassified automatically: every change is previewed, needs a reason, is logged and can be undone.')));
+    host.appendChild(el('div', { class: 'pz-intro pz-cls-note' }, el('b', null, 'Only a person decides. '), 'Grok Bot answers and the bucket definitions are suggestions: they never change, reject or remove a fund. When the information is not enough, the fund stays "Not classified" or the suggestion is marked uncertain, and it stays here for a person. Buckets a person set are kept as they are.'));
     const bar = el('div', { class: 'pz-cls-views', role: 'group', 'aria-label': 'Classification view' });
     const main = el('div', { class: 'pz-cls-main' }), grok = el('div', { class: 'pz-cls-grok', role: 'group', 'aria-label': 'Grok Bot' },
       el('span', { class: 'pz-cls-grok-h' }, el('img', { src: './assets/src-grok.svg', alt: '', width: 16, height: 16 }), 'Grok Bot'));
@@ -240,7 +240,7 @@
       (CLS_GROK.has(k) ? grok : main).appendChild(el('button', { class: 'pz-clsv' + tone + (view === k ? ' on' : ''), type: 'button', 'aria-pressed': String(view === k),
         'aria-label': (CLS_GROK.has(k) ? 'Grok Bot ' + l.toLowerCase() : l) + ', ' + n + ' funds',
         onclick: () => { A.setFilter('cls', [k]); clear(host); drawClassify(host); const o = host.querySelector('.pz-clsv.on'); if (o) o.focus(); } },
-        el('span', null, l), el('b', { class: 'pz-clsv-n' }, String(n))));
+        el('span', null, l), k === 'check' ? null : el('b', { class: 'pz-clsv-n' }, String(n))));   // 18 Dec 2026: no number badge on "To check" (the count stays on the Classification tab and in its label)
     }
     bar.append(main, grok);
     host.appendChild(bar);
@@ -725,6 +725,7 @@
     + '.pz-bartrack{display:block;height:9px;border-radius:5px;background:var(--paper,#F2F8F9);overflow:hidden}.pz-barfill{display:block;height:100%;background:var(--accent,#0e7490)}.pz-barfill.low{background:#d97706}'
     + '.pz-ytd-card{grid-column:1/-1}.pz-cls-views{margin:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}.pz-cls-main,.pz-cls-grok{display:flex;flex-wrap:wrap;gap:6px;align-items:center}'
     + '.pz-cls-grok{border:1px solid var(--rule,#e2e8f0);border-radius:12px;padding:4px 6px 4px 10px;background:var(--paper,#F2F8F9)}.pz-cls-grok-h{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink-2,#334155);margin-right:2px}'
+    + '.pz-cls-note{font-size:11.5px;font-style:italic;line-height:1.5;color:var(--ink-3,#64748b)}.pz-intro.pz-cls-note{padding:8px 12px}.pz-intro.pz-cls-note b{font-style:normal;color:var(--ink-2,#334155)}'
     + '.pz-clsv{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--rule,#cbd5e1);background:var(--card,#fff);color:var(--ink,#0f172a);border-radius:999px;padding:5px 6px 5px 12px;font:inherit;font-size:13px;cursor:pointer}'
     + '.pz-clsv-n{font-size:11px;min-width:22px;text-align:center;padding:1px 7px;border-radius:999px;background:var(--paper,#eef2f6)}.pz-clsv:hover{border-color:var(--ink-3,#64748b)}'
     + '.pz-clsv.on{border-color:var(--ink,#0f172a);box-shadow:inset 0 0 0 1px var(--ink,#0f172a);font-weight:600}'

@@ -225,7 +225,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb'];   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf'];   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
   const RANGE = ['aum', 'nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {
@@ -513,7 +513,34 @@
     return name + ': ' + show(d.old) + ' → ' + show(d.new);
   }
 
-  return { F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues, strategyGroup,
+  /* tmsOrder(rows, o) (18 Dec 2026): the one order for fund lists, by TMS bucket and how complete the figures are:
+     High with every relevant value, High with some missing, Medium all, Medium some, Low all, Low some, Not classified (all,
+     then some). Inside a group: the performance figure, best first (o.perf; a missing figure goes last and is never read as 0),
+     then the name. o: { bucketOf(r) (default r.bucket), values(r) -> the relevant values (array), perf(r) -> a number or an array of numbers (compared in turn), null when missing,
+     nameOf(r) }. -> { rows (sorted), groups: [{ key, bucket, complete, label, rows }] } (empty groups left out). */
+  const TMS_RANK = { High: 0, Medium: 1, Low: 2 };
+  function tmsOrder(rows, o) {
+    o = o || {};
+    const bucketOf = o.bucketOf || ((r) => r.bucket), values = o.values || (() => []), perf = o.perf || (() => null);
+    const nameOf = o.nameOf || ((r) => String(r.name || ''));
+    const keyed = (rows || []).map(r => { const b = bucketOf(r), bk = b in TMS_RANK ? b : null, vals = values(r) || [];
+      const complete = vals.every(isNum), pv = [].concat(perf(r));
+      return { r, bk, complete, rank: (bk ? TMS_RANK[bk] : 3) * 2 + (complete ? 0 : 1), pv: pv.map(v => (isNum(v) ? Number(v) : null)) }; });
+    const byPerf = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] === undefined ? null : a[i], y = b[i] === undefined ? null : b[i];
+      if (x === null && y === null) continue; if (x === null) return 1; if (y === null) return -1; if (x !== y) return y - x; } return 0; };
+    keyed.sort((a, b) => a.rank - b.rank || byPerf(a.pv, b.pv)
+      || nameOf(a.r).localeCompare(nameOf(b.r), undefined, { sensitivity: 'base', numeric: true }));
+    const groups = [];
+    for (const k of keyed) {
+      let g = groups[groups.length - 1];
+      if (!g || g.rank !== k.rank) { g = { rank: k.rank, key: (k.bk || 'none') + (k.complete ? '-all' : '-some'), bucket: k.bk, complete: k.complete,
+        label: (k.bk || 'Not classified') + (k.complete ? ': all figures available' : ': some figures missing'), rows: [] }; groups.push(g); }
+      g.rows.push(k.r);
+    }
+    return { rows: keyed.map(k => k.r), groups };
+  }
+
+  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });

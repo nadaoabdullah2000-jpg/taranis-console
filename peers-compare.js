@@ -297,7 +297,15 @@
       const calc = cmp.filter(r => r.pkind[key] === 'c').length, rank = isNum(T[key]) && n ? behind + 1 : null;
       let text;
       if (!isNum(T[key])) text = 'Taranis has no ' + PMEASURE[key].replace(/^an? /, '') + span + (T.why[key] ? ' (' + T.why[key].replace(/\.$/, '') + ')' : '') + ', so it is not compared.';
-      else if (!n) text = 'No peer in this view has ' + PMEASURE[key] + span + ' to compare with Taranis.';
+      else if (!n) {
+        // 18 Dec 2026: say what is missing (incomplete monthly histories, figures for other periods, no data at all), so the
+        // line is never read as "there is no monthly data"
+        const na = peers.filter(r => !isNum(r[key])), inc = na.filter(r => /^Missing /.test(String((r.why || {})[key] || ''))).length;
+        const other = na.filter(r => /Reported to /.test(String((r.why || {})[key] || ''))).length, none = na.length - inc - other;
+        text = 'No peer in this view has ' + PMEASURE[key] + span + ' to compare with Taranis'
+          + (na.length ? ': ' + [inc ? inc + ' with an incomplete monthly history' : null, other ? other + ' with a reported figure for another period' : null,
+            none ? none + ' with no monthly returns and no reported figure for exactly this period' : null].filter(Boolean).join(', ') : '') + '.';
+      }
       else text = 'Taranis is ahead of ' + ahead + ' of ' + n + ' peers with ' + PMEASURE[key] + span
         + (key === 'pvol' ? ' (lower volatility is ahead)' : key === 'pmdd' ? ' (a smaller loss is ahead)' : '') + '.';
       return { key, ahead, behind, level: n - ahead - behind, n, calc, reported: n - calc, rank, of: n + 1, text };
@@ -369,8 +377,10 @@
   // ---- many-lines chart (pure SVG) ---------------------------------------------------------------------------------------
   const W = 720, PAD = { l: 64, r: 16, t: 40, b: 48 };
   const TARANIS = 'var(--pc-taranis, #D97706)';
-  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--chart-2, #C2620E)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
+  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--pcm-s4, #4D7C0F)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
   const INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)', GREY = 'var(--pcm-peer-line, #94A3B8)';
+  // 18 Dec 2026: the peer median is grey (dashed, darker than the peer lines); orange is Taranis only, blue the index
+  const MEDIAN = 'var(--pcm-median, #4B5563)';
   function niceTicks(lo, hi, n) {
     const raw = (hi - lo) / (n || 4) || 0.01, p = Math.pow(10, Math.floor(Math.log10(raw)));
     const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw * 0.8) || raw;
@@ -399,7 +409,7 @@
     const tk = niceTicks(lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06, 5), y0 = tk[0], y1 = tk[tk.length - 1];
     const legend = [{ kind: 'peer', label: 'Peers (' + peers.length + ')' }].concat(med ? [{ kind: 'median', label: med.label || 'Peer median' }] : [],
       tar ? [{ kind: 'taranis', label: tar.label || 'Taranis' }] : [], hl.map((s, i) => ({ kind: 'hl', label: s.label, colour: s.colour || SERIES[i % SERIES.length], id: s.id })));
-    const legW = (it) => 34 + Math.min(36, String(it.label).length) * 6.2;
+    const legW = (it) => 34 + Math.min(44, String(it.label).length) * 6.2;
     const legRows = []; let row = [], used = 0;
     for (const it of legend) { if (row.length && used + legW(it) > W - PAD.l - PAD.r) { legRows.push(row); row = []; used = 0; } row.push(it); used += legW(it) + 10; }
     if (row.length) legRows.push(row);
@@ -420,16 +430,16 @@
     body += '<g class="pcm-peers" fill="none" stroke="' + GREY + '" stroke-width="1" stroke-opacity="0.38" stroke-linejoin="round">';
     for (const s of peers) body += '<path class="pc-mark" data-peer="' + esc(s.id) + '" d="' + path(s) + '"><title>' + esc(tip(s)) + '</title></path>';
     body += '</g>';
-    if (med) body += '<g class="pcm-median"><path d="' + path(med) + '" fill="none" stroke="' + INK + '" stroke-width="3" stroke-linejoin="round"/><title>' + esc(tip(med)) + '</title></g>';
+    if (med) body += '<g class="pcm-median"><path d="' + path(med) + '" fill="none" stroke="' + MEDIAN + '" stroke-width="2.6" stroke-dasharray="7 4" stroke-linejoin="round"/><title>' + esc(tip(med)) + '</title></g>';
     hl.forEach((s, i) => { body += '<g class="pc-mark" data-peer="' + esc(s.id) + '"><path d="' + path(s) + '" fill="none" stroke="' + (s.colour || SERIES[i % SERIES.length]) + '" stroke-width="2.2" stroke-linejoin="round"/><title>' + esc(tip(s)) + '</title></g>'; });
     if (tar) body += '<g class="pc-mark pc-taranis"><path d="' + path(tar) + '" fill="none" stroke="' + TARANIS + '" stroke-width="3.4" stroke-linejoin="round"/><title>' + esc(tip(tar)) + '</title></g>';
     legRows.forEach((r, ri) => {
       let x = L; const y = bottom + 34 + ri * 18;
       for (const it of r) {
-        const st = it.kind === 'peer' ? 'stroke="' + GREY + '" stroke-width="1.5" stroke-opacity="0.7"' : it.kind === 'median' ? 'stroke="' + INK + '" stroke-width="3"'
+        const st = it.kind === 'peer' ? 'stroke="' + GREY + '" stroke-width="1.5" stroke-opacity="0.7"' : it.kind === 'median' ? 'stroke="' + MEDIAN + '" stroke-width="2.6" stroke-dasharray="7 4"'
           : it.kind === 'taranis' ? 'stroke="' + TARANIS + '" stroke-width="3.4"' : 'stroke="' + it.colour + '" stroke-width="2.2"';
         body += '<g' + (it.id ? ' class="pc-mark" data-peer="' + esc(it.id) + '"' : '') + '><line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y - 4) + '" y2="' + (y - 4) + '" ' + st + '/>'
-          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="10.5" fill="' + INK2 + '"' + (it.kind === 'taranis' || it.kind === 'median' ? ' font-weight="700"' : '') + '>' + esc(String(it.label).slice(0, 36)) + '</text></g>';
+          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="10.5" fill="' + INK2 + '"' + (it.kind === 'taranis' || it.kind === 'median' ? ' font-weight="700"' : '') + '>' + esc(String(it.label).slice(0, 44)) + '</text></g>';
         x += legW(it) + 10;
       }
     });
@@ -451,13 +461,13 @@
     ids.forEach((id, i) => { const l = lines[id]; if (l && l.path) highlight.push({ id, label: nameOf(id), colour: SERIES[i % SERIES.length], points: l.path }); else left.push([nameOf(id), (l || {}).why || 'No months']); });
     for (const id of uni) { if (ids.includes(id)) continue; const l = lines[id]; if (l && l.path) peers.push({ id, label: nameOf(id), points: l.path }); }
     const m = Pf.medianGrowth({ seriesList: uni.map(id => o.getSeries(id)), from: o.from, to: o.to });
-    const median = m.path ? { id: 'peer-median', label: 'Peer median (' + m.funds + ' funds)', points: m.path } : null;
+    const median = m.path ? { id: 'peer-median', label: 'Peer median (' + (isNum(m.complete) ? m.complete : m.funds) + ' funds with every month)', points: m.path } : null;
     if (!median) left.push(['Peer median', m.why]);
     return { periods: S.monthsBetween(o.from, o.to), peers, highlight, median, taranis, left };
   }
 
   // ---- browser ------------------------------------------------------------------------------------------------------------
-  const ST = { sort: { key: 'ptot', dir: 'desc' }, q: '', same: false, view: null, scroll: 0, lines: null };
+  const ST = { sort: { key: 'ptot', dir: 'desc' }, q: '', same: false, view: null, scroll: 0, lines: null, hl: null };
   const ROW_H = 44, HEAD_H = 40;
   const CSS = '.pcm-root{--pcm-ahead:#15803D;--pcm-behind:#B91C1C;--pcm-t:color-mix(in srgb,#D97706 12%,var(--card,#fff));--pcm-zebra:color-mix(in srgb,var(--ink-2,#334155) 4%,var(--card,#fff));--pcm-head:color-mix(in srgb,var(--ink-2,#334155) 11%,var(--card,#fff));--pcm-peer-line:#94A3B8;display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--ink)}'
     + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pcm-root{--pcm-ahead:#4ADE80;--pcm-behind:#F87171;--pcm-peer-line:#64748B}}'
@@ -487,6 +497,12 @@
     + '.pcm-v small{font-size:10.5px;color:var(--ink-3);font-weight:400;margin-left:3px}.pcm-k{font-size:9.5px;font-weight:700;color:var(--ink-3);margin-left:3px;text-decoration:none;border:0}'
     + '.pcm-table th.pcm-ph{background:color-mix(in srgb,var(--accent,#00657B) 12%,var(--card,#fff))}.pcm-per{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pcm-pcov{margin:0;font-size:12.5px;color:var(--ink-2);flex-basis:100%}.pcm-warn{margin:0;font-size:12.5px;color:var(--bad,#A6402E);flex-basis:100%}'
     + '.pcm-d{display:block;font-size:11px;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink-3)}.pcm-d.ahead{color:var(--pcm-ahead);font-weight:600}.pcm-d.behind{color:var(--pcm-behind);font-weight:600}'
+    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:12px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:12px;color:var(--ink-2)}'
+    + '.pcm-cov-x{font-size:11.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:11.5px}.pcm-cov-n{font-size:11px;color:var(--ink-3);font-style:italic}'
+    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:12px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:12px;color:var(--ink-2)}'
+    + '.pcm-cov-x{font-size:11.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:11.5px}.pcm-cov-n{font-size:11px;color:var(--ink-3);font-style:italic}'
+    + '.pcm-svg .pcm-peers path{pointer-events:stroke;cursor:pointer}.pcm-svg .pcm-peers path:hover{stroke:var(--ink-2,#334155);stroke-opacity:1;stroke-width:2.2}.pcm-lctl{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:flex-end;margin-bottom:6px}.pcm-lctl select{max-width:min(100%,360px)}.pcm-lcov{margin:0;font-size:11.5px;color:var(--ink-3);flex:1 1 260px}'
+    + '.pcm-foot.pcm-method{border-top:1px solid var(--rule);padding-top:8px;font-size:11px;color:var(--ink-3)}.pcm-method-h{margin:0 0 3px;font-size:10.5px;font-weight:650;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}.pcm-method ul{margin:0;padding-left:16px;line-height:1.5}.pcm-method li{margin:1px 0}.pcm-method .pz-foot{text-align:left;margin:4px 0 0}'
     + '.pcm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
     + '.pcm-foot{font-size:12px;color:var(--ink-3);margin:0;line-height:1.45}.pcm-empty{padding:18px;text-align:left;color:var(--ink-3)}'
     + '@media (max-width:640px){.pcm-scroll{height:min(64vh,520px)}.pcm-table{font-size:12.5px}.pcm-switch{display:flex}.pcm-switch button{flex:1 1 0;padding:7px 8px}.pcm-q{max-width:none;flex-basis:100%}}';
@@ -523,6 +539,30 @@
   const empty = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
   const say = (msg, bad) => { if (typeof toast === 'function') toast(msg, bad); };   // app.js
   const CMP = (A) => (A.CMP_MAX ? A.CMP_MAX() : 6);
+
+  /* coverageNote(o) (18 Dec 2026): the measurement period and what the stored months allow, for Compare and Analytics.
+     o: { win, tc (PeersStats.periodCoverage of Taranis), detail (PeersStats.coverageDetail of the universe), word ('funds'),
+          onShorter(to) (optional: measure the shorter window instead) }. Incomplete histories are named as such ("stop at
+     Oct 2026"), so "none with every month" is never read as "no data". */
+  function coverageNote(o) {
+    const win = o.win, tc = o.tc || {}, d = o.detail || {}, word = o.word || 'funds';
+    injectCss();
+    injectCss();
+    const box = h('div', { class: 'pcm-cov' + (o.cls ? ' ' + o.cls : ''), role: 'status' });
+    box.appendChild(h('p', { class: 'pcm-cov-h' }, spanOf(win) + ' (' + nOf(win.months, 'month') + ')'));
+    box.appendChild(h('p', { class: 'pcm-cov-l' }, 'Monthly data: Taranis ' + (tc.have || 0) + ' of ' + (tc.need || win.months) + ' · ' + word + ' with every month ' + (d.complete || 0) + ', some ' + (d.partial || 0) + ', none ' + (d.none || 0) + '.'));
+    if (d.partial) {
+      const stops = (d.stopsEarly || []), parts = stops.slice(0, 4).map(x => x.n + ' stop at ' + monthLabel(x.month));
+      if (stops.length > 4) parts.push(stops.slice(4).reduce((a, x) => a + x.n, 0) + ' earlier');
+      if (d.otherGaps) parts.push(d.otherGaps + ' with a gap or a later start');
+      const line = h('p', { class: 'pcm-cov-x' }, 'Incomplete histories (' + d.partial + '): ' + parts.join(', ') + '. Missing months are never filled or estimated.');
+      if (d.shorter && o.onShorter) line.appendChild(h('button', { type: 'button', class: 'btn btn-sm btn-quiet pcm-cov-b', onclick: () => o.onShorter(d.shorter.to) },
+        'Measure ' + monthLabel(win.from) + ' to ' + monthLabel(d.shorter.to) + ' instead (' + d.shorter.complete + ' ' + word + ' with every month)'));
+      box.appendChild(line);
+    }
+    box.appendChild(h('p', { class: 'pcm-cov-n' }, 'Without every month, a fund uses a reported figure only when it covers exactly this period; otherwise N/A with the reason.'));
+    return box;
+  }
 
   // the two views of "Compare with Taranis"
   function currentView(A) {
@@ -622,9 +662,9 @@
         if (!c.period) perBox.appendChild(h('p', { class: 'pcm-warn', role: 'alert' }, c.why + ' Showing YTD instead.'));
         else if (c.period.clamped) perBox.appendChild(h('p', { class: 'pcm-pcov' }, 'The end was moved to ' + monthLabel(bounds.latest) + ', the latest month with returns.'));
       }
-      const av = S.periodAvailability(universeIds(A).map(getSeries), win), tc = S.periodCoverage(getSeries('taranis'), win);
-      perBox.appendChild(h('p', { class: 'pcm-pcov', role: 'status' }, h('b', null, spanOf(win)), ' (' + nOf(win.months, 'month') + '). Monthly data: Taranis ' + tc.have + ' of ' + tc.need
-        + ' · funds with every month ' + av.complete + ', some ' + av.partial + ', none ' + av.none + '. Without every month a fund uses a reported figure only when it covers exactly this period; otherwise N/A with the reason.'));
+      const tc = S.periodCoverage(getSeries('taranis'), win);
+      const detail = S.coverageDetail ? S.coverageDetail(universeIds(A).map(getSeries), win) : S.periodAvailability(universeIds(A).map(getSeries), win);
+      perBox.appendChild(coverageNote({ win, tc, detail, cls: 'pcm-pcov', onShorter: (to) => setPeriod(['custom', win.from, to]) }));
     }
     const frow = h('div', { class: 'pcm-frow' },
       sel('pcm-style', 'Strategy', [['', 'All strategies']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
@@ -770,8 +810,10 @@
       'YTD is compared only when it runs to the same month as Taranis\'s' + (tMonth ? ' (' + monthLabel(tMonth) + ')' : '') + '.',
       'Max drawdown: a smaller loss counts as ahead; Taranis\'s is ' + ((T.bases && T.bases.max_dd) || 'not stated') + ', the funds\' cover their own periods.',
       'AUM: TMS figure when there is one, else With Intelligence; no colour.']);
-    if (A.footnote) host.appendChild(A.footnote({ asAt: tMonth ? monthLabel(tMonth) : null, notes, source: 'Peers database (With Intelligence, TMS list, fund documents)', taranis: true }));
-    else host.appendChild(h('p', { class: 'pcm-foot' }, notes.join(' ')));
+    // 18 Dec 2026: the method notes as a short list in small muted type (secondary to the table); nothing removed. The page's
+    // footnote keeps the as-at date, the source and the fee notes behind its 'i'.
+    host.appendChild(h('div', { class: 'pcm-foot pcm-method', role: 'note' }, h('p', { class: 'pcm-method-h' }, 'Method and notes'), h('ul', null, notes.map(n => h('li', null, n))),
+      A.footnote ? A.footnote({ asAt: tMonth ? monthLabel(tMonth) : null, notes: [], source: 'Peers database (With Intelligence, TMS list, fund documents)', taranis: true }) : null));
     if (focusId) { const e = document.getElementById(focusId); if (e) e.focus(); }
     return host;
   }
@@ -800,12 +842,24 @@
     if (!win || !getPerf() || !getStats()) { box.appendChild(h('p', { class: 'pcm-foot' }, 'No period to draw: no month with returns yet.')); return box; }
     const nameOf = (id) => (id === 'taranis' ? 'Taranis' : ((D.byId && D.byId.get(id)) || {}).name || id);
     const getSeries = (id) => (id === 'taranis' ? T.months || [] : (D.months && D.months.get(id)) || []);
-    const data = manyLinesData({ from: win.from, to: win.to, ids: ctx.ids || f.cmp || [], universeIds: ctx.universeIds || universeIds(A), getSeries, nameOf });
+    const uIds = ctx.universeIds || universeIds(A), baseIds = ctx.ids || f.cmp || [];
+    // 18 Dec 2026: one fund can be highlighted without changing the universe (the grey lines, the median and the counts stay)
+    if (ST.hl && !uIds.includes(ST.hl)) ST.hl = null;
+    const data = manyLinesData({ from: win.from, to: win.to, ids: ST.hl && !baseIds.includes(ST.hl) ? baseIds.concat(ST.hl) : baseIds, universeIds: uIds, getSeries, nameOf });
+    const S = getStats(), cov = S.coverageDetail ? S.coverageDetail(uIds.map(getSeries), win) : null;
+    const drawable = data.peers.concat(data.highlight).filter(s => s.id !== 'taranis').sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    const pick = h('select', { class: 'search', id: 'pcm-hl', 'aria-label': 'Highlight a fund on the chart' }, h('option', { value: '' }, 'None (' + drawable.length + ' funds drawn)'),
+      drawable.map(s => { const o = h('option', { value: s.id }, s.label); if (s.id === ST.hl) o.selected = true; return o; }));
+    pick.addEventListener('change', () => { ST.hl = pick.value || null; paintLines(box, A, ctx); const p = document.getElementById('pcm-hl'); if (p) p.focus(); });
+    box.appendChild(h('div', { class: 'pcm-lctl' }, h('label', { class: 'field find-field', for: 'pcm-hl' }, h('span', { class: 'find-lab' }, 'Highlight a fund'), pick),
+      cov ? h('p', { class: 'pcm-lcov' }, h('b', null, data.peers.length + data.highlight.length), ' of ' + uIds.length + ' peers drawn (every month of ' + spanOf(win) + ')'
+        + (cov.partial ? ' · ' + cov.partial + ' not drawn: incomplete monthly history' + (cov.stopsEarly.length ? ' (' + cov.stopsEarly.slice(0, 3).map(x => x.n + ' stop at ' + monthLabel(x.month)).join(', ') + (cov.otherGaps ? ', ' + cov.otherGaps + ' with a gap' : '') + ')' : '') : '')
+        + (cov.none ? ' · ' + cov.none + ' without monthly returns' : '') + '.') : null));
     const span = monthLabel(win.from) + (win.from === win.to ? '' : ' to ' + monthLabel(win.to));
     const res = manyLinesChart({ periods: data.periods, peers: data.peers, highlight: data.highlight, median: data.median, taranis: data.taranis,
       title: 'Cumulative return, ' + span + ': Taranis and every peer', asOf: monthLabel(win.to),
       emptyText: 'Nothing to draw for ' + span + ': no fund has every month of the window.' });
-    const note = 'Compounded month by month (C). Grey: each peer with every month of the window (' + data.peers.length + '); bold: the peer median; orange: Taranis; colours: the ticked funds. Click a line to open the fund.'
+    const note = 'Compounded month by month (C). Grey: each peer with every month of the window (' + data.peers.length + '); dashed grey: the peer median; orange: Taranis; colours: the ticked or highlighted funds. Hover a line for the fund and its return. Click a line to open the fund.'
       + (data.left.length ? ' Not drawn: ' + data.left.map(([n, w]) => n + ' (' + w + ')').slice(0, 8).join('; ') + (data.left.length > 8 ? '; and ' + (data.left.length - 8) + ' more' : '') + '.' : '');
     const foot = { asAt: monthLabel(win.to), notes: ['Window: ' + span + ' (the measurement period above). A line needs every month of the window; missing months are never filled.',
       'The median needs at least 3 funds each month.', 'Taranis\'s line is compounded from its stored months (C); its official YTD (R) can differ slightly.'], source: 'Stored monthly returns', taranis: true };
@@ -816,5 +870,5 @@
 
   return { allPeersRows, sortRows, summary, toCsv, csvCell, CSV_COLUMNS, COLUMNS, KEYS, FIGS, AUM_BANDS, visibleRange, scrollFor,
     manyLinesChart, manyLinesData, PKEYS, periodKeys, periodFigure, periodFigures, periodFrom, monthBounds, columnsFor, csvColumns, spanOf, fmtPct, fmtDiff, fmtAum, bucketKey, toMonth, monthLabel,
-    currentView, setView, viewSwitch, renderAllPeers, renderManyLines, state: ST, CSS, ROW_H };
+    currentView, setView, viewSwitch, renderAllPeers, renderManyLines, coverageNote, state: ST, CSS, ROW_H };
 });

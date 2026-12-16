@@ -122,14 +122,16 @@
       const left = [r.missing ? r.missing + ' without a figure' : null, r.otherMonth ? r.otherMonth + ' with a YTD to another month' : null].filter(Boolean);
       const v = r.gap && r.gap.verdict;
       const posText = !r.gap ? null : v === 'equal' ? 'At the median' : v === 'better' ? 'Ahead of median' : 'Behind median';
+      // 18 Dec 2026: five columns that fit the card at 390 px and at 1400 px; the position (ahead / behind the median) sits
+      // under the difference, the rank reads "232 of 247" with "funds with a figure" in its tooltip
       return el('tr', null,
         el('th', { scope: 'row' }, r.label),
         el('td', { class: 'num pz-am-t' }, r.tText ? el('span', { title: r.tTitle + (r.kind ? ' (' + srcWord(r) + ')' : '') }, r.tText) : NA(r.why.t)),
         el('td', { class: 'num' }, r.medText ? el('span', { title: 'Median of the ' + r.have + ' funds with a figure' + (left.length ? '; left out: ' + left.join(', ') : '') }, r.medText) : NA(r.why.med)),
-        el('td', { class: 'num pz-am-gap' + (v ? ' pz-am-' + v : '') }, r.gapText ? el('span', { title: 'Taranis minus the peer median, in percentage points' + (r.drawdown ? ' (for drawdown, + = a smaller fall)' : '') }, r.gapText) : NA(r.why.t || r.why.med)),
-        el('td', { class: 'pz-am-rank' }, r.rank ? el('span', { title: (r.standing ? 'Percentile ' + r.standing.percentile + ' (100 = best). ' : '') + 'Rank 1 = best' + (r.drawdown ? ' (the smallest fall)' : '') + '. Taranis is counted in the total.' },
-          'Rank ' + r.rank.rank + ' of ' + r.rank.of, el('span', { class: 'pz-am-cap' }, ' funds with a figure')) : NA(r.why.rank)),
-        el('td', { class: 'pz-am-pos2' }, posText ? el('span', { class: 'pz-am-verdict pz-am-' + v }, (v === 'better' ? '▲ ' : v === 'worse' ? '▼ ' : '= ') + posText) : NA(r.why.t || r.why.med)));
+        el('td', { class: 'num pz-am-gap' + (v ? ' pz-am-' + v : '') }, r.gapText ? [el('span', { class: 'pz-am-gv', title: 'Taranis minus the peer median, in percentage points' + (r.drawdown ? ' (for drawdown, + = a smaller fall)' : '') }, r.gapText),
+          el('span', { class: 'pz-am-verdict pz-am-' + v }, (v === 'better' ? '▲ ' : v === 'worse' ? '▼ ' : '= ') + posText)] : NA(r.why.t || r.why.med)),
+        el('td', { class: 'num pz-am-rank' }, r.rank ? el('span', { title: 'Rank ' + r.rank.rank + ' of ' + r.rank.of + ' funds with a figure. ' + (r.standing ? 'Percentile ' + r.standing.percentile + ' (100 = best). ' : '') + 'Rank 1 = best' + (r.drawdown ? ' (the smallest fall)' : '') + '. Taranis is counted in the total.' },
+          el('b', null, String(r.rank.rank)), el('span', { class: 'pz-am-cap' }, ' of ' + r.rank.of)) : NA(r.why.rank)));
     }));
     const wrapT = (t) => (A.scrollTable ? A.scrollTable(t) : t);   // narrow screens: the table scrolls, the measure column stays
     const info = (window.PeersOverview && window.PeersOverview.infoTip) ? window.PeersOverview.infoTip('How to read this table', FOOT2) : null;
@@ -137,7 +139,7 @@
       el('h3', { class: 'pz-h3 pz-h3-0 pz-am-h' }, 'Taranis among the peers', info),
       wrapT(el('table', { class: 'pz-table pz-mini pz-am' },
         el('caption', { class: 'pz-am-cap0' }, 'Taranis against the peer median, with its rank among the funds with a figure'),
-        el('thead', null, el('tr', null, [['Measure'], ['Taranis', 'num'], ['Peer median', 'num'], ['Difference', 'num'], ['Rank'], ['Position']]
+        el('thead', null, el('tr', null, [['Measure'], ['Taranis', 'num'], ['Peer median', 'num'], ['Difference', 'num'], ['Rank', 'num']]
           .map(([h, c]) => el('th', { scope: 'col', class: c || null }, h)))), tbody)),
       el('div', { class: 'pz-rv-actions pz-am-act' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => A.openTab('compare') }, 'Compare with Taranis')));
     if (!document.getElementById('pz-am-css')) {
@@ -147,10 +149,10 @@
         + '.pz-am thead th{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3,#64748b);background:none;border-bottom:1px solid var(--rule,#e2e8f0);padding:6px 6px;line-height:1.2;text-align:left}.pz-am thead th.num{text-align:right}'
         + '.pz-am tbody th,.pz-am tbody td{padding:8px 6px;border-bottom:1px solid var(--rule,#e2e8f0);vertical-align:middle;background:none}.pz-table.pz-am tbody tr:nth-child(n)>td,.pz-table.pz-am tbody tr:nth-child(n)>th{background:none;border-bottom:1px solid var(--rule,#e2e8f0)}'
         + '.pz-am .num{text-align:right;white-space:nowrap}.pz-am-t>span{font-weight:700;color:var(--pc-taranis,#D97706)}.pz-am tbody th[scope=row]{font-weight:600;white-space:nowrap}'
-        + '.pz-am-better{color:var(--good,#15803d)}.pz-am-worse{color:var(--bad,#b91c1c)}.pz-am-equal{color:var(--ink-3,#64748b)}.pz-am-verdict{font-size:12px;font-weight:600;white-space:nowrap}'
-        + '.pz-am-rank{white-space:nowrap}.pz-am-cap{color:var(--ink-3,#64748b);font-size:11.5px}.pz-am [title]{cursor:help}'
+        + '.pz-am-better{color:var(--good,#15803d)}.pz-am-worse{color:var(--bad,#b91c1c)}.pz-am-equal{color:var(--ink-3,#64748b)}.pz-am-gv{display:block;font-weight:600}.pz-am-verdict{display:block;font-size:10.5px;font-weight:600;white-space:nowrap;margin-top:1px}.pz-am thead th{white-space:normal;vertical-align:bottom}'
+        + '.pz-am-rank{white-space:nowrap}.pz-am-rank b{font-weight:650}.pz-am-cap{color:var(--ink-3,#64748b);font-size:11px}.pz-am [title]{cursor:help}'
         + '.pz-am-na{text-decoration:none;border-bottom:1px dotted currentColor;color:var(--ink-3,#64748b);cursor:help}.pz-am-act{justify-content:flex-end;margin-top:8px}'
-        + '@media (max-width:640px){.pz-am{font-size:12px}.pz-am tbody th,.pz-am tbody td{padding:7px 3px}.pz-am thead th{padding:6px 3px}.pz-am-cap{display:none}.pz-am tbody th[scope=row]{white-space:normal}}';
+        + '@media (max-width:640px){.pz-am{font-size:11.5px}.pz-am tbody th,.pz-am tbody td{padding:7px 3px}.pz-am thead th{padding:6px 3px;font-size:9.5px}.pz-am tbody th[scope=row]{white-space:normal;min-width:76px}.pz-am-verdict{font-size:9.5px}}';
       document.head.appendChild(css);
     }
   }

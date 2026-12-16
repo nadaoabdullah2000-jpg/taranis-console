@@ -13,7 +13,7 @@
    (the HTML, the script, the icons).
    ========================================================================= */
 
-const VERSION = 'taranis-v41';
+const VERSION = 'taranis-v42';
 const SHELL = [
   './',
   './index.html',
@@ -29,6 +29,7 @@ const SHELL = [
   './peers-overview.js',
   './peers-universe.js',
   './peers-compare.js',
+  './peers-workspace.js',
   './peers-perf.js',
   './peers-ops.js',
   './peers.js',
