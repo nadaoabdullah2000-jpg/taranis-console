@@ -2919,6 +2919,7 @@ function ensureMatchCss() {
   + ".mcard.bad{box-shadow:inset 3px 0 0 var(--bad),0 1px 2px rgba(16,35,58,.04)}"
   + ".mcard-h{font-family:var(--font-display);font-size:16px;font-weight:400;color:var(--ink);margin:0 0 3px;line-height:1.28}"
   + ".mcard-sub{font-size:11.5px;color:var(--ink-3);margin-bottom:14px;letter-spacing:.01em;text-transform:none;--lbl:1}"
+  + ".mcard-prof{font-size:11.5px;color:var(--ink-3);margin:-10px 0 14px;letter-spacing:.01em;text-transform:none;--lbl:1}"
   + ".mcard-score{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin-bottom:8px}"
   + ".mcard-score b{font-family:var(--font-display);font-size:15px;color:var(--ink-2)}"
   + ".mcard-fit{font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}"
@@ -3161,8 +3162,11 @@ function matchCard(m, opts) {
   card.appendChild(el('div', { class: 'mcard-sub' },
     [typeLabel(m.investor_type) || (opts.look === 'alc' ? 'Type not stated' : ''),
      m.investor_country ? countryName(m.investor_country) : (opts.look === 'alc' ? 'Country not stated' : ''),
-     aumText(m) ? 'AUM ' + aumText(m) : (m.aum_band ? 'AUM ' + cleanText(m.aum_band) : (opts.look === 'alc' ? 'AUM not stated' : ''))]
+     aumText(m) ? 'AUM ' + aumText(m) + (m._alloc ? allocAumSuffix(m) : '') : (m.aum_band ? 'AUM ' + cleanText(m.aum_band) : (opts.look === 'alc' ? 'AUM not stated' : ''))]
       .filter(Boolean).join('  \u00B7  ') || '\u00A0'));
+  // An allocator's type / country / AUM read from its With Intelligence profile says so (16 Dec 2026).
+  const profNote = m && m._alloc ? allocProfileNote(m) : '';
+  if (profNote) card.appendChild(el('div', { class: 'mcard-prof' }, profNote));
 
   const rejected = rej0;
   if (rejected) {
@@ -5756,7 +5760,61 @@ function fileSummaryBlock(text) {
     el('div', { class: 'alc-src' }, 'Enriched allocator file: an AI-written summary, not With Intelligence’s wording.'),
     linkText(text, { cls: 'alc-pre' }));
 }
+/* Allocator country, type and AUM from its With Intelligence profile (16 Dec 2026). allocators_view takes these from
+   the pipeline row with the same With Intelligence id; an allocator with no pipeline row had none, so its card showed
+   "Country not stated" and the Geography filter left it out. An approved repair stores what the live profile says in
+   allocators.field_sources.wi_profile = { country (ISO 2 letters), city, type, aum_usd (full dollars), aum_as_of
+   (YYYY-MM-DD), aum_level ('firm' | 'fund'), aum_text, profile_updated, source_url, read_at }; the view (schema-53)
+   exposes it as investor_country / investor_city / investor_type / aum_usd when the pipeline row has none, plus
+   geo_source, aum_as_of, aum_level and wi_profile_read_at. allocWithProfile does the same in the browser, so the cards
+   and the filter work with the old view too. Fill blanks only: a value from the pipeline row is never replaced. */
+function allocProfileOf(a) {
+  const fs = a && a.field_sources && typeof a.field_sources === 'object' ? a.field_sources : null;
+  const p = fs && fs.wi_profile && typeof fs.wi_profile === 'object' ? fs.wi_profile : null;
+  if (!p) return null;
+  const s = (v) => { const t = String(v == null ? '' : v).trim(); return t || null; };
+  const country = s(p.country); const aum = numOrNull(p.aum_usd);
+  return { country: country && /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : null, city: s(p.city), type: s(p.type),
+    aum_usd: aum !== null && aum > 0 ? aum : null, aum_as_of: s(p.aum_as_of), aum_level: s(p.aum_level),
+    read_at: s(p.read_at), source_url: s(p.source_url) };
+}
+function allocWithProfile(a) {
+  if (!a || typeof a !== 'object') return a;
+  const p = allocProfileOf(a);
+  const from = [];
+  if (p) {
+    const blank = (v) => v === null || v === undefined || String(v).trim() === '';
+    if (blank(a.investor_country) && p.country) { a.investor_country = p.country; from.push('country'); if (blank(a.investor_city) && p.city) a.investor_city = p.city; }
+    else if (blank(a.investor_city) && p.city && !blank(a.investor_country) && a.investor_country === p.country) a.investor_city = p.city;
+    if (blank(a.investor_type) && p.type) { a.investor_type = p.type; from.push('type'); }
+    if (!(numOrNull(a.aum_usd) > 0) && blank(a.aum_band) && p.aum_usd) {
+      a.aum_usd = p.aum_usd; from.push('AUM');
+      if (!a.aum_as_of && p.aum_as_of) a.aum_as_of = p.aum_as_of;
+      if (!a.aum_level && p.aum_level) a.aum_level = p.aum_level;
+    }
+    if (!a.wi_profile_read_at && p.read_at) a.wi_profile_read_at = p.read_at;
+  }
+  // The view (schema-53) may already have filled them: it lists them in wi_profile_fields.
+  const viewFields = Array.isArray(a.wi_profile_fields) ? a.wi_profile_fields.filter(x => ['country', 'type', 'AUM'].includes(x)) : [];
+  a._profileFields = from.length ? from : viewFields.length ? viewFields : (Array.isArray(a._profileFields) ? a._profileFields : []);
+  return a;
+}
+// The line under an allocator card's type / country / AUM when any of them came from the With Intelligence profile.
+function allocProfileNote(a) {
+  const f = a && Array.isArray(a._profileFields) ? a._profileFields : [];
+  if (!f.length) return '';
+  const read = a.wi_profile_read_at ? ', read ' + fmtDate(a.wi_profile_read_at) : '';
+  const names = f.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return names.charAt(0).toUpperCase() + names.slice(1) + ' from the With Intelligence profile' + read;
+}
+// "AUM $1.6tn (31 Dec 2023, fund level)": the date and the level the figure is for, when stored.
+function allocAumSuffix(a) {
+  if (!a) return '';
+  const bits = [a.aum_as_of ? fmtDate(a.aum_as_of) : '', a.aum_level === 'fund' ? 'fund level' : ''].filter(Boolean);
+  return bits.length ? ' (' + bits.join(', ') + ')' : '';
+}
 function allocToRow(a) {
+  allocWithProfile(a);
   const sc = allocScore(a);
   const wi = allocWiIntent(a);
   const txt = String(wi ? wi.text : (a.intention || ''));
@@ -5764,6 +5822,8 @@ function allocToRow(a) {
   return { id: 'alloc-' + a.id, _alloc: a, _allocScore: sc,
     investor_name: a.name, organization_name: a.name, investor_country: a.investor_country || null, investor_city: a.investor_city || null,
     investor_type: a.investor_type || null, aum_usd: a.aum_usd || null, aum_band: a.aum_band || null,
+    aum_as_of: a.aum_as_of || null, aum_level: a.aum_level || null,
+    _profileFields: Array.isArray(a._profileFields) ? a._profileFields : [], wi_profile_read_at: a.wi_profile_read_at || null,
     ticket_min_usd: a.ticket_min_usd || null, ticket_max_usd: a.ticket_max_usd || null,
     strategies: Array.isArray(a.strategies) ? a.strategies : [], asset_classes: ['Hedge Funds'],
     new_qualification: sc.q, new_fit_score: sc.s, qualification: legacyQual(sc.q),
@@ -13776,9 +13836,10 @@ function allocatorCard(a) {
   head.appendChild(tierBadge(scoreTier(a), a.tier));
   if (a.needs_review) head.appendChild(el('span', { class: 'alc-review', title: (a.review_reasons || []).join('; ') }, 'Needs review'));
   const loc = [a.investor_city, a.investor_country ? countryName(a.investor_country) : null].filter(Boolean).join(', ');
-  const aum = a.aum_usd ? money(a.aum_usd) : (a.aum_band || '');
+  const aum = a.aum_usd ? money(a.aum_usd) + allocAumSuffix(a) : (a.aum_band || '');
   const sub = [a.investor_type ? typeLabel(a.investor_type) : null, loc || null, aum ? 'AUM ' + aum : null].filter(Boolean);
   const src = ['From ' + (a.source_file || 'the enriched allocator file') + (a.source_row ? ' (row ' + a.source_row + ')' : '')];
+  if (allocProfileNote(a)) src.push(allocProfileNote(a));
   src.push(a.mandate_id
     ? 'With Intelligence profile matched by id' + (a.wi_match_status ? ' (match: ' + a.wi_match_status + ')' : '') + '; in Opportunities'
     : 'With Intelligence profile linked by id; not in Opportunities');
@@ -13843,8 +13904,8 @@ async function loadAllocators() {
   ALLOC.loading = true; ALLOC.error = null;
   try {
     await null;
-    if (DEMO) { ALLOC.rows = demoAllocators(); return; }
-    ALLOC.rows = await selectAll('allocators_view', 'select=*&order=tier.asc,name.asc', 20000);
+    if (DEMO) { ALLOC.rows = demoAllocators().map(allocWithProfile); return; }
+    ALLOC.rows = (await selectAll('allocators_view', 'select=*&order=tier.asc,name.asc', 20000)).map(allocWithProfile);
     try { await loadAllocPipe(ALLOC.rows); } catch (_) { /* the view's stored verdict is shown instead */ }
   } catch (e) {
     ALLOC.error = e && e.message === 'NO_SUPABASE' ? 'Sign in to see the allocators.' : String((e && e.message) || e);
@@ -14225,10 +14286,11 @@ function allocListCard(a) {
   facts.appendChild(el('span', { class: 'alst-ls ' + ls.k }, ls.text || 'Long/short not stated in the file'));
   card.appendChild(facts);
   const loc = [a.investor_city, a.investor_country ? countryName(a.investor_country) : null].filter(Boolean).join(', ');
-  const aum = a.aum_usd ? 'AUM ' + money(a.aum_usd) : (a.aum_band ? 'AUM ' + a.aum_band : null);
+  const aum = a.aum_usd ? 'AUM ' + money(a.aum_usd) + allocAumSuffix(a) : (a.aum_band ? 'AUM ' + a.aum_band : null);
   const meta = [a.investor_type ? typeLabel(a.investor_type) : null, loc || null, aum].filter(Boolean);
   card.appendChild(el('div', { class: 'alc-meta' }, meta.length ? meta.join('  ·  ')
     : el('span', { class: 'alc-muted' }, 'Type, country and AUM not in the file')));
+  if (allocProfileNote(a)) card.appendChild(el('div', { class: 'alc-src' }, allocProfileNote(a)));
   const people = (Array.isArray(a.contacts) ? a.contacts : []);
   const iconnPeople = (Array.isArray(a.iconn_contacts) ? a.iconn_contacts : []).filter(c => !people.some(p => p.name === c.name));
   const all = people.concat(iconnPeople);
