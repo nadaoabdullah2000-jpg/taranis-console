@@ -127,8 +127,10 @@
     return [...by.entries()].map(([name, rs]) => {
       const s = rs.slice().sort((a, b) => String(b.period || '').localeCompare(String(a.period || '')));
       return { name, provider: s[0].provider || 'With Intelligence', periods: s };
-    }).sort((a, b) => a.name.localeCompare(b.name));
+    }).sort((a, b) => lsFirst(a.name) - lsFirst(b.name) || a.name.localeCompare(b.name));
   }
+  // the broad Long/Short Equity index is Taranis's own comparison (WI profile card): it comes first and is shown by default
+  const lsFirst = (n) => (/long\s*\/\s*short equity hedge fund index/i.test(n) ? 0 : 1);
   /* vsIndex(list, idx, opts): each fund's November and YTD against the index, in percentage points (+ = ahead of the index)
      opts: { month (the index period 'YYYY-MM'), periodOf } ; YTD is compared only when the fund's YTD runs to the index's month */
   function vsIndex(list, idx, opts) {
