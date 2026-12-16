@@ -117,6 +117,356 @@
     return { action: 'insert', by: null, candidates: [] };
   }
 
+  // ---- Match review: "Add as a new peer" guard (16 Dec 2026, v2) ---------------------------------------------------------
+  // Every pending `peer` item gets one of three outcomes. Nothing is merged or rejected automatically: the page only decides
+  // whether "Add as a new peer" is a one-click action.
+  //   blocked  the row IS a stored fund or would create an artificial id: Add is off (the item is merged or closed instead).
+  //            'id'        the incoming id is already a stored fund's id
+  //            'suffix_id' the incoming id is <base>-<n> and <base> is a stored fund (a numbered copy, e.g. "-2"; wi-<n> excluded)
+  //            'wi_id'     its With Intelligence ID is an active fund's WI ID
+  //            'isin'      its ISIN belongs to an active fund (the fund's identifier text or peer_identifiers)
+  //   review   the row MAY be a stored fund: Add needs a person's reasoned override ("This is a different fund: <reason>").
+  //            'share_class' its WI ID is a share class of an active fund (a class can be a separate vehicle, e.g. a UCITS class
+  //                          filed under an offshore fund)
+  //            'name'        its name equals an active fund's name (case and spaces ignored)
+  //            'similar'     the similar-name rule below, unless the pair is on the known-different list
+  //            'legal_name'  (v3) a legal-fund name that only names the manager, and the manager has one stored fund (legalNameMatch)
+  //   clear    none of the above: normal Add.
+  // v3: hits on a numbered copy ("<id>-2") of a hit fund are folded into that fund's hit, which lists the copies (copies: [...]).
+  // A separate, display-only hint (relatedIndex / relatedForIncoming) never changes the outcome.
+  // Active = not deleted, merged_into empty and status not 'merged'. An 'inactive' (liquidated) fund is still active here: the
+  // same fund added again would still be a duplicate.
+  //
+  // Similar-name rule (approved proposal, guard-tests 16 Dec 2026; the same rule as soft rule S there). All three must hold:
+  //   1. core names: equal, or one contains the other, or trigram similarity >= 0.6. The core name is the name cut at
+  //      " - Class", lower case, without the words in CORE_DROP, punctuation as spaces; it must be at least 6 characters.
+  //      Trigram similarity is pg_trgm's: each word padded "  word ", the set of 3-character pieces of all words, and
+  //      |shared| / |union|. (So the console and a later database check give the same number.)
+  //   2. manager: the first word of each manager (after "the") is equal, or appears as a whole word (3+ characters) in the
+  //      other side's name and manager text. A side without a manager cannot tell the funds apart, so it counts as matching.
+  //   3. vehicle: equal, or one side unknown. "ETF" in the name means ETF; else the vehicle field; if that is empty or "Other",
+  //      "UCITS" in the name means UCITS, otherwise unknown. This keeps
+  //      an offshore fund and its UCITS twin (same manager, near-same name) apart.
+  //   4. (v2.1) no distinguishing word, see distinguishingWord: two sub-funds of one manager whose core names differ by a
+  //      region (European vs UK) or a variant (Absolute vs Extended) are not raised; nor is a pair where only one side names a
+  //      variant of its own (Adaptive, Delphi, ...).
+  const CORE_DROP = /\b(ucits|fund|funds|sicav|plc|ltd|limited|the|class|acc|dis|inst|institutional|usd|eur|gbp|chf|sek|nok|jpy|hedged|portfolio|equities|equity)\b/g;
+  const SIMILAR_MIN = 0.6, CORE_MIN = 6;
+  // Pairs a person ruled different funds (peers proposals 16 Dec 2026, section 4a): the similar-name review is not raised between
+  // them. Fund ids only. A server-side table (peer_distinct_pairs) is the proposed long-term home; this list is its seed.
+  const KNOWN_DIFFERENT = [
+    ['tms-man-glg-european-equity-alternative', 'tms-man-glg-european-mid-cap-equity-alternative'],
+    ['tms-bsf-blackrock-systematic-global-equity-absolute-return-fund', 'wi-57708'],
+    ['tms-bsf-blackrock-systematic-global-equity-absolute-return-fund', 'wi-36550'],
+    ['wi-36550', 'wi-57708'],
+    ['wi-34745', 'wi-34746'],
+    ['wi-29038', 'wi-47653'],
+    ['tms-janus-henderson-absolute-return-fund', 'tms-janus-henderson-horizon-pan-european-absolute-return-fund'],
+    ['tms-eleva-absolute-return-europe', 'wi-551061'],
+    ['tms-lumyna-mw-tops-market-neutral-ucits', 'wi-86830']];
+  const sameName = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const isinsOf = (o) => {
+    const out = new Set();
+    if (!o) return out;
+    if (o.isin) for (const v of String(o.isin).toUpperCase().split(/[\s,;]+/)) if (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(v)) out.add(v);
+    for (const t of parseIdentifiers(o.identifier)) if (t.type === 'ISIN') out.add(t.value);
+    return out;
+  };
+  const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+  const push = (m, k, v) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+  function coreName(name) {
+    const cut = String(name || '').split(/ - class/i)[0].toLowerCase();
+    return cut.replace(CORE_DROP, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function trigrams(s) {
+    const out = new Set();
+    for (const w of String(s || '').toLowerCase().split(/[^a-z0-9]+/)) {
+      if (!w) continue;
+      const p = '  ' + w + ' ';
+      for (let i = 0; i + 3 <= p.length; i++) out.add(p.slice(i, i + 3));
+    }
+    return out;
+  }
+  function trigramSimilarity(a, b) {
+    const A = a instanceof Set ? a : trigrams(a), B = b instanceof Set ? b : trigrams(b);
+    if (!A.size || !B.size) return 0;
+    let n = 0; for (const t of A) if (B.has(t)) n++;
+    return n / (A.size + B.size - n);
+  }
+  function managerToken(manager) {
+    const m = String(manager || '').toLowerCase().replace(/^\s*the\s+/, '').match(/[a-z0-9]+/);
+    return m ? m[0] : '';
+  }
+  function vehicleOf(veh, name) {
+    const v = str(veh), n = String(name || '').toLowerCase();
+    if (/\betf\b/.test(n)) return 'ETF';                       // a "UCITS ETF" is an ETF, whatever the vehicle field says
+    if (v && !/^other$/i.test(v)) return v;
+    if (/\bucits\b/.test(n)) return 'UCITS';
+    return '';
+  }
+  // Distinguishing words (16 Dec 2026, v2.1): words that name a different sub-fund of the same manager. Two groups, each word
+  // mapped to one spelling. A pair is told apart when
+  //   - each core name has a word of the same group that the other lacks (European vs UK; Absolute vs Extended), or
+  //   - only one core name has a NAMED_VARIANT word (AQR Adaptive Equity Market Neutral vs AQR Equity Market Neutral).
+  // A word the two names share does not count, and a region on one side only does not count (WI names often leave it out).
+  const DISTINCT_WORDS = {
+    region: { europe: 'europe', european: 'europe', eurozone: 'europe', uk: 'uk', british: 'uk', us: 'us', usa: 'us', america: 'us', american: 'us',
+      asia: 'asia', asian: 'asia', pacific: 'pacific', japan: 'japan', japanese: 'japan', china: 'china', chinese: 'china', india: 'india',
+      emerging: 'emerging', global: 'global', world: 'global', nordic: 'nordic', italia: 'italy', italy: 'italy', german: 'germany', germany: 'germany',
+      swiss: 'switzerland', switzerland: 'switzerland', france: 'france', french: 'france' },
+    variant: { absolute: 'absolute', extended: 'extended', adaptive: 'adaptive', aggressive: 'aggressive', dynamic: 'dynamic', delphi: 'delphi', enhanced: 'enhanced' }
+  };
+  const NAMED_VARIANT = new Set(['extended', 'adaptive', 'aggressive', 'dynamic', 'delphi', 'enhanced']);
+  // the word that tells two core names apart, or null
+  function distinguishingWord(coreA, coreB) {
+    const words = (c, g) => new Set(String(c || '').split(' ').map(w => DISTINCT_WORDS[g][w]).filter(Boolean));
+    for (const g of Object.keys(DISTINCT_WORDS)) {
+      const A = words(coreA, g), B = words(coreB, g);
+      const onlyA = [...A].filter(w => !B.has(w)), onlyB = [...B].filter(w => !A.has(w));
+      if (onlyA.length && onlyB.length) return onlyA[0] + ' / ' + onlyB[0];
+      const named = onlyA.concat(onlyB).find(w => NAMED_VARIANT.has(w));
+      if (named) return named;
+    }
+    return null;
+  }
+  // the facts the similar-name rule compares, for one fund or one incoming row
+  function nameFacts(o) {
+    o = o || {};
+    const core = coreName(o.name);
+    return { core, tri: trigrams(core), mtok: managerToken(o.manager), txt: ' ' + (String(o.name || '') + ' ' + String(o.manager || '')).toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ',
+      veh: vehicleOf(o.veh, o.name) };
+  }
+  // null when the rule does not hold; else the evidence: { how: 'same'|'contains'|'similar', similarity, manager, vehicle }
+  function similarName(a, b) {
+    const x = a && a.tri ? a : nameFacts(a), y = b && b.tri ? b : nameFacts(b);
+    if (x.core.length < CORE_MIN || y.core.length < CORE_MIN) return null;
+    const sim = trigramSimilarity(x.tri, y.tri);
+    const how = x.core === y.core ? 'same' : (x.core.includes(y.core) || y.core.includes(x.core)) ? 'contains' : sim >= SIMILAR_MIN ? 'similar' : null;
+    if (!how) return null;
+    if (how !== 'same' && distinguishingWord(x.core, y.core)) return null;   // a different sub-fund of the same manager
+    const inText = (tok, txt) => tok.length >= 3 && txt.includes(' ' + tok + ' ');
+    const manager = !x.mtok || !y.mtok ? 'unknown' : x.mtok === y.mtok ? 'same' : (inText(x.mtok, y.txt) || inText(y.mtok, x.txt)) ? 'related' : null;
+    if (!manager) return null;
+    const vehicle = !x.veh || !y.veh ? 'unknown' : x.veh === y.veh ? 'same' : null;
+    if (!vehicle) return null;
+    return { how, similarity: Math.round(sim * 100) / 100, manager, vehicle };
+  }
+  const SUFFIX = /^(.*\S)-(\d+)$/;
+  // The known-different pairs, from the database table peer_distinct_pairs ({ a, b } rows) when it can be read, else the list
+  // above. null / undefined means "not readable": the list is used. (The page treats an empty read as not readable; a test may
+  // pass [] to switch the list off.)
+  function distinctPairs(rows) {
+    if (!Array.isArray(rows)) return KNOWN_DIFFERENT.map(x => x.slice());
+    return rows.map(r => (Array.isArray(r) ? [str(r[0]), str(r[1])] : [str(r && r.a), str(r && r.b)])).filter(([a, b]) => a && b && a !== b);
+  }
+  // built once per page load; the check functions also accept the raw lists and build it themselves.
+  // known: [[a, b], ...] or peer_distinct_pairs rows ({ a, b }); omitted = the in-code list.
+  function dupIndex(peers, shareClasses, isinRows, known) {
+    const active = new Set(), all = new Set(), wi = new Map(), cls = new Map(), isin = new Map(), name = new Map(), facts = new Map(), byId = new Map(), byMgr = new Map();
+    for (const p of peers || []) {
+      if (!p || !p.id) continue;
+      if (!p.deleted_at) all.add(p.id);
+      if (p.deleted_at || p.merged_into || String(p.status || '').toLowerCase() === 'merged') continue;
+      active.add(p.id); byId.set(p.id, p);
+      push(wi, str(p.wi_id), p.id);
+      for (const v of isinsOf(p)) push(isin, v, p.id);
+      push(name, sameName(p.name), p.id);
+      facts.set(p.id, nameFacts(p));
+      push(byMgr, managerToken(p.manager), p.id);
+    }
+    // v3: an active fund whose id is a numbered copy ("<id>-2") of another active fund's id: the same fund stored twice (the
+    // seed's Oxbow row). Hits on the copy are folded into the main record's hit, and every hit names the copies of its fund.
+    const copyOf = new Map(), copies = new Map();
+    for (const id of active) { const m = /^wi-\d+$/i.test(id) ? null : id.match(SUFFIX); if (m && active.has(m[1])) { copyOf.set(id, m[1]); push(copies, m[1], id); } }
+    for (const c of shareClasses || []) if (c) push(cls, str(c.wi_id), { peerId: c.peer_id, className: c.name || null });
+    for (const r of isinRows || []) if (r && String(r.id_type || '').toUpperCase() === 'ISIN') push(isin, String(r.id_value || '').toUpperCase().replace(/\s+/g, ''), r.peer_id);
+    const distinct = new Set(), pairs = distinctPairs(known === undefined ? undefined : known);
+    for (const [a, b] of pairs) { distinct.add(a + '|' + b); distinct.add(b + '|' + a); }
+    return { _dupIndex: true, active, all, byId, wi, cls, isin, name, facts, distinct, byMgr, copyOf, copies, pairsFrom: Array.isArray(known) && known !== KNOWN_DIFFERENT ? 'given' : 'code' };
+  }
+  // ---- v3 (16 Dec 2026): a legal-fund name that only names the manager ------------------------------------------------------
+  // "Oxbow Master Fund Limited" (WI 47458) against "Oxbow Capital Asia Equity L/S" (TMS): the names share no strategy words, so the
+  // similar-name rule cannot see it; but the incoming name says nothing beyond who the manager is (brand + legal words such as
+  // Master, Fund, Partners, LP), its manager is the stored fund's manager, and that manager has ONE stored fund (a numbered copy
+  // of it counts as the same fund). That is "to check" against the one fund: a person decides (merge, close, or a reasoned add).
+  // A manager with several stored funds is not raised (which one?): the display-only hint below may name a candidate.
+  const LEGAL_WORDS = new Set(('master feeder fund funds limited ltd lp l p llc llp inc offshore onshore partners partnership capital management investors investor '
+    + 'investment investments international intl holdings holding company co spc sp segregated portfolio trust i ii iii iv class the plc sicav icav cayman bvi '
+    + 'usd eur gbp chf jpy acc dis inst institutional a b c').split(' '));
+  function brandOf(name) {
+    const words = String(name || '').split(/ - class/i)[0].toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const brand = words.filter(w => !LEGAL_WORDS.has(w)), legal = words.filter(w => LEGAL_WORDS.has(w));
+    return { brand, legal };
+  }
+  const wordsOf = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  // the stored funds of a manager token with numbered copies folded into their main record (the main ids)
+  function managerFunds(ix, tok) {
+    if (!tok) return [];
+    return [...new Set((ix.byMgr.get(tok) || []).map(id => ix.copyOf.get(id) || id))].filter(id => ix.active.has(id));
+  }
+  function legalNameMatch(inc, ix) {
+    const { brand, legal } = brandOf(inc.name);
+    if (!brand.length || !legal.length || brand.join('').length < 3) return null;
+    const incTok = managerToken(inc.manager);
+    const tok = incTok || brand[0];
+    if (tok !== brand[0]) return null;                                      // the name must start with the manager's first word
+    const funds = managerFunds(ix, tok);
+    if (funds.length !== 1) return null;
+    const p = ix.byId.get(funds[0]);
+    if (!p || managerToken(p.manager) !== tok) return null;
+    const mw = wordsOf((inc.manager || '') + ' ' + (p.manager || ''));
+    if (!brand.every(w => mw.has(w))) return null;                          // every brand word is a word of the manager's name
+    const vi = vehicleOf(inc.veh, inc.name), vp = vehicleOf(p.veh, p.name);
+    if (vi && vp && vi !== vp) return null;
+    return { peerId: funds[0], evidence: { how: 'legal_name', brand: brand.join(' '), legalWords: legal.join(' '), manager: incTok ? 'same' : 'unknown', vehicle: vi && vp ? 'same' : 'unknown', fundsOfManager: 1 } };
+  }
+  // ---- v3: display-only hint "possibly the same fund" (TMS strategy record vs With Intelligence legal fund) ---------------------
+  // Never blocks, never changes an outcome, never writes. Two sources:
+  //   'rule'     same manager (first word), the manager has exactly ONE TMS-only strategy record (no WI ID) and exactly ONE With
+  //              Intelligence record (a WI ID), compatible vehicles, not a known-different pair, and the similar-name rule does not
+  //              already raise them. For a pending WI item: the manager has one TMS-only record and no WI record yet.
+  //   'reviewed' a small list a person reviewed (peers proposals 16 Dec 2026, the 12 pairs a name rule misses: N4, N5, N10-N14,
+  //              N16, N17 a/b/c, N18). A merge still needs individual evidence and approval.
+  const RELATED_REVIEWED = [
+    ['wi-78745', 'tms-gim-technology-long-short-fund'],
+    ['tms-tensor-edge-capital-semis-software-l-s', 'tms-tensor-edge-semiconductor-software-l-s'],
+    ['wi-17630', 'tms-dorsal-capital-tech-media-l-s'],
+    ['wi-22508', 'tms-hawk-ridge-capital-smid-tech-media-l-s'],
+    ['wi-36472', 'tms-whetstone-capital-software-internet-equity-l-s'],
+    ['wi-35981', 'tms-tenzing-global-tech-consumer-equity-l-s'],
+    ['wi-54946', 'tms-apis-capital-global-equity-l-s'],
+    ['wi-507455', 'tms-rpd-fund-management-information-technology-equity-l-s'],
+    ['wi-584776', 'tms-grand-alliance-semis-hardware-l-s'],
+    ['wi-584776', 'tms-grand-alliance-tech-infrastructure-equity-l-s'],
+    ['tms-grand-alliance-semis-hardware-l-s', 'tms-grand-alliance-tech-infrastructure-equity-l-s'],
+    ['tms-cloudalpha-global-tech-equity-l-s', 'tms-cloudalpha-tech-semiconductor-l-s']];
+  const isTmsOnly = (p) => !!p && !str(p.wi_id) && (String(p.src || '').toUpperCase() === 'TMS' || /^tms-/i.test(String(p.id || '')));
+  const isWiRecord = (p) => !!p && !!str(p.wi_id);
+  function relatedKind(a, b) { return isTmsOnly(a) && isTmsOnly(b) ? 'tms_tms' : 'tms_wi'; }
+  // pairs a person decided are NOT the same fund outside the known-different list: rejected proposed_merge items of the review
+  // queue (the WI row and each of its candidates), e.g. Sphera Biotech vs Sphera Tech (item 7). The hint never names such a pair.
+  function notSamePairs(queue) {
+    const out = [];
+    for (const q of queue || []) {
+      if (!q || q.kind !== 'proposed_merge' || q.status !== 'rejected') continue;
+      const w0 = str(q.incoming && q.incoming.wi_id), w = /^\d+$/.test(w0) ? 'wi-' + w0 : w0;   // the WI row's id (wi-<WI ID>)
+      if (w) for (const c of q.candidates || []) out.push([w, str(c)]);
+    }
+    return out;
+  }
+  const pairSet = (pairs) => { const s = new Set(); for (const [a, b] of pairs || []) { s.add(a + '|' + b); s.add(b + '|' + a); } return s; };
+  // every stored fund -> [{ peerId, basis: 'rule'|'reviewed', kind: 'tms_wi'|'tms_tms' }]
+  // reviewed: the reviewed list (default RELATED_REVIEWED); notSame: pairs a person ruled different (see notSamePairs)
+  function relatedIndex(ix, reviewed, notSame) {
+    const out = new Map(), seen = new Set(), ns = pairSet(notSame);
+    const add = (a, b, basis) => {
+      if (a === b || !ix.active.has(a) || !ix.active.has(b) || ix.distinct.has(a + '|' + b) || ns.has(a + '|' + b)) return;
+      const k = a < b ? a + '|' + b : b + '|' + a; if (seen.has(k)) return; seen.add(k);
+      const kind = relatedKind(ix.byId.get(a), ix.byId.get(b));
+      push(out, a, { peerId: b, basis, kind }); push(out, b, { peerId: a, basis, kind });
+    };
+    for (const [tok] of ix.byMgr) {
+      const funds = managerFunds(ix, tok).map(id => ix.byId.get(id));
+      const tms = funds.filter(isTmsOnly), wis = funds.filter(isWiRecord);
+      if (tms.length !== 1 || wis.length !== 1) continue;
+      const [t, w] = [tms[0], wis[0]];
+      const vt = vehicleOf(t.veh, t.name), vw = vehicleOf(w.veh, w.name);
+      if (vt && vw && vt !== vw) continue;
+      if (similarName(ix.facts.get(t.id), ix.facts.get(w.id))) continue;    // already raised as a similar name
+      add(t.id, w.id, 'rule');
+    }
+    for (const [a, b] of reviewed || RELATED_REVIEWED) add(ix.copyOf.get(a) || a, ix.copyOf.get(b) || b, 'reviewed');
+    return out;
+  }
+  // a pending item (an incoming row) -> the same kind of hint, for stored funds the duplicate check did not already raise
+  function relatedForIncoming(inc, ix, hits, reviewed, notSame) {
+    inc = inc || {};
+    const out = [], raised = new Set((hits || []).map(h => h.peerId)), me = [str(inc.id), str(inc.wi_id) ? 'wi-' + str(inc.wi_id) : ''].filter(Boolean), ns = pairSet(notSame);
+    const ok = (id) => ix.active.has(id) && !raised.has(id) && !me.some(m => ix.distinct.has(m + '|' + id) || ns.has(m + '|' + id)) && !out.some(x => x.peerId === id);
+    for (const [a, b] of reviewed || RELATED_REVIEWED) {
+      if (me.includes(a) && ok(ix.copyOf.get(b) || b)) out.push({ peerId: ix.copyOf.get(b) || b, basis: 'reviewed', kind: 'tms_wi' });
+      if (me.includes(b) && ok(ix.copyOf.get(a) || a)) out.push({ peerId: ix.copyOf.get(a) || a, basis: 'reviewed', kind: 'tms_wi' });
+    }
+    const tok = managerToken(inc.manager);
+    if (str(inc.wi_id) && tok) {
+      const funds = managerFunds(ix, tok).map(id => ix.byId.get(id));
+      const tms = funds.filter(isTmsOnly), wis = funds.filter(isWiRecord);
+      if (tms.length === 1 && !wis.length) {
+        const vi = vehicleOf(inc.veh, inc.name), vt = vehicleOf(tms[0].veh, tms[0].name);
+        if (!(vi && vt && vi !== vt) && ok(tms[0].id)) out.push({ peerId: tms[0].id, basis: 'rule', kind: 'tms_wi' });
+      }
+    }
+    return out;
+  }
+  // every hit, one per stored fund, blocking rules first: { rule, level: 'block'|'review', peerId, value, className?, evidence? }
+  function newPeerDuplicates(incoming, peers, shareClasses, isinRows) {
+    const ix = peers && peers._dupIndex ? peers : dupIndex(peers, shareClasses, isinRows);
+    const inc = incoming || {}, hits = [], seen = new Set();
+    const add = (level, rule, peerId, value, extra) => {
+      if (!ix.active.has(peerId) || seen.has(peerId)) return;
+      seen.add(peerId); hits.push(Object.assign({ rule, level, peerId, value }, extra || {}));
+    };
+    const id = str(inc.id), wi = str(inc.wi_id);
+    // blocked
+    if (id && ix.all.has(id)) { hits.push({ rule: 'id', level: 'block', peerId: id, value: id }); seen.add(id); }
+    const sx = id && !/^wi-\d+$/i.test(id) ? id.match(SUFFIX) : null;
+    if (sx && ix.all.has(sx[1]) && !seen.has(sx[1])) { hits.push({ rule: 'suffix_id', level: 'block', peerId: sx[1], value: id }); seen.add(sx[1]); }
+    if (wi) for (const pid of ix.wi.get(wi) || []) add('block', 'wi_id', pid, wi);
+    for (const v of isinsOf(inc)) for (const pid of ix.isin.get(v) || []) add('block', 'isin', pid, v);
+    // needs review
+    if (wi) for (const c of ix.cls.get(wi) || []) add('review', 'share_class', c.peerId, wi, { className: c.className });
+    const nm = sameName(inc.name);
+    if (nm) for (const pid of ix.name.get(nm) || []) add('review', 'name', pid, str(inc.name));
+    const me = [id, wi ? 'wi-' + wi : ''].filter(Boolean), f = nameFacts(inc);
+    if (f.core.length >= CORE_MIN) {
+      const sims = [];
+      for (const [pid, pf] of ix.facts) {
+        if (seen.has(pid)) continue;
+        const p = ix.byId.get(pid), them = [pid, p && str(p.wi_id) ? 'wi-' + str(p.wi_id) : ''].filter(Boolean);
+        if (me.some(a => them.some(b => ix.distinct.has(a + '|' + b)))) continue;   // a person ruled them different funds
+        const ev = similarName(f, pf);
+        if (ev) sims.push([pid, ev]);
+      }
+      sims.sort((a, b) => b[1].similarity - a[1].similarity || String(a[0]).localeCompare(String(b[0])));
+      for (const [pid, ev] of sims) add('review', 'similar', pid, str(inc.name), { evidence: ev });
+    }
+    // v3: a legal-fund name that only names the manager, whose manager has one stored fund (see legalNameMatch)
+    if (ix.byMgr) {
+      const lg = legalNameMatch(inc, ix);
+      if (lg && !me.some(a => ix.distinct.has(a + '|' + lg.peerId))) add('review', 'legal_name', lg.peerId, str(inc.name), { evidence: lg.evidence });
+    }
+    return foldCopies(hits, ix);
+  }
+  // v3: a hit on a numbered copy ("<id>-2") of a fund that is itself hit is folded into that hit; every hit lists the copies of
+  // its fund (copies: [...]); a hit left on a copy names its main record (copyOf).
+  function foldCopies(hits, ix) {
+    if (!ix.copyOf) return hits;
+    const byPeer = new Map(hits.map(h => [h.peerId, h])), out = [];
+    for (const h of hits) {
+      const base = ix.copyOf.get(h.peerId);
+      if (base && byPeer.has(base) && h.rule !== 'id' && h.rule !== 'suffix_id') continue;   // folded into the main record's hit
+      const c = (ix.copies.get(h.peerId) || []).slice();
+      out.push(Object.assign({}, h, c.length ? { copies: c } : null, base ? { copyOf: base } : null));
+    }
+    return out;
+  }
+  // the outcome for one incoming row: { outcome: 'blocked'|'review'|'clear', hits }
+  function dupCheck(incoming, ix) {
+    const hits = newPeerDuplicates(incoming, ix);
+    return { outcome: hits.some(h => h.level === 'block') ? 'blocked' : hits.length ? 'review' : 'clear', hits };
+  }
+  // an override of a review outcome needs a written reason (at least 10 characters and 2 words)
+  function overrideReasonOk(s) {
+    const t = String(s || '').trim();
+    return t.length >= 10 && t.split(/\s+/).length >= 2;
+  }
+  // a new fund id that is a numbered copy of a stored id ("<base>-<n>", wi-<n> excluded): the base id, else null
+  function suffixCopyOf(id, ids) {
+    const s = str(id); if (!s || /^wi-\d+$/i.test(s)) return null;
+    const m = s.match(SUFFIX); if (!m) return null;
+    return (ids && typeof ids.has === 'function' ? ids.has(m[1]) : (ids || []).includes(m[1])) ? m[1] : null;
+  }
+
   // ---- merging: no null overwrite, conflicts kept --------------------------------------------------------------------
   // dates: { existing, incoming } as ISO strings (the as-of of each side). Returns the patch, conflicts and history entries.
   function mergeValues(existing, incoming, dates) {
@@ -540,7 +890,7 @@
     return { rows: keyed.map(k => k.r), groups };
   }
 
-  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, mergeValues, strategyGroup,
+  return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, dupIndex, newPeerDuplicates, dupCheck, coreName, trigramSimilarity, managerToken, vehicleOf, similarName, distinguishingWord, overrideReasonOk, suffixCopyOf, KNOWN_DIFFERENT, distinctPairs, legalNameMatch, brandOf, relatedIndex, relatedForIncoming, notSamePairs, RELATED_REVIEWED, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
     ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });

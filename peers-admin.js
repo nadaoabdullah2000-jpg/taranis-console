@@ -404,7 +404,9 @@
     const sh = IMP.sheets[IMP.sheet]; if (!sh) { IMP.plan = null; return; }
     if (IMP.header === null) IMP.header = O.findHeaderRow(sh.rows);
     const d = D();
-    IMP.plan = O.importPlan(sh.rows, IMP.header, d.peers, { scale: IMP.scale, history: d.months });
+    // v3: the Match review duplicate check runs on the file's new funds too (share classes, ISINs, known-different pairs)
+    IMP.plan = O.importPlan(sh.rows, IMP.header, d.peers, { scale: IMP.scale, history: d.months, classes: d.classWi || [], isins: d.isinRows || [],
+      distinct: d.distinctRows || null, notSame: P.notSamePairs ? P.notSamePairs(d.review || []) : [] });
     IMP.server = null; IMP.result = null;
   }
   function payload() {
@@ -412,7 +414,8 @@
     return O.buildPayload(IMP.plan, { runName: 'excel-' + IMP.sha.slice(0, 12) + '-' + simpleHash(runKey), fileName: IMP.file ? IMP.file.name : null, asOf: IMP.asOf || null });
   }
   function simpleHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); }
-  const OUTCOME = { insert: 'New fund', update: 'Existing fund', review: 'To review (possible match)', duplicate: 'Duplicate in the file', skip: 'Not imported', taranis: 'Taranis (monthly returns only)' };
+  const OUTCOME = { insert: 'New fund', update: 'Existing fund', review: 'To review (possible match)', duplicate: 'Duplicate in the file', skip: 'Not imported', taranis: 'Taranis (monthly returns only)',
+    held: 'Held: may already be stored' };
   // 16 Dec 2026: a step indicator, what a file needs, the outcome as a chart, what needs attention, and the import history here.
   function requirements(open) {
     const row = (k, v) => el('tr', null, el('th', { scope: 'row' }, k), el('td', null, v));
@@ -429,12 +432,13 @@
           el('div', { class: 'pz-pc-lab' }, 'Duplicates and matching'), el('ul', { class: 'pz-req-ul' },
             el('li', null, 'The same fund twice in the file (same WI id, identifier, or fund name and manager): the first row is used, the others are listed and not imported.'),
             el('li', null, 'Two rows that match the same stored fund: only the first updates it.'),
+            el('li', null, 'A new fund that may already be stored (a share class\'s WI ID, the same or a similar name, or a legal-fund name of a manager with one stored fund) is held, not imported. If it is a different fund, write why in a "Different fund" column and import again. A numbered copy of a stored id ("…-2") is refused.'),
             el('li', null, 'Stored funds are matched by WI id, identifier, then the exact fund name. An uncertain match goes to Match review for a person: never merged automatically.'),
             el('li', null, 'A stored figure is never silently replaced: a different value is a conflict (the newer dated figure wins, the other goes to history); a stored month is never replaced. A bucket already set is not changed by an import (a blank one can be filled).')))));
   }
   function outcomeBar(s) {
     const parts = [['New funds', s.new, 'var(--good,#00657B)'], ['Existing: changes', s.existing - s.unchanged, '#2F80A8'], ['Existing: no change', s.unchanged, '#9DB7BF'],
-      ['To review', s.review, 'var(--signal,#946500)'], ['Duplicates', s.duplicates, '#7C3AED'], ['Not imported', s.skipped, 'var(--bad,#A6402E)'], ['Taranis row', s.taranisMonths ? 1 : 0, '#D97706']].filter(p => p[1] > 0);
+      ['To review', s.review, 'var(--signal,#946500)'], ['Held: may be stored', s.held || 0, '#B45309'], ['Duplicates', s.duplicates, '#7C3AED'], ['Not imported', s.skipped, 'var(--bad,#A6402E)'], ['Taranis row', s.taranisMonths ? 1 : 0, '#D97706']].filter(p => p[1] > 0);
     const total = parts.reduce((a, p) => a + p[1], 0) || 1;
     return el('figure', { class: 'pz-obar', 'aria-label': 'What happens to the ' + s.rows + ' rows' },
       el('figcaption', null, el('b', null, 'What happens to the ' + s.rows + ' rows'), el('span', { class: 'pz-muted' }, ' · before the database check; nothing is written yet')),
@@ -446,6 +450,8 @@
     if (plan.errors.length) items.push(['neg', plan.errors.length + ' column ' + (plan.errors.length === 1 ? 'question' : 'questions') + ' to answer before importing (see Column mapping).', 'problems']);
     if (s.duplicates) items.push(['warn', s.duplicates + ' duplicate ' + (s.duplicates === 1 ? 'row' : 'rows') + ' in the file: not imported. Check that the kept row is the right one.', 'duplicate']);
     if (s.review) items.push(['warn', s.review + (s.review === 1 ? ' row looks' : ' rows look') + ' like a stored fund but not certainly: it goes to Match review for a person.', 'review']);
+    if (s.held) items.push(['warn', s.held + (s.held === 1 ? ' new fund may' : ' new funds may') + ' already be stored: held, not imported. Each row says which fund and why; a "Different fund" column with a reason releases it.', 'held']);
+    if (s.hints) items.push(['info', s.hints + (s.hints === 1 ? ' row has' : ' rows have') + ' a hint "possibly the same fund" (display only; nothing is held or changed).', 'hints']);
     if (s.withProblems) items.push(['neg', s.withProblems + (s.withProblems === 1 ? ' row has' : ' rows have') + ' values that cannot be read: those values are left out, the rest of the row is kept.', 'problems']);
     if (s.changed) items.push(['warn', s.changed + (s.changed === 1 ? ' stored fund gets' : ' stored funds get') + ' a different value: listed as conflicts, the newer dated figure wins.', 'changes']);
     if (s.classificationChanges) items.push(['warn', s.classificationChanges + (s.classificationChanges === 1 ? ' row would change' : ' rows would change') + ' a bucket: not applied by the import; decide in Classification.', 'classification']);
@@ -525,13 +531,14 @@
         tile('Changes to stored funds', String(s.changed + s.filled), { sub: s.filled + ' blanks filled · ' + s.changed + ' with a different value', onclick: setView('changes') }),
         tile('Unchanged', String(s.unchanged), { onclick: setView('unchanged') }), tile('To review', String(s.review), { cls: s.review ? 'warn' : '', onclick: setView('review') }),
         tile('Duplicates in the file', String(s.duplicates), { cls: s.duplicates ? 'warn' : '', onclick: setView('duplicate') }),
+        tile('Held: may be stored', String(s.held || 0), { cls: s.held ? 'warn' : '', onclick: setView('held') }),
         tile('Rows with problems', String(s.withProblems), { cls: s.withProblems ? 'neg' : '', onclick: setView('problems') }),
         tile('Classification changes', String(s.classificationChanges), { cls: s.classificationChanges ? 'warn' : '', onclick: setView('classification') }),
         tile('Monthly returns', String(s.months), { sub: 'of stored funds', onclick: setView('months') }),
         tile('Taranis months', String(s.taranisMonths), { onclick: setView('taranis') })));
       // rows
       const pick = { all: () => true, insert: r => r.match.action === 'insert', changes: r => (r.changes || []).length > 0, unchanged: r => r.match.action === 'update' && !(r.changes || []).length,
-        review: r => r.match.action === 'review', duplicate: r => r.match.action === 'duplicate', problems: r => r.problems.length > 0, classification: r => (r.changes || []).some(c => c.kind === 'classification'),
+        review: r => r.match.action === 'review', duplicate: r => r.match.action === 'duplicate', held: r => r.match.action === 'held', hints: r => (r.related || []).length > 0, problems: r => r.problems.length > 0, classification: r => (r.changes || []).some(c => c.kind === 'classification'),
         months: r => r.match.action === 'update' && r.monthly.length > 0, taranis: r => r.taranis }[IMP.view] || (() => true);
       const recs = plan.records.filter(pick);
       const rb = el('tbody');
@@ -628,6 +635,9 @@
     const inCmp = (A.filters().cmp || []).includes(p.id);
     panel.appendChild(el('div', { class: 'pz-dr-links' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
       const f = A.filters(); A.closeDrawer(); A.openTab('compare', { cmp: [...new Set((f.cmp || []).concat(p.id))].slice(-A.CMP_MAX()) }); } }, inCmp ? 'Open in Compare with Taranis' : 'Compare with Taranis')));
+    // v3 (16 Dec 2026): display-only hint, e.g. a TMS strategy record and the With Intelligence legal fund of the same manager
+    const hint = A.relatedOf && A.hintNotice ? A.hintNotice(A.relatedOf(p.id), p.id) : null;
+    if (hint) panel.appendChild(el('section', { class: 'pz-dsec', 'aria-label': 'Possibly the same fund' }, el('h3', null, 'Possibly the same fund'), hint));
     // links
     const L = [['wi_url', 'With Intelligence profile'], ['iconn_url', 'iConnections profile'], ['website_url', 'Official website'], ['linkedin_url', 'LinkedIn page'], ['url', p.source_name || 'Source']];
     const linkItems = L.filter(([k]) => p[k]).map(([k, l]) => el('li', null, A.ext(p[k], l), A.linkFlag(p[k])));
