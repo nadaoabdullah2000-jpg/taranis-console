@@ -11,8 +11,13 @@ rule as the console's `rescore()` in `app.js`.
   publish only with the owner's approval (CLAUDE.md rule 8).
 - Comments only: investor and firm names in code comments of the WI 01 copies (`wi01-apply-hard-criteria*.js`,
   `wi01-deterministic-extraction*.js`, `wi01-normalize-record-key.js`) and staff addresses in approval notes are
-  replaced by placeholders, so these copies differ from the published nodes in comments only. Executable code is
-  unchanged.
+  replaced by placeholders, so these copies differ from the published nodes in comments only.
+- Rule entries that name non-public firms (approved by the owner on 17 Dec): removed from the public copies of
+  "Apply Taranis Hard Criteria" (`wi01-apply-hard-criteria*.js`, `RAISES_CAPITAL`) and "Normalize Record Key"
+  (`wi01-normalize-record-key*.js` and the two `parser/wi01v2/nodes/*/normalize-record-key.js`, `RAISES_CAPITAL` and
+  `ALIAS`). The published nodes keep them, and the private table `console_match_rules` lists every removed entry
+  (`used_by` names the node). These copies therefore differ from the published code in those entries: before pasting a
+  copy into n8n, put the entries back from the table. The console reads the same table after sign-in.
 
 ## 10 Nov 2026 (approved by staff7@example.org)
 Published as workflow version b29d8838-e45e-42ea-8ff7-6ec09c45f3db; only this node changed.

@@ -49,14 +49,15 @@ having count(*) > 1
 -- looked at those and said yes.
 -- ---------------------------------------------------------------------
 with managers(name) as (values
-  ('bridgewater'), ('citadel'), ('millennium management'), ('point72'),
+  ('bridgewater'), ('citadel'),
   ('two sigma'), ('renaissance technologies'), ('de shaw'), ('d. e. shaw'),
   ('aqr capital'), ('man group'), ('brevan howard'), ('elliott management'),
   ('baupost'), ('pershing square'), ('third point'), ('tiger global'),
   ('coatue'), ('marshall wace'), ('capula'), ('winton'), ('bluecrest'),
   ('balyasny'), ('exodus point'), ('schonfeld'), ('kkr'), ('blackstone'),
   ('apollo global'), ('carlyle'), ('ares management'), ('plettenberg'),
-  ('hippocampus'), ('walleye capital'), ('fasanara capital')
+  ('hippocampus')
+  -- (v44) four entries naming non-public firms are not listed in this public copy
 )
 update wi_mandates m
    set investor_name = m.organization_name,

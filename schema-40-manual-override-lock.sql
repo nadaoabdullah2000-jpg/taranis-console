@@ -53,7 +53,7 @@ declare
   approved  text    := nullif(current_setting('taranis.manual_override', true), '');
   allowed   boolean := (by_person or approved is not null) and new.verdict_set_at is distinct from old.verdict_set_at;
 begin
-  -- A person's decision, and Andrew Carnegie (1358, protected by the user), keep their verdict and score exactly.
+  -- A person's decision, and the protected row 1358, keep their verdict and score exactly.
   if (old.verdict_source = 'manual' or new.verdict_source = 'manual' or old.id = 1358) and not allowed then
     -- Locked: whatever the writer sent, the stored decision stays exactly as it was.
     new.qualification := old.qualification; new.new_qualification := old.new_qualification;

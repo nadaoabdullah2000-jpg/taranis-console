@@ -13,7 +13,7 @@
 --     'With Intelligence profile (Central Bot): "…"' (repair-central-bot-tech-prefix-2026-12-04.sql, logged), which the
 --     console (TECH_QUOTE) and WI 01 read as profile-confirmed. A later Central Bot quote must be written with the same
 --     prefix to count as profile-confirmed (otherwise it shows as alert text only, still scored at 45%).
--- A verdict a person set (verdict_source = 'manual') and merged rows are never touched. Andrew Carnegie (1358) is not
+-- A verdict a person set (verdict_source = 'manual') and merged rows are never touched. The protected row 1358 is not
 -- touched by this file. It changes no stored row: only the functions.
 -- Undo: schema-37-scoring-completion.undo.sql (the schema-35 definitions).
 

@@ -458,7 +458,7 @@ insert into public.investor_aliases (alias, full_name, note) values
   ('cmu',   'Carnegie Mellon University',                 'seed: schema-15'),
   ('nyu',   'New York University',                        'seed: schema-15'),
   ('mit',   'Massachusetts Institute of Technology',      'seed: schema-15'),
-  ('hmc',   'Harvard Management Company',                 'seed: schema-15'),
+  -- (v44) one further seed alias names a non-public firm: it is in the database, not in this public file
   ('pif',   'Public Investment Fund',                     'seed: schema-15'),
   ('qia',   'Qatar Investment Authority',                 'seed: schema-15'),
   ('kia',   'Kuwait Investment Authority',                'seed: schema-15'),
@@ -551,7 +551,7 @@ as $$
            ' ', 'g'), ' +', ' ', 'g'))
 $$;
 
--- The numbers in a normalised name, as one string ("phoenix 5" -> "5",
+-- The numbers in a normalised name, as one string ("zarvex 5" -> "5",
 -- "47 capital" -> "47"). Two names whose numbers differ are never called the
 -- same firm on spelling alone.
 create or replace function public.iconn_digits(p_norm text)
@@ -776,7 +776,7 @@ grant select, insert, update on public.iconnections_import_runs, public.iconnect
 --      fuzzy  trigram score = average of full-name and core-name
 --             similarity (full only, capped at 0.6, when either side has
 --             no core). Two adjustments, both towards review, never to a
---             match: names whose numbers differ ("Phoenix-5" / "Phoenix")
+--             match: names whose numbers differ ("Zarvex-5" / "Zarvex")
 --             are capped at 0.6; a file name of 5+ letters that is the
 --             opening words of a stored one ("Stifel" / "Stifel Nicolaus")
 --             is raised to at least 0.72. >= auto: matched, unless the runner-up is

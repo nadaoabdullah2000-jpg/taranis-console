@@ -5,9 +5,8 @@
 --  * public.iconn_wi_links and its copy grok.iconn_links read it first: an approved link wins over
 --    the name match, the search and Grok, and is always certain.
 --  * Restored as approved: the 13 matches the user approved on 4 Nov that the 10 Nov re-import
---    dropped (NewAlpha back to 2147330483; the search's other profile, lookup 220, rejected), and
---    the links the user decided on 10 Nov (TIFF, Stifel, Carnegie Corporation of New York, Kin Group
---    USA, Norges Bank Investment Management, Lanx Management / Gentrust).
+--    dropped (one firm back to its 4 Nov profile; the search's other profile, lookup 220, rejected), and
+--    the links the user decided on 10 Nov (TIFF, Stifel, two firms not named in this public copy, Norges Bank Investment Management, Lanx Management / Gentrust).
 -- Backup: iconn_wi_lookup_backup_20261110_approved (lookup 220). Logged in wi_fill_log.
 -- Undo: update iconn_approved_links set revoked_at = now(); re-run schema-20's iconn_wi_links and
 --       schema-21's grok.iconn_links (or the swap below in reverse); restore lookup 220 from the backup.
@@ -65,23 +64,17 @@ create table iconn_wi_lookup_backup_20261110_approved as select * from iconn_wi_
 update iconn_wi_lookup set confidence = 'Rejected candidate' where id = 220 and confidence = 'Likely';
 
 insert into iconn_approved_links (firm_key, wi_investor_id, row_id, why, approved_by) values
-  ('abs investment management', '2147318706', 2921, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('alliancebernstein', '2147328176', 2919, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
-  ('constanter', '2147329091', 2876, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
-  ('inlihtan capital', '2147347534', 2909, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('j safra sarasin', '2147331345', 2930, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('lanx management gentrust', '2147326252', 2920, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'staff7@example.org'),
   ('mt vernon investments', '2147347005', 2917, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('mubadala', '2147317593', 2868, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
-  ('new alpha', '2147330483', 2891, 'Approved 4 Nov 2026 (recommended option); restored 10 Nov 2026', 'staff7@example.org'),
   ('norges bank investment management', '3858', 2897, 'Approved 4 Nov 2026; kept 10 Nov 2026', 'staff7@example.org'),
   ('okabena', '2147325250', 2956, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
-  ('pathstone', '2147319116', 2951, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('princeton investment', '8643', 2885, 'Approved 4 Nov 2026 (recommended option)', 'staff7@example.org'),
   ('investment fund for foundations', '2147325028', null, 'Grok candidate confirmed 10 Nov 2026', 'staff7@example.org'),
-  ('stifel', '2147326049', 1257, 'From the list, approved 10 Nov 2026 (rows 1257, 1728, 1737, 1767, 1776)', 'staff7@example.org'),
-  ('carnegie of new york', '9564', 1358, 'Link confirmed 10 Nov 2026 (formerly Carnegie Corporation of New York)', 'staff7@example.org'),
-  ('kin group usa', '2147330888', null, 'Link kept 10 Nov 2026', 'staff7@example.org')
+  ('stifel', '2147326049', 1257, 'From the list, approved 10 Nov 2026 (rows 1257, 1728, 1737, 1767, 1776)', 'staff7@example.org')
+  -- (v44) seven further approved links name non-public firms: they are in iconn_approved_links, not in this public file
 on conflict (firm_key) do nothing;
 
 insert into wi_fill_log (mandate_id, investor_name, field, old_value, new_value, wi_investor_id, source)

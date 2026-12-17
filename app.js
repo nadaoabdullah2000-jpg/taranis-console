@@ -124,36 +124,13 @@ const counts = { today: 0, approvals: 0, opps: 0, intake: 0, hfn: 0, tools: 0, v
 let intakeView = 'all';
 let todayView = 'opps';
 
-// v44: who is an ops reviewer comes from the signed-in user's own console_users row (role), never from a list of
-// addresses in this public file. The RLS policy cu_self lets a user read only their own row. Until the role has been
-// read, or when it cannot be read, nobody has reviewer powers, and a failed read says so once.
-const OPS_REVIEWER_ROLES = ['reviewer'];
-let consoleRole = { role: null, state: 'unknown' };   // state: unknown | ok | failed
-function isOpsReviewer() {
-  return !DEMO && consoleRole.state === 'ok' && OPS_REVIEWER_ROLES.indexOf(consoleRole.role) !== -1;
-}
-// The meeting "Send" button names the signed-in user's own address (v44), not a fixed staff address.
-function sendFromLabel() {
-  const me = String((session && session.email) || '').trim();
-  return !DEMO && /^[^@\s]+@[^@\s]+$/.test(me) ? 'Send from ' + me : 'Send';
-}
-async function loadConsoleRole() {
-  consoleRole = { role: null, state: 'unknown' };
-  if (DEMO || !session || !session.token) return consoleRole;
-  const mine = session;
-  let next;
-  try {
-    const rows = await supaSelect('console_users', 'select=role,is_active&limit=1');
-    const r = Array.isArray(rows) ? rows[0] : null;
-    next = r && r.is_active !== false ? { role: String(r.role || ''), state: 'ok' } : { role: null, state: 'failed' };
-  } catch (_) { next = { role: null, state: 'failed' }; }
-  if (session !== mine) return consoleRole;   // signed out or switched user meanwhile
-  consoleRole = next;
-  if (next.state === 'failed') {
-    toast('Your console role could not be read, so reviewer actions are off for this session. Reload the page to try again.', true);
-  }
-  return consoleRole;
-}
+// Permissions (v44, unchanged from v43): every signed-in console user (an active console_users row, checked by the
+// database's is_console_user() and by the edge functions) can do everything the console offers. There is no
+// reviewer or role gate in the console: v43's ops-reviewer address check was never called, so it is gone, and no
+// role is read.
+// The meeting "Send" button names the team mailbox the invitation goes out from (v44), never a person's address.
+const SEND_LABEL = 'Send from the team mailbox';
+function sendFromLabel() { return SEND_LABEL; }
 
 const jsonArr = (v) => {
   let x = v;
@@ -522,8 +499,6 @@ const LEGAL_NAMES = {
   'pggm': 'PGGM Investments',
   'ontario teachers': 'Ontario Teachers Pension Plan',
   'omers': 'Ontario Municipal Employees Retirement System',
-  'wellcome': 'Wellcome Trust',
-  'ge pension': 'General Electric Pension Trust',
   'nystrs': 'New York State Teachers Retirement System',
   'nycers': 'New York City Employees Retirement System',
   'fsba': 'Florida State Board of Administration',
@@ -533,10 +508,79 @@ const LEGAL_NAMES = {
 function legalName(v) {
   const s = String(v == null ? '' : v).trim();
   if (!s) return s;
-  return LEGAL_NAMES[s.toLowerCase().replace(/[.,]/g, '')] || s;
+  const k = s.toLowerCase().replace(/[.,]/g, '');
+  return LEGAL_NAMES[k] || (typeof MATCH_RULES !== 'undefined' && MATCH_RULES.legal[k]) || s;
 }
 
-const KNOWN_MANAGERS = /(^|\b)(bridgewater|citadel|millennium management|point ?72|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus|mirabaud|haussmann fund|bradesco asset management|\bbram\b)(\b|$)/i;
+// The public part of the manager rule is here; the entries that name non-public firms are added from the private table
+// (MATCH_RULES, below). test() is the same as one regex holding every alternative: an alternation matches when any
+// one alternative does, so "public or private" gives the same answer as the single v43 regex.
+const KNOWN_MANAGERS = { base: /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i, extra: null, test(s) { return this.base.test(s) || (this.extra !== null && this.extra.test(s)); } };
+
+/* ---- private match rules (v44) ----
+   Entries of the rules above that name non-public firms are not in this public file. They live in the private table
+   console_match_rules (row-level security: only signed-in console users can read it) and are read once after sign-in,
+   kept in memory only (never in localStorage), and dropped at sign-out.
+   rule_set 'legal_name' (match_kind 'exact_key'): pattern = the lower-case key legalName() looks up, value = full name.
+   rule_set 'known_manager' (match_kind 'regex_alt'): pattern = one alternative of the KNOWN_MANAGERS regex.
+   Until the rules are read, or when the read fails, matching is "degraded": cards show the stored verdict (calcOf),
+   a change that would store a verdict or score made by the rule is refused (supaPatch), and a banner says so.
+   Sample-data mode uses the invented placeholder rules below. */
+const MATCH_RULES = { state: 'none', legal: Object.create(null), count: 0, error: '' };   // state: none | loading | ok | failed
+const DEMO_MATCH_RULES = [
+  { rule_set: 'known_manager', match_kind: 'regex_alt', pattern: 'quorvane capital', value: null },
+  { rule_set: 'legal_name', match_kind: 'exact_key', pattern: 'zelmor', value: 'Zelmor Placeholder Pension Trust' }
+];
+function applyMatchRules(rows) {
+  const legal = Object.create(null), alts = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const p = String((r && r.pattern) || '').trim();
+    if (!p || (r.used_by && Array.isArray(r.used_by) && r.used_by.indexOf('console') === -1) || r.active === false) continue;
+    if (r.rule_set === 'legal_name' && r.match_kind === 'exact_key' && r.value) legal[p.toLowerCase().replace(/[.,]/g, '')] = String(r.value);
+    else if (r.rule_set === 'known_manager' && r.match_kind === 'regex_alt') {
+      try { new RegExp(p); alts.push(p); } catch (_) { /* a malformed entry is skipped, never thrown */ }
+    }
+  }
+  MATCH_RULES.legal = legal;
+  KNOWN_MANAGERS.extra = alts.length ? new RegExp('(^|\\b)(' + alts.join('|') + ')(\\b|$)', 'i') : null;
+  MATCH_RULES.count = Object.keys(legal).length + alts.length;
+  CALC_CACHE = new WeakMap();   // verdicts calculated before the rules arrived are recalculated
+}
+function clearMatchRules() {
+  MATCH_RULES.state = 'none'; MATCH_RULES.legal = Object.create(null); MATCH_RULES.count = 0; MATCH_RULES.error = '';
+  KNOWN_MANAGERS.extra = null;
+  CALC_CACHE = new WeakMap();
+}
+function matchRulesReady() { return DEMO || MATCH_RULES.state === 'ok'; }
+const MATCH_DEGRADED_MSG = 'Matching is degraded: the private matching rules could not be read, so cards show the stored verdicts and '
+  + 'changes that would store a rule-made verdict or score are paused. Reload the page to try again.';
+async function loadMatchRules() {
+  if (DEMO) { applyMatchRules(DEMO_MATCH_RULES); MATCH_RULES.state = 'ok'; return MATCH_RULES; }
+  if (!session || !session.token) return MATCH_RULES;
+  const mine = session;
+  MATCH_RULES.state = 'loading';
+  let rows = null, err = '';
+  try {
+    rows = await supaSelect('console_match_rules', 'select=rule_set,match_kind,pattern,value,used_by,active&active=is.true&used_by=cs.%7Bconsole%7D');
+    if (!Array.isArray(rows)) { err = 'unexpected answer'; rows = null; }
+  } catch (e) { err = String((e && e.message) || e || 'read failed'); }
+  if (session !== mine) return MATCH_RULES;   // signed out or switched user meanwhile
+  if (rows) { applyMatchRules(rows); MATCH_RULES.state = 'ok'; MATCH_RULES.error = ''; }
+  else { clearMatchRules(); MATCH_RULES.state = 'failed'; MATCH_RULES.error = err; }
+  paintMatchBanner();
+  if (MATCH_RULES.state === 'failed') toast(MATCH_DEGRADED_MSG, true);
+  return MATCH_RULES;
+}
+function paintMatchBanner() {
+  let b = document.getElementById('match-degraded');
+  if (MATCH_RULES.state !== 'failed' || DEMO) { if (b) b.remove(); return; }
+  if (b) return;
+  b = el('div', { id: 'match-degraded', role: 'status',
+    style: 'margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid #C87A5A;background:rgba(200,122,90,.10);font-size:13px' },
+    MATCH_DEGRADED_MSG);
+  const host = document.getElementById('pg-body');
+  if (host && host.parentElement) host.parentElement.insertBefore(b, host);
+}
 
 function resolvedInvestor(m) {
   const inv = legalName(m && m.investor_name);
@@ -1075,6 +1119,12 @@ async function supaDelete(table, filter) {
 // empty list means it changed none), for a caller that must know.
 async function supaPatch(table, filter, patch, opts) {
   if (!CFG.supabaseUrl || !session || !session.token) throw new Error('NO_SUPABASE');
+  // Matching degraded (v44): a verdict or score made by the rule is not stored while the private rules are missing.
+  // A rejection (verdict 'rejected', score 0) does not depend on them and still goes through.
+  if (patch && typeof matchRulesReady === 'function' && !matchRulesReady() && (('new_qualification' in patch && patch.new_qualification !== 'rejected')
+      || ('new_fit_score' in patch && patch.new_qualification !== 'rejected'))) {
+    throw new Error('Not saved: ' + MATCH_DEGRADED_MSG);
+  }
   await ensureToken();
   const want = !!(opts && opts.returnRows);
   const res = await fetch(CFG.supabaseUrl + '/rest/v1/' + table + '?' + filter, {
@@ -1331,7 +1381,8 @@ function readTokenFromUrl() {
 function signOut() {
   session = null;
   DEMO = false;
-  consoleRole = { role: null, state: 'unknown' };
+  clearMatchRules();   // the private match rules leave memory with the session
+  try { paintMatchBanner(); } catch (_) {}
   try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
   try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(KEEP_KEY); } catch (_) {}
   if (pollTimer) clearInterval(pollTimer);
@@ -2773,9 +2824,11 @@ const BAND_LABEL = { matched: 'matched', uncertain: 'under review', low: 'low fi
    and the database guards apply) on the record's stored WI data. Nothing is written: stored verdicts, scores and manual
    decisions stay as they are in the database. Kept as stored: a stored rejection (1 Dec instruction), merged rows, and the
    allocator-file cards (their own file calculation, allocScore). Cached per row object. */
-const CALC_CACHE = new WeakMap();
+let CALC_CACHE = new WeakMap();   // replaced when the private match rules arrive or are dropped (applyMatchRules)
 function calcOf(m) {
   if (!m || typeof m !== 'object' || m._alloc) return null;
+  // Matching degraded (private rules not read yet, or the read failed): the stored verdict is shown, not a partial calculation.
+  if (typeof matchRulesReady === 'function' && !matchRulesReady()) return null;
   const stored = String(m.new_qualification || m.qualification || '').trim().toLowerCase();
   if (stored === 'rejected' || String(m.validation_status || '') === 'merged') return null;
   if (CALC_CACHE.has(m)) return CALC_CACHE.get(m);
@@ -3043,11 +3096,12 @@ function critMeter(m, opts) {
 }
 // Database vs card (4 Dec 2026): the card shows the stored verdict and score. When the row's current data (after an
 // enrichment) gives another verdict under the same rule, the card says so instead of hiding it. Nothing is written:
-// stored verdicts change only through the approved, logged re-score. A person's verdict, Andrew Carnegie (1358),
+// stored verdicts change only through the approved, logged re-score. A person's verdict, the protected row 1358,
 // rows waiting in To validate and merged rows are never flagged.
 const STALE_GROUP = { matched: 'Matched', uncertain: 'Under review', low: 'Low fit', needs_data: 'No data available', rejected: 'Rejected' };
 function staleOf(m) {
   if (!m || m._alloc || Number(m.id) === 1358 || ['pending', 'merged'].includes(String(m.validation_status || ''))) return null;
+  if (typeof matchRulesReady === 'function' && !matchRulesReady()) return null;   // matching degraded: no comparison
   let r; try { r = rescore(m); } catch (_) { return null; }
   const cur = STALE_GROUP[bandOf(m)] || 'Review', now = STALE_GROUP[r.q] || 'Review';
   const manual = m.verdict_source === 'manual';
@@ -3516,7 +3570,7 @@ function dedupeInvestors(rows) {
   // The investor's card is its strongest row by the console's verdict, then the
   // re-score (new_fit_score, the old score only where there is none), then
   // enrichment and recency. Ranking by the old fit_score alone let a needs_data
-  // row front an investor whose other row is matched (Haussmann Fund).
+  // row front an investor whose other row is matched (a firm seen 8 Dec).
   const rank = (m) => [VERDICT_RANK[bandOf(m)] || 0, sortFit(m) || 0,
     m && m.wi_enriched_at ? 1 : 0, Number(m && m.id) || 0];
   const better = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < ra.length; i++) { if (ra[i] !== rb[i]) return ra[i] > rb[i]; } return false; };
@@ -10167,7 +10221,7 @@ RENDER.search = function (body) {
   const LIST_ID = 'srch-list';
   const input = el('input', {
     class: 'search', type: 'search', autocomplete: 'off', spellcheck: 'false',
-    placeholder: 'Company name — e.g. mirab, pictet, carnegie',
+    placeholder: 'Company name — e.g. mirab, pictet',
     role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false',
     'aria-controls': LIST_ID, 'aria-label': 'Search companies'
   });
@@ -14183,7 +14237,7 @@ async function loadAllocPipe(rows) {
    whose linked pipeline record (allocators_view.mandate_id) was rejected automatically as an ITEM, not as an investor
    (a people / CIO / manager news alert, "Not an investor mandate", or one alert's own asset class), is scored from the
    file like an allocator with no record, and gets its own Opportunities card when that score is Matched or Under
-   review (e.g. Brown University: its only records are rejected staff-news alerts). The rejected alert itself is
+   review (e.g. a university whose only records are rejected staff-news alerts). The rejected alert itself is
    unchanged. The record's verdict stands (the allocator stays out) when a person decided it, when any rejected record
    of the investor is an investor-level reject (ALLOC_INV_HOLD: a person's reject, entityRejected, hedge funds checked
    as not bought), or when the investor's rejected records could not be read. Display only: nothing is written. */
@@ -15869,10 +15923,14 @@ function start() {
   $('app').className = 'on';
   $('who').textContent = DEMO ? 'Sample data' : (session.email || 'Signed in');
   buildNav();
+  // Sample data: the invented placeholder rules, at once. Signed in: the private rules are read now; the first view
+  // shows stored verdicts until they arrive and is drawn again with the full rule when they do (or with the
+  // "matching degraded" banner when the read fails).
+  if (DEMO) loadMatchRules();
   go('opps');
   mountRefresh();
   if (!DEMO) {
-    loadConsoleRole();
+    loadMatchRules().then(() => { try { if (session && RENDER[current]) go(current); } catch (_) {} }, () => {});
     poll();
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(poll, Math.max(60, CFG.pollSeconds) * 1000);

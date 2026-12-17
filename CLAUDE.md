@@ -15,7 +15,7 @@ These apply to every session and every agent working in this repository.
 3. **No hard deletes or drops** to remove data: soft-delete (`deleted_at`), hide (`validation_status`) or
    filter instead. Dropping a temporary helper object is fine when the user asks.
 4. **Never change the user's own decisions:** a manual verdict (`verdict_source = 'manual'`) or a person's Tech
-   choice (`tech_signal` starting "Set by a person"). Andrew Carnegie (1358) is not to be touched.
+   choice (`tech_signal` starting "Set by a person"). The protected row 1358 is not to be touched.
 5. **Rules change in three places together:** the console (`app.js` rescore), WI 01 ("Apply Taranis Hard
    Criteria" / "Build Mandate SQL", copies in `n8n/`), and the database guards (triggers `hf_hard_rule` and
    `match_rule` on `wi_mandates`; `wi_keep_manual_verdict` protects manual verdicts). Tests in

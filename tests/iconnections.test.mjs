@@ -19,7 +19,7 @@ const DATA = { name: 'Allocators', rows: [
   [{ inline: 'Carnegie Mellon University' }, 'cmu.edu', '1,500,000,000', 'Endowment', 'United States', null],
   [{ rich: ['Qagase ', 'Capital'] }, null, '$1bn - $2.5bn', 'Multi-Family Office', 'USA', null],
   [null, 'orphan.com', '$5bn', 'Pension', 'UK', null],
-  ['Wellcome Trust', 'wellcome.org', { t: 'e', v: '#N/A' }, 'Foundation', 'UK', null],
+  ['Quelline Trust', 'quelline.org', { t: 'e', v: '#N/A' }, 'Foundation', 'UK', null],
   ['Number Firm', null, 2500000000, 'Family Office', 'Switzerland', null],
   ['Odd AUM Firm', null, '22% YoY', 'Family Office', 'Atlantis', null]] };
 
@@ -61,8 +61,8 @@ test('builds rows: numbers stored as text, AUM bands, countries, domains', async
   assert.equal(by['Carnegie Mellon University'].country, 'US');
   assert.deepEqual([by['Qagase Capital'].aum_low, by['Qagase Capital'].aum_high], [1e9, 2.5e9]);
   assert.equal(by['Qagase Capital'].country, 'US');
-  assert.equal(by['Wellcome Trust'].aum_low, null);
-  assert.equal(by['Wellcome Trust'].country, 'GB');
+  assert.equal(by['Quelline Trust'].aum_low, null);
+  assert.equal(by['Quelline Trust'].country, 'GB');
   assert.equal(by['Number Firm'].aum_low, 2.5e9);
   assert.deepEqual(out.aumUnread, [{ row: 8, value: '22% YoY' }]);
   assert.deepEqual(out.countryUnread, [{ row: 8, value: 'Atlantis' }]);

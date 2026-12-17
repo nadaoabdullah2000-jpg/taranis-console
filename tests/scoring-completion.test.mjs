@@ -169,7 +169,7 @@ test('Space: the console and WI 01 use the same rule; security & defense, stated
   const re = new Function('return ' + c)();
   for (const s of ['Themes: artificial intelligence, security & defense, digital infrastructure', 'Industries of interest include healthcare, technology, industrials and utilities.',
     'invests in satellites and launch services', 'earth observation and geospatial analytics']) assert.ok(re.test(s), s);
-  for (const s of ['Millennium taps Balyasny for senior industrials PM', 'defense technology companies', 'TRS opened a London satellite office', 'a leader in the AI space'])
+  for (const s of ['Zerantix taps Balyasny for senior industrials PM', 'defense technology companies', 'TRS opened a London satellite office', 'a leader in the AI space'])
     assert.ok(!re.test(s), s);
 });
 

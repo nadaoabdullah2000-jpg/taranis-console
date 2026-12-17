@@ -74,7 +74,9 @@ const sameEntity = (a, b) => {
   return isAbbrevOf(a, b) || isAbbrevOf(b, a);
 };
 
-const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|millennium management|point ?72|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus)(\b|$)/i;
+// Public copy (v44): rule entries that name non-public firms are not in this file. The live n8n node keeps them,
+// and the private table console_match_rules lists them (used_by wi01:...). Restore them before pasting this copy into n8n.
+const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus)(\b|$)/i;
 
 const ALIAS = {
   'texas teachers': 'Teacher Retirement System of Texas',
@@ -91,8 +93,6 @@ const ALIAS = {
   'pggm': 'PGGM Investments',
   'ontario teachers': 'Ontario Teachers Pension Plan',
   'omers': 'Ontario Municipal Employees Retirement System',
-  'wellcome': 'Wellcome Trust',
-  'ge pension': 'General Electric Pension Trust',
   'nystrs': 'New York State Teachers Retirement System',
   'nycers': 'New York City Employees Retirement System',
   'fsba': 'Florida State Board of Administration',
@@ -101,9 +101,7 @@ const ALIAS = {
   'oakland police and fire': 'Oakland Police and Fire Retirement System',
   'san antonio fire & police': 'San Antonio Fire & Police Pension Fund',
   'virginia rs': 'Virginia Retirement System',
-  'holyoke': 'Holyoke Retirement System',
-  'san bernardino': 'San Bernardino County Employees Retirement Association',
-  'fnbo': 'First National Bank of Omaha'
+  'holyoke': 'Holyoke Retirement System'
 };
 const expand = (n) => {
   const k = String(n || '').toLowerCase().trim().replace(/[.,]/g, '');

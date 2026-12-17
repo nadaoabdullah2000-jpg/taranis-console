@@ -4,7 +4,7 @@
 --     and the firm's e-mail domains (email_domains, only the part after @, free-mail domains
 --     dropped). console_iconnections_match stores them when the file is matched again.
 --  2. iconn_norm / iconn_generic / iconn_name_rule: name matching that never links on one shared
---     common word ("Phoenix-5" is not "City of Phoenix ERS").
+--     common word ("Zarvex-5" is not "City of Zarvex ERS").
 --  3. iconn_list_matches(run): for each firm, the rows of the list (Opportunities and Rejected,
 --     excluded and merged included) that carry a With Intelligence link and match it by name,
 --     acronym, contact person or website. News-headline rows are never used.

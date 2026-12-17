@@ -247,9 +247,9 @@ begin
         skp := skp || jsonb_build_object('name', nm, 'reason', 'Not in Opportunities. Uploads never create Opportunities: send it with discover (it needs a With Intelligence id).',
                                          'wi_id', wi); continue;
       end if;
-      -- CLAUDE.md rule 4: Andrew Carnegie (1358) is never changed by anything automatic.
+      -- CLAUDE.md rule 4: the protected row 1358 is never changed by anything automatic.
       if (m ->> 'id')::bigint = 1358 then
-        skp := skp || jsonb_build_object('name', nm, 'id', m -> 'id', 'reason', 'Protected row (Andrew Carnegie, 1358): never changed by an upload.'); continue;
+        skp := skp || jsonb_build_object('name', nm, 'id', m -> 'id', 'reason', 'Protected row (1358): never changed by an upload.'); continue;
       end if;
       fld := jsonb_strip_nulls(jsonb_build_object(
         'investor_type', r -> 'investor_type', 'country', r -> 'country', 'city', r -> 'city',

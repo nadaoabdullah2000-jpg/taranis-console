@@ -43,7 +43,7 @@ test('a firm whose With Intelligence id is on a row of the list is that row, wha
     'this.iconnMatchByWi = iconnMatchByWi;'].join('\n'), ctx2);
   const res = { firms: [
     { name: 'Stifel', row_nos: [1], bucket: 'review', matched_id: null, candidates: [{ id: 1776 }] },
-    { name: 'Carnegie Corporation of New York', row_nos: [2], bucket: 'matched', matched_id: 1358 },
+    { name: 'Velmora Endowment of Qarth', row_nos: [2], bucket: 'matched', matched_id: 1358 },
     { name: 'Xusogu5 Ltd', row_nos: [3], bucket: 'review', matched_id: null }] };
   assert.equal(ctx2.iconnMatchByWi(res), 1);
   const [s, c, p] = res.firms;

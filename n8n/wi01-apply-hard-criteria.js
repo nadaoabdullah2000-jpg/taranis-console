@@ -70,7 +70,9 @@ if (/launch|new manager|market trend|service provider|people move|performance|fu
 }
 
 // ---------- A MANAGER IS NOT AN INVESTOR ----------
-const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|millennium management|point ?72|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|mirabaud|haussmann fund|bradesco asset management|\bbram\b)(\b|$)/i;
+// Public copy (v44): rule entries that name non-public firms are not in this file. The live n8n node keeps them,
+// and the private table console_match_rules lists them (used_by wi01:...). Restore them before pasting this copy into n8n.
+const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i;
 if (RAISES_CAPITAL.test(String(m.investor_name || ''))) {
   return { json: { ...m, hard_status: 'fail', us_review: false,
     hard_fail_reasons: JSON.stringify([m.investor_name + ' raises capital rather than placing it, so it is not an investor']),

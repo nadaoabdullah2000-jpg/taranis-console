@@ -7,7 +7,7 @@
 --   * stores tech_signal as  With Intelligence profile (Central Bot): "<quote>"  and is_tech_investor = true
 --     (the exact form TECH_QUOTE in app.js, techQuoted / techTierOfRow, and WI 01 count as profile-confirmed);
 --   * refuses a person's decision (verdict_source = 'manual'), a person's Tech choice ("Set by a person"),
---     Andrew Carnegie (1358), merged rows and empty / too-short quotes;
+--     the protected row 1358, merged rows and empty / too-short quotes;
 --   * is idempotent (the same quote again changes nothing) and logs each changed value in wi_fill_log with the
 --     approval named;
 --   * does not re-score: verdicts change only through the approved, logged re-score (see the enrichment
