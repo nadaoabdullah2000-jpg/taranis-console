@@ -104,8 +104,9 @@ test('Compare with Taranis: the chart of every peer follows a bucket click', { s
 test('the fund profile shows the strategy text and every strategy field in full', { skip }, async () => {
   const page = await open('tab=table');
   await page.evaluate(() => window.PeersPage.openDrawer('tst-1'));
-  await page.waitForFunction(() => /Strategy description/.test(document.body.textContent));
-  const t = await page.evaluate(() => document.querySelector('.pz-dsec-strat').textContent);
+  // 20 Dec 2026: the strategy text moved to the "Strategy (…)" section at the top of the profile; the fields stay in "Strategy and profile"
+  await page.waitForSelector('.pz-dsec-wistrat');
+  const t = await page.evaluate(() => document.querySelector('.pz-dsec-wistrat').textContent + ' ' + document.querySelector('.pz-dsec-strat').textContent);
   for (const s of ['written out in full so nothing is cut.', 'monthly, 30 days notice', 'Invented class A USD; class B EUR', 'Invented basis', 'Long/Short Equity'])
     assert.ok(t.includes(s), 'missing: ' + s);
   assert.deepEqual(page.__errors, []);

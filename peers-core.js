@@ -759,6 +759,48 @@
     return { status: 'ok', suggest: null, reason: null };
   }
 
+  /* ---- closeness to Taranis's strategy (20 Dec 2026) ------------------------------------------------------------------------
+     strategyFit(p): how closely the strategy information a fund shows matches Taranis's own: a long/short equity fund, technology
+     focused, systematic / quantitative, long-biased and global. Read only from what the page shows: strategy_primary,
+     strategy_secondary, style and strategy_blurb (the With Intelligence strategy text); the fund name only when none of those is
+     stored (half weight: a name is a weak hint). Uses the same words as the bucket definitions above (RE_TECH, the systematic part of
+     RE_PROCESS) and the Strategy groups below (long/short, long-biased). Display only: it never changes a bucket or a figure.
+     -> { score 0..100, or null when the fund shows no strategy information (never read as 0 or as a poor match), traits: [labels],
+          reason: 'L/S equity · technology · systematic' | 'No Taranis trait in the strategy shown' | 'No strategy information',
+          from: 'strategy' | 'name' | null } */
+  const FIT_TRAITS = [
+    ['L/S equity', 40, /long\s*[/-]\s*short|\blong short\b|\bl\s*\/\s*s\b|equity hedge/i],
+    ['technology', 30, RE_TECH],
+    ['systematic', 15, /systematic|\bquant/i],
+    ['long-biased', 10, /long[\s-]*bias/i],
+    ['global', 5, /\bglobal\b|\bworldwide\b/i]];
+  const FIT_FIELDS = ['strategy_primary', 'strategy_secondary', 'style', 'strategy_blurb'];
+  function strategyFit(p) {
+    const has = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+    const fields = FIT_FIELDS.filter(k => p && has(p[k]));
+    const from = fields.length ? 'strategy' : p && has(p.name) ? 'name' : null;
+    const text = from === 'strategy' ? fields.map(k => String(p[k])).join(' \n ') : from === 'name' ? String(p.name) : '';
+    const hit = FIT_TRAITS.filter(([, , re]) => re.test(text));
+    if (from === 'name' && !hit.length) return { score: null, traits: [], reason: 'No strategy information', from: null };
+    if (!from) return { score: null, traits: [], reason: 'No strategy information', from: null };
+    const w = from === 'name' ? 0.5 : 1, traits = hit.map(t => t[0]);
+    const score = Math.round(hit.reduce((s, t) => s + t[1], 0) * w);
+    return { score, traits, from,
+      reason: !traits.length ? 'No Taranis trait in the strategy shown' : traits.join(' · ') + (from === 'name' ? ' (from the name only)' : '') };
+  }
+  /* strategyOrder(rows, o): High, Medium, Low, then Not classified; inside each bucket the closest to Taranis's strategy first,
+     funds without strategy information last, ties by name. o: { bucketOf, nameOf, dir (1 closest first, -1 the reverse; the
+     buckets and the funds without information keep their place either way) }. -> rows (a new array). */
+  function strategyOrder(rows, o) {
+    o = o || {};
+    const bucketOf = o.bucketOf || ((r) => r.bucket), nameOf = o.nameOf || ((r) => String(r.name || '')), dir = o.dir === -1 ? -1 : 1;
+    const keyed = (rows || []).map(r => { const b = bucketOf(r), f = strategyFit(r);
+      return { r, rank: b in TMS_RANK ? TMS_RANK[b] : 3, none: f.score === null ? 1 : 0, score: f.score === null ? 0 : f.score }; });
+    keyed.sort((a, b) => a.rank - b.rank || a.none - b.none || (b.score - a.score) * dir
+      || nameOf(a.r).localeCompare(nameOf(b.r), undefined, { sensitivity: 'base', numeric: true }));
+    return keyed.map(k => k.r);
+  }
+
   // ---- Taranis's own series (14 Dec 2026) ---------------------------------------------------------------------------------
   // The benchmark row holds Taranis's figures: monthly returns in data.monthly ({ "2026-01": 0.003, ... }, decimals) and the
   // stated sep / oct / nov / sep_nov / ytd. Months come from data.monthly first, then sep / oct / nov of the benchmark period.
@@ -894,5 +936,5 @@
 
   return { TMS_RANK, tmsOrder, F, isNum, num, fmtPct, fmtAumM, fundAum, text, parseIdentifiers, normName, strategyKeywords, buildIndex, matchPeer, dupIndex, newPeerDuplicates, dupCheck, coreName, trigramSimilarity, managerToken, vehicleOf, similarName, distinguishingWord, overrideReasonOk, suffixCopyOf, KNOWN_DIFFERENT, distinctPairs, legalNameMatch, brandOf, relatedIndex, relatedForIncoming, notSamePairs, RELATED_REVIEWED, mergeValues, strategyGroup,
     badges, links, linkIcons, LINK_TYPES, linkDomain, exposureTypes, filtersToQuery, queryToFilters, excelSerialToISO, detectMapping, percentScale, plottable, median,
-    ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
+    ENUMS, PERF, MONEY, LINKS, canon, standardize, checkPeer, BUCKET_DEF, bucketCheck, strategyFit, strategyOrder, FIT_TRAITS, taranisMonthly, compound, cumulative, maxDrawdown, rankAmong, quartiles, classMonthsLine, logChange };
 });

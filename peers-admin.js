@@ -140,6 +140,9 @@
   const CLS_VIEWS = [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['check', 'To check'], ['unclassified', 'Not classified'], ['all', 'All funds'],
     ['grok', 'Suggestions'], ['waiting', 'Waiting']];
   const CLS_GROK = new Set(['grok', 'waiting']);
+  // 20 Dec 2026: the Classification list's order, kept for the session like the Funds tab's sort: 'fit' (default) groups High,
+  // Medium, Low, Not classified and puts the fund closest to Taranis's strategy first in each (P.strategyOrder); 'name' is the old order.
+  const CLS_SORT = { key: 'fit' };
   function clsRows(view) {
     const ps = D().peers;
     switch (view) {
@@ -235,6 +238,12 @@
       setTimeout(A.reload, 1500); }
     catch (e) { status.textContent = ''; status.appendChild(alertBox('Not sent: ' + errText(e))); }
   }
+  // 20 Dec 2026: the Taranis traits the fund's shown strategy names, so the "Closest to Taranis's strategy" order can be read
+  function fitLine(p) {
+    const f = P.strategyFit(p);
+    return el('div', { class: 'pz-cls-fit' + (f.score === null ? ' none' : ''), title: f.score === null ? 'No strategy stored: last in its bucket, not scored.' : 'Score ' + f.score + ' of 100' },
+      'Closest to Taranis: ' + f.reason);
+  }
   function drawClassify(host) {
     const f = A.filters(); const view = (f.cls && f.cls[0]) || 'check';
     host.appendChild(el('details', { class: 'card pz-defs', open: '' }, el('summary', null, el('b', null, 'What High, Medium and Low mean')),
@@ -257,7 +266,10 @@
     const q = el('input', { class: 'search', type: 'search', placeholder: 'Find a fund or manager', 'aria-label': 'Find a fund in this view' });
     const status = el('p', { class: 'pz-muted', role: 'status', 'aria-live': 'polite' });
     const out = el('div');
-    const tools = el('div', { class: 'pz-bar' }, q);
+    const sortSel = el('select', { class: 'pz-sortsel', 'aria-label': 'Order the funds by' },
+      [['fit', 'Closest to Taranis\'s strategy'], ['name', 'Fund name']].map(([k, l]) => { const o = el('option', { value: k }, 'Order: ' + l); if (CLS_SORT.key === k) o.selected = true; return o; }));
+    sortSel.addEventListener('change', () => { CLS_SORT.key = sortSel.value; paint(); });
+    const tools = el('div', { class: 'pz-bar' }, q, sortSel);
     const grokOk = D().suggestionsReady && !sampleMode() && typeof supaRpc === 'function';
     const sel = new Set();
     const askBtn = el('button', { class: 'btn btn-sm', type: 'button' }, 'Ask Grok Bot to classify the selected');
@@ -275,7 +287,8 @@
     const paint = () => {
       clear(out);
       const term = q.value.trim().toLowerCase();
-      const rows = clsRows(view).filter(p => !term || [p.name, p.manager].join(' ').toLowerCase().includes(term)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      const found = clsRows(view).filter(p => !term || [p.name, p.manager].join(' ').toLowerCase().includes(term));
+      const rows = CLS_SORT.key === 'fit' ? P.strategyOrder(found) : found.sort((a, b) => String(a.name).localeCompare(String(b.name)));
       if (!rows.length) { out.appendChild(empty(term ? 'No fund matches' : 'Nothing here', term ? 'Change the search.' : view === 'check' ? 'Every bucket agrees with its fund\'s own description.' : view === 'grok' ? 'No Grok Bot suggestion is waiting. Select funds and ask Grok Bot to classify them.' : 'No fund in this view.')); return; }
       const tb = el('tbody');
       for (const p of rows.slice(0, 300)) {
@@ -287,7 +300,7 @@
         open.addEventListener('click', () => { const on = detail.hidden; detail.hidden = !on; open.setAttribute('aria-expanded', String(on)); open.textContent = on ? 'Close' : 'Review';
           if (on) { const r = detail.querySelector('input[type=radio]:checked') || detail.querySelector('input,textarea,button'); if (r) r.focus(); } });
         tb.append(el('tr', null, grokOk ? el('td', null, cb) : null,
-          el('td', { class: 'pz-name' }, fundBtn(p), el('div', { class: 'pz-muted' }, p.manager || '')),
+          el('td', { class: 'pz-name' }, fundBtn(p), el('div', { class: 'pz-muted' }, p.manager || ''), fitLine(p)),
           el('td', null, A.bucketChip(p.bucket), el('div', { class: 'pz-prov ' + (p.field_sources && p.field_sources.bucket && p.field_sources.bucket.decided_by ? 'human' : 'src') },
             p.field_sources && p.field_sources.bucket && p.field_sources.bucket.decided_by ? 'Decided by a person' : p.bucket ? 'From the source list' : 'Not decided yet')),
           el('td', null, pr ? (pr.bucket ? A.bucketChip(pr.bucket) : el('span', { class: 'pz-muted' }, 'A person decides')) : el('span', { class: 'pz-muted' }, '—'),
@@ -621,6 +634,27 @@
     if (p.wi_url && p.src !== 'TMS') return [A.ext(p.wi_url, 'With Intelligence'), p.as_of ? ' · ' + p.as_of : ''];
     return [el('span', { class: 'pz-warn' }, 'No source')];
   }
+  /* strategySection(p) (20 Dec 2026): the strategy text as its source words it, under "Strategy (With Intelligence)" when it
+     comes from With Intelligence (its field source, or a fund linked to With Intelligence without one), with the source link and date.
+     Empty: says the With Intelligence strategy text has not been read yet (or that no With Intelligence profile is linked). */
+  function strategySection(p) {
+    const fs = (p.field_sources && p.field_sources.strategy_blurb) || null;
+    const wiLinked = !!(p.wi_url || p.wi_id);
+    const srcName = fs && fs.source_name ? String(fs.source_name) : wiLinked ? 'With Intelligence' : null;
+    const isWi = /with\s*intelligence/i.test(srcName || '');
+    const text = String(p.strategy_blurb || '').trim();
+    const head = text ? 'Strategy (' + (srcName || 'source not stated') + ')' : 'Strategy (With Intelligence)';
+    const srcLink = fs && fs.url ? A.ext(fs.url, srcName || fs.url) : isWi && p.wi_url ? A.ext(p.wi_url, 'With Intelligence profile') : null;
+    const f = P.strategyFit(p);
+    return el('section', { class: 'pz-dsec pz-dsec-wistrat', 'aria-label': head }, el('h3', null, head),
+      text ? el('p', { class: 'pz-blurb-t' }, text)
+        : el('p', { class: 'pz-muted pz-strat-none' }, wiLinked ? 'The With Intelligence strategy text has not been read yet for this fund.'
+          : 'No With Intelligence profile is linked to this fund, so there is no With Intelligence strategy text to read yet.'),
+      text ? el('p', { class: 'pz-muted pz-small' }, 'Source: ', srcLink || srcName || 'not stated', fs && fs.as_of ? ' · ' + fs.as_of : '')
+        : srcLink ? el('p', { class: 'pz-muted pz-small' }, 'Profile: ', srcLink) : null,
+      el('p', { class: 'pz-small pz-strat-fit' }, el('b', null, 'Closest to Taranis: '), f.reason,
+        f.score === null ? '' : el('span', { class: 'pz-muted' }, ' (' + (f.from === 'name' ? 'from the fund name; ' : '') + 'score ' + f.score + ' of 100)')));
+  }
   async function fillDrawer(panel, p) {
     const T = A.taranis(), tv = T.values;
     panel.appendChild(el('div', { class: 'pz-dr-head' }, el('div', null, el('h2', null, p.name), el('p', { class: 'pz-muted pz-dr-mgr' }, p.manager || 'Manager not available')),
@@ -634,6 +668,10 @@
     const inCmp = (A.filters().cmp || []).includes(p.id);
     panel.appendChild(el('div', { class: 'pz-dr-links' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
       const f = A.filters(); A.closeDrawer(); A.openTab('compare', { cmp: [...new Set((f.cmp || []).concat(p.id))].slice(-A.CMP_MAX()) }); } }, inCmp ? 'Open in Compare with Taranis' : 'Compare with Taranis')));
+    // 20 Dec 2026: the fund's own strategy text near the top, under its source, with how close it reads to Taranis's strategy.
+    // Before, it sat low in "Strategy and profile" as "Strategy description (as the source words it)" with no source named, and an
+    // empty one read only "No strategy description stored." An empty one now says the With Intelligence text has not been read yet.
+    panel.appendChild(strategySection(p));
     // v3 (16 Dec 2026): display-only hint, e.g. a TMS strategy record and the With Intelligence legal fund of the same manager
     const hint = A.relatedOf && A.hintNotice ? A.hintNotice(A.relatedOf(p.id), p.id) : null;
     if (hint) panel.appendChild(el('section', { class: 'pz-dsec', 'aria-label': 'Possibly the same fund' }, el('h3', null, 'Possibly the same fund'), hint));
@@ -689,7 +727,7 @@
       ['Related vehicle', p.related_vehicle], ['Related from', p.related_from], ['WI group', p.wi_grp], ['TMS status', p.tms_status], ['Status', p.status], ['Data quality', p.data_quality]];
     const shown = prof.filter(([, v]) => P.text(v) !== 'n/a'), blank = prof.filter(([k, v]) => P.text(v) === 'n/a' && !/^Strategy, secondary/.test(k)).map(([k]) => k.replace(/ \((TMS|source)\)$/, ''));
     panel.appendChild(el('section', { class: 'pz-dsec pz-dsec-strat' }, el('h3', null, 'Strategy and profile'),
-      p.strategy_blurb ? el('div', { class: 'pz-blurb' }, el('h4', { class: 'pz-h4' }, 'Strategy description (as the source words it)'), el('p', { class: 'pz-blurb-t' }, p.strategy_blurb)) : el('p', { class: 'pz-muted' }, 'No strategy description stored.'),
+      // 20 Dec 2026: the strategy text itself is now the "Strategy (…)" section at the top of the profile
       el('dl', { class: 'pz-kv' }, shown.map(([k, v]) => [el('dt', null, k), el('dd', { class: 'pz-wrap' }, String(v))]).flat()),
       blank.length ? el('p', { class: 'pz-muted pz-small' }, 'Not stored: ' + blank.join(', ') + '.') : null,
       p.notes ? el('div', { class: 'pz-blurb' }, el('h4', { class: 'pz-h4' }, 'Notes'), el('p', { class: 'pz-blurb-t pz-muted' }, p.notes)) : null,
@@ -752,6 +790,7 @@
     + '.pz-ytd-card{grid-column:1/-1}.pz-cls-views{margin:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}.pz-cls-main,.pz-cls-grok{display:flex;flex-wrap:wrap;gap:6px;align-items:center}'
     + '.pz-cls-grok{border:1px solid var(--rule,#9FDCE9);border-radius:12px;padding:4px 6px 4px 10px;background:var(--paper,#F6FBFC)}.pz-cls-grok-h{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;color:var(--ink-2,#14131B);margin-right:2px}'
     + '.pz-cls-note{font-size:10.5px;font-style:italic;line-height:1.5;color:var(--ink-3,#00657B)}.pz-intro.pz-cls-note{padding:8px 12px}.pz-intro.pz-cls-note b{font-style:normal;color:var(--ink-2,#14131B)}'
+    + '.pz-cls-fit{font-size:10.5px;line-height:1.4;color:var(--ink-2,#14131B);margin-top:2px;overflow-wrap:anywhere}.pz-cls-fit.none{color:var(--ink-3,#00657B);font-style:italic}'
     + '.pz-clsv{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--rule,#9FDCE9);background:var(--card,#F6FBFC);color:var(--ink,#14131B);border-radius:999px;padding:5px 6px 5px 12px;font:inherit;font-size:11.5px;cursor:pointer}'
     + '.pz-clsv-n{font-size:10px;min-width:22px;text-align:center;padding:1px 7px;border-radius:999px;background:var(--paper,#F6FBFC)}.pz-clsv:hover{border-color:var(--ink-3,#00657B)}'
     + '.pz-clsv.on{border-color:var(--ink,#14131B);box-shadow:inset 0 0 0 1px var(--ink,#14131B);font-weight:600}'

@@ -105,3 +105,20 @@ export function fixtureMonths() {
   }
   return out;
 }
+
+// Invented strategy information (20 Dec 2026), for "Closest to Taranis's strategy" and the profile's strategy text: some funds get a
+// style, a With Intelligence strategy and a strategy text; others none, so the "No strategy information" case is drawn too.
+export function withStrategies(peers) {
+  const S = {
+    'tst-1': { style: 'Growth L/S', strategy_primary: 'Equity | Long/Short Equity' },
+    'tst-2': { style: 'Tech L/S', strategy_primary: 'Equity | Long/Short Equity', wi_id: 'T-0002', wi_url: 'https://app.withintelligence.com/hf/funds/0002',
+      strategy_blurb: 'An invented global, long-biased long/short equity fund investing in technology companies with a systematic, quantitative process.',
+      field_sources: { strategy_blurb: { source_name: 'With Intelligence', url: 'https://app.withintelligence.com/hf/funds/0002', as_of: '2026-12-18' } } },
+    'tst-4': { style: 'TMT L/S' },
+    'tst-5': { wi_id: 'T-0005', wi_url: 'https://app.withintelligence.com/hf/funds/0005' },
+    'tst-15': { strategy_primary: 'Equity | Long/Short Equity', strategy_blurb: 'An invented generalist value long/short fund.' },
+    'tst-16': { style: 'Tech L/S' },
+    'tst-20': { style: 'Quant Tech', strategy_blurb: 'An invented systematic technology fund, market neutral.' },
+    'tst-22': { strategy_primary: 'Equity' } };
+  return peers.map(p => Object.assign({}, p, S[p.id] || {}));
+}

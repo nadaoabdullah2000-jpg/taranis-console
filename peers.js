@@ -9,7 +9,9 @@
   const F = P.F;
 
   // ---------------------------------------------------------------------------------------------------- state
-  const PV = { tab: 'overview', sort: { key: 'bucket', dir: 1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
+  // 20 Dec 2026: the Funds tab opens on "Closest to Taranis's strategy" (P.strategyOrder): High, Medium, Low, Not classified, and
+  // inside each bucket the fund whose shown strategy is closest to Taranis's first. The other sorts are unchanged.
+  const PV = { tab: 'overview', sort: { key: 'fit', dir: 1 }, hidden: new Set(), prof: { q: '', style: '', exposure: '', ret: '', gross: '', bucket: '' } };
   try { (JSON.parse(localStorage.getItem('peers.hiddenCols') || '[]') || []).forEach(k => PV.hidden.add(k)); } catch (_) { /* per-viewer convenience only */ }
   // 16 Dec 2026: where each figure comes from is hidden until the viewer asks for it ("Show sources"), remembered per browser.
   // Off: no Source column, no source line under each figure, the profile's Sources section folded. Nothing is removed.
@@ -283,13 +285,14 @@
 
   // ---------------------------------------------------------------------------------------------------- table
   const COLS = [
-    ['name', 'Fund'], ['manager', 'Manager'], ['src', 'Source'], ['bucket', 'TMS bucket'], ['strategy', 'Strategy'], ['wi_grp', 'WI group'], ['style', 'Style'],
+    ['name', 'Fund'], ['manager', 'Manager'], ['src', 'Source'], ['bucket', 'TMS bucket'], ['strategy', 'Strategy'], ['fit', 'Closest to Taranis'], ['wi_grp', 'WI group'], ['style', 'Style'],
     ['veh', 'Vehicle'], ['geo', 'Geography'], ['nov', 'Nov', true], ['sep_nov', 'Sep–Nov', true], ['ytd', 'YTD', true],
     ['r2025', '2025', true], ['ann3y', '3Y ann.', true], ['max_dd', 'Max DD', true], ['liquidity', 'Liquidity'], ['identifier', 'Identifier'], ['links', 'Links']];
   const NUM_COLS = new Set(['aum', 'nov', 'sep_nov', 'ytd', 'r2025', 'ann3y', 'max_dd']);
   const sortVal = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : k === 'strategy' ? P.strategyGroup(p).group : p[k]);
   function sorted(rows) {
     const { key, dir } = PV.sort;
+    if (key === 'fit') return P.strategyOrder(rows, { dir });   // 20 Dec 2026: bucket, then closeness to Taranis's strategy, then name
     return rows.slice().sort((a, b) => {
       // TMS bucket (16 Dec 2026): High, Medium, Low, then Not classified last in either direction; same bucket by fund name
       if (key === 'bucket') { const R = { High: 1, Medium: 2, Low: 3 }, rx = R[a.bucket] || 9, ry = R[b.bucket] || 9;
@@ -302,12 +305,22 @@
       return (String(x).localeCompare(String(y), undefined, { sensitivity: 'base', numeric: true }) * dir) || String(a.name).localeCompare(String(b.name));
     });
   }
+  // 20 Dec 2026: why a fund sits where it does in "Closest to Taranis's strategy": the Taranis traits its shown strategy names
+  // (P.strategyFit), or "No strategy information" (never shown as a poor match).
+  function fitNote(p) {
+    const f = P.strategyFit(p);
+    return el('span', { class: 'pz-fit' + (f.score === null ? ' none' : ''),
+      title: f.score === null ? 'No strategy text, strategy or style stored: sorted last in its bucket, not scored.'
+        : 'Taranis: long/short equity, technology, systematic, long-biased, global. Read from ' + (f.from === 'name' ? 'the fund name only (no strategy stored)' : 'the strategy, style and With Intelligence strategy text') + '. Score ' + f.score + ' of 100.' },
+      f.reason);
+  }
   function cell(p, k) {
     switch (k) {
       case 'name': return el('td', { class: 'pz-name' }, el('button', { class: 'pz-open', type: 'button', onclick: () => openDrawer(p.id) }, p.name), badgeNodes(p));
       case 'src': return el('td', null, el('span', { class: 'pz-src pz-src-' + String(p.src || 'na').toLowerCase() }, srcLabel(p.src)));
       case 'bucket': return el('td', null, bucketChip(p.bucket));
       case 'strategy': { const sg = P.strategyGroup(p); return el('td', { title: sg.raw || 'No strategy stored' }, sg.group); }
+      case 'fit': return el('td', { class: 'pz-fit-td' }, fitNote(p));
       case 'ytd': return el('td', { class: 'num ' + tone(p.ytd), title: p.ytd_basis ? 'Basis: ' + p.ytd_basis : 'No basis stated' }, pctYtd(p.ytd));
       case 'nov': case 'sep_nov': case 'r2025': case 'ann3y': case 'max_dd': return el('td', { class: 'num ' + tone(p[k]) }, pct(p[k]));
       case 'links': return el('td', { class: 'pz-links' }, linkIconsCell(p));
@@ -345,7 +358,7 @@
   const tone = (v) => (P.isNum(v) ? (Number(v) < 0 ? 'neg' : 'pos') : 'na');
   function exportCsv(rows) {
     const cols = COLS.filter(c => c[0] !== 'links' && !PV.hidden.has(c[0]));
-    const val = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : p[k]);
+    const val = (p, k) => (k === 'aum' ? aumOf(p) : k === 'src' ? srcLabel(p.src) : k === 'fit' ? P.strategyFit(p).reason : p[k]);
     const esc = (v) => { if (v === null || v === undefined || v === '') return 'n/a'; const s = String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const lines = [cols.map(c => c[1]).concat(['WI link', 'Source link']).join(',')]
       .concat(rows.map(p => cols.map(c => esc(val(p, c[0]))).concat([esc(p.wi_url), esc(p.url)]).join(',')));
@@ -447,6 +460,7 @@
         el('span', { class: 'pz-fc-m' }, P.text(p.manager))), bucketChip(p.bucket)),
       el('div', { class: 'pz-fc-tags' }, el('span', { title: sg.raw || 'No strategy stored' }, sg.group), p.style ? el('span', null, p.style) : null,
         p.veh ? el('span', null, p.veh) : null, p.geo ? el('span', { title: p.geo }, String(p.geo).split(/\s*,\s*/).slice(0, 2).join(', ') + (String(p.geo).split(',').length > 2 ? ' +' : '')) : null),
+      el('div', { class: 'pz-fc-fit' }, el('span', { class: 'pz-fc-k' }, 'Closest to Taranis: '), fitNote(p)),
       // 17 Dec 2026 (AUM -> YTD): the AUM figure is no longer on the card; the YTD (already here) takes its place
       el('div', { class: 'pz-fc-figs' }, fig('Nov', p.nov), fig('YTD', p.ytd, p.ytd_as_of ? 'YTD to ' + p.ytd_as_of : 'No YTD date stated', pctYtd)),
       el('div', { class: 'pz-fc-f' }, dq, el('span', { class: 'pz-fc-links' }, linkIconsCell(p))));
@@ -477,7 +491,7 @@
     const viewBtn = (v, label) => el('button', { type: 'button', class: 'pz-vbtn' + (PV.view === v ? ' on' : ''), 'aria-pressed': String(PV.view === v),
       onclick: () => { PV.view = v; try { localStorage.setItem('peers.fundsView', v); } catch (_) { /* optional */ } redraw(true); } }, label);
     const sortSel = el('select', { class: 'pz-sortsel', 'aria-label': 'Sort the cards by' },
-      [['bucket', 'TMS bucket'], ['name', 'Fund name'], ['ytd', 'YTD'], ['nov', 'November'], ['max_dd', 'Max drawdown']].map(([k, l]) => { const o = el('option', { value: k }, 'Sort: ' + l); if (PV.sort.key === k) o.selected = true; return o; }));
+      [['fit', 'Closest to Taranis\'s strategy'], ['bucket', 'TMS bucket'], ['name', 'Fund name'], ['ytd', 'YTD'], ['nov', 'November'], ['max_dd', 'Max drawdown']].map(([k, l]) => { const o = el('option', { value: k }, 'Sort: ' + l); if (PV.sort.key === k) o.selected = true; return o; }));
     sortSel.addEventListener('change', () => { PV.sort = { key: sortSel.value, dir: NUM_COLS.has(sortSel.value) ? -1 : 1 }; paint(); });
     bar.append(count, el('span', { class: 'pz-vseg', role: 'group', 'aria-label': 'View' }, viewBtn('cards', 'Cards'), viewBtn('table', 'Table')),
       PV.view === 'cards' ? sortSel : colsDet, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportCsv(rows) }, 'Export view (CSV)'));
@@ -1684,6 +1698,7 @@
       + '.pz-fc{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--card);cursor:pointer;box-shadow:none;min-width:0}'
       + '.pz-fc:hover,.pz-fc:focus-visible{border-color:var(--ink-2,#14131B);outline:none}.pz-fc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pz-fc-t{display:flex;flex-direction:column;min-width:0}'
       + '.pz-fc-open{font-weight:650;font-size:13px;text-align:left;overflow-wrap:anywhere}.pz-fc .pz-open.pz-fc-open{color:var(--ink,#14131B);font-weight:700;font-size:13.5px;line-height:1.3;text-decoration:none;letter-spacing:-.005em}.pz-fc .pz-open.pz-fc-open:hover{text-decoration:underline}.pz-fc-m{color:var(--ink-3)}.pz-fc-m{font-size:10.5px;color:var(--ink-3)}'
+      + '.pz-fc-fit{font-size:11px;line-height:1.4;color:var(--ink-2);overflow-wrap:anywhere}.pz-fc-fit .pz-fc-k{font-size:10.5px}.pz-fit{color:var(--ink)}.pz-fit.none{color:var(--ink-3);font-style:italic}.pz-fit-td{min-width:150px}'
       + '.pz-fc-tags{display:flex;flex-wrap:wrap;gap:4px}.pz-fc-tags>span{font-size:10px;padding:1px 7px;border-radius:999px;background:var(--paper);color:var(--ink-2);border:1px solid var(--rule)}'
       + '.pz-fc-figs{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:6px}.pz-fc-fig{display:flex;flex-direction:column;min-width:0}.pz-fc-k{font-size:9.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}'
       + '.pz-fc-v{font-weight:650;font-variant-numeric:tabular-nums;font-size:12px}.pz-fc-v.neg{color:var(--bad,#936400)}.pz-fc-v.pos{color:var(--good,#00657B)}.pz-fc-v.na{color:var(--ink-3);font-weight:400}'
