@@ -27,12 +27,12 @@ test('PeersCore.fundAum: WI first, TMS only at level Fund, firm kept apart as "o
   assert.equal(P.fundAum(NONE).other, null); assert.equal(P.fundAum(NONE).why, 'No fund AUM');
 });
 
-test('every module applies the same rule (Compare, YTD, AUM card)', () => {
+test('every module applies the same rule (Compare, AUM card); the YTD rows carry no AUM (20 Dec 2026)', () => {
   const want = ALL.map(p => P.fundAum(p).value);
   const rows = PC.allPeersRows(ALL, { values: { nov: -0.1 } }, { taranisMonth: '2026-11' }).filter(r => !r.taranis);
   assert.deepEqual(ALL.map(p => { const r = rows.find(x => x.id === p.id); return r && r.values ? (r.values.aum ?? null) : (r ? r.aum ?? null : null); }), want);
   const yr = Y.ytdRows(ALL, {}).rows;
-  assert.deepEqual(ALL.map(p => { const r = yr.find(x => x.id === p.id); return r ? r.aum : null; }), want);
+  assert.equal(yr.length, ALL.length); assert.ok(yr.every(r => !Object.keys(r).some(k => /aum/i.test(k))));
   assert.deepEqual(ALL.map(p => PA.aumSource(p).value), want);
 });
 

@@ -68,6 +68,8 @@ test('rows: same median and rank as before, labels from the reporting month, R /
   assert.equal(rs[0].kind, 'r'); assert.equal(rs[1].kind, 'c'); assert.equal(rs[2].kind, 'r');   // sep_nov not stated: C
   assert.equal(rs[0].rankText, '5 / 5'); assert.equal(rs[2].rankText, '4 / 4');                    // funds without a figure left out
   assert.equal(rs[0].tText, M + '11.80%');
+  assert.equal(rs[2].tText, M + '6.2%'); assert.equal(rs[2].medText, '+5.0%'); assert.equal(rs[2].gapText, M + '11.2 pp');   // 20 Dec 2026: YTD with one decimal
+  assert.ok(Math.abs(rs[2].gap.pp + 11.18) < 1e-9, 'the difference itself is not rounded');
   assert.equal(rs[3].tText, null); assert.equal(rs[3].kind, null); assert.match(rs[3].why.t, /Not available: .*monthly return/);
   assert.equal(rs[3].gap, null); assert.equal(rs[3].rank, null); assert.match(rs[3].why.rank, /Taranis has no figure/);
   assert.match(rs[0].tip, /^Taranis: .11\.80% · Median: \+0\.50% · Percentile: 0$/);

@@ -17,13 +17,13 @@
   const MON = MONTHS.map(m => m.slice(0, 3));
   const MIN_RANGE = 4;   // fewer peers than this: no quartile band, the dot is placed by rank
 
-  // ---- number formatting: 2 decimals, a true minus, a leading + on positive values ---------------------------------------------
+  // ---- number formatting: 2 decimals (YTD: 1, 20 Dec 2026), a true minus, a leading + on positive values ---------------------------------------------
   function signed(n, d) {
     const s = Math.abs(n).toFixed(d === undefined ? 2 : d), zero = Number(s) === 0;
     return (zero ? '' : n < 0 ? MINUS : '+') + s;
   }
-  const fmtPct = (v) => (isNum(v) ? signed(Number(v) * 100) + '%' : null);
-  const fmtPp = (pp) => (isNum(pp) ? signed(Number(pp)) + ' pp' : null);
+  const fmtPct = (v, d) => (isNum(v) ? signed(Number(v) * 100, d) + '%' : null);
+  const fmtPp = (pp, d) => (isNum(pp) ? signed(Number(pp), d) + ' pp' : null);
 
   // ---- the measures: label from the reporting month, R / C by source -----------------------------------------------------------
   const toMonth = (p) => { const m = /^(\d{4})-(\d{2})/.exec(String(p || '')); return m ? m[1] + '-' + m[2] : null; };
@@ -98,10 +98,11 @@
         rank: !rank ? (t === null ? 'Not available: Taranis has no figure.' : 'Not available: no peer has this figure.') : null };
       const tTitle = t === null ? why.t : kind === 'r' ? (m.key === 'ytd' ? 'Stated YTD' + (bases.ytd ? ' (' + bases.ytd + ')' : '') : 'Reported (stated) figure')
         : m.key === 'max_dd' ? 'Calculated from the monthly returns' + (bases.max_dd ? ': ' + bases.max_dd : '') : 'Calculated from the monthly returns';
-      return { key: m.key, label: m.label, drawdown: !!m.drawdown, t, kind, tText: fmtPct(t), tTitle, med, medText: fmtPct(med), gap: g, gapText: g ? fmtPp(g.pp) : null, otherMonth,
+      const dec = m.key === 'ytd' ? 1 : 2;   // the YTD row prints one decimal, its difference too
+      return { key: m.key, label: m.label, drawdown: !!m.drawdown, t, kind, tText: fmtPct(t, dec), tTitle, med, medText: fmtPct(med, dec), gap: g, gapText: g ? fmtPp(g.pp, dec) : null, otherMonth,
         missing: same.length - have,
         rank, rankText: rank ? rank.rank + ' / ' + rank.of : null, have, standing: st, position: pos, why,
-        tip: t === null ? null : 'Taranis: ' + fmtPct(t) + ' · Median: ' + (fmtPct(med) || 'N/A') + ' · Percentile: ' + (st ? st.percentile : 'N/A') };
+        tip: t === null ? null : 'Taranis: ' + fmtPct(t, dec) + ' · Median: ' + (fmtPct(med, dec) || 'N/A') + ' · Percentile: ' + (st ? st.percentile : 'N/A') };
     });
   }
   const FOOT = ['Rank 1 = best (for drawdown, the smallest fall).', 'Funds without a figure are left out of the rank, the median and the position.',

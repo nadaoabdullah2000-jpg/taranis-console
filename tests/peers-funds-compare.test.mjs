@@ -26,7 +26,7 @@ test('Funds: bucket first, filters in the brief order, counts follow the other f
     const p = await openPeers(b, { full: true, hash: 'tab=table', peers: withStrat() });
     await p.waitForSelector('.pz-fb');
     const order = await p.$$eval('.pz-facets > details > summary, .pz-facets > .pz-q .find-lab', els => els.map(e => e.textContent.replace(/ ·.*/, '').trim()));
-    const want = ['Strategy', 'Style', 'WI group', 'Vehicle', 'Geography', 'Liquidity', 'AUM level', 'Source', 'Data quality', 'Search'];
+    const want = ['Strategy', 'Style', 'WI group', 'Vehicle', 'Geography', 'Liquidity', 'Source', 'Data quality', 'Search'];
     assert.deepEqual(order, want.filter(x => order.includes(x)), 'filters keep the brief order: ' + order.join(', '));
     assert.equal(order[0], 'Strategy');
     const lowBefore = await p.textContent('.pz-fb .pov-low .pov-seg-n');

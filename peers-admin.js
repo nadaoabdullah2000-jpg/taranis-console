@@ -544,7 +544,7 @@
       for (const r of recs.slice(0, 300)) {
         const stored = r.match.peerId && D().byId.get(r.match.peerId);
         const ch = (r.changes || []).map(c => el('div', { class: 'pz-ch pz-ch-' + c.kind }, el('span', { class: 'pz-badge' }, c.kind === 'fill' ? 'Fill blank' : c.kind === 'classification' ? 'Bucket change' : 'Different value'), ' ',
-          el('b', null, A.label(c.field)), ': ', c.kind === 'fill' ? '' : A.fmtVal(c.field, c.old) + ' → ', A.fmtVal(c.field, c.value)));
+          el('b', null, A.label(c.field)), ': ', c.kind === 'fill' ? '' : A.fmtVal(c.field, c.old, c.value) + ' → ', A.fmtVal(c.field, c.value, c.old)));
         const months = (r.monthlyDiff || (r.taranis ? r.monthly.map(m => ({ ...m, kind: 'add' })) : [])).filter(m => m.kind !== 'same');
         if (months.length) ch.push(el('div', { class: 'pz-muted' }, 'Months: ', months.map(m => m.period + ' ' + P.fmtPct(m.value, 1) + (m.kind === 'conflict' ? ' (stored ' + P.fmtPct(m.stored, 1) + ': kept)' : '')).join(' · ')));
         const tr = rb.appendChild(el('tr', null, el('td', { 'data-label': 'Row' }, String(r.row)),
@@ -576,7 +576,7 @@
           tile('Months added', String(mo.add || 0)), tile('Months kept (differ)', String((mo.conflicts || []).length), { cls: (mo.conflicts || []).length ? 'warn' : '' }),
           tile('Taranis months added', String(tm.add || 0)), tile('Taranis months kept (differ)', String((tm.conflicts || []).length))));
         const confl = (sv.ingest && sv.ingest.conflicts) || [], rej = ((sv.ingest && sv.ingest.rejected) || []).concat(mo.rejected || []);
-        if (confl.length) out.appendChild(el('details', null, el('summary', null, 'Conflicts (' + confl.length + '): which value is kept'), el('ul', null, confl.slice(0, 200).map(c => el('li', null, (D().byId.get(c.peer) || {}).name || c.peer, ': ', A.label(c.field), ' stored ', A.fmtVal(c.field, c.old), ', file ', A.fmtVal(c.field, c.new), ' → keeps the ', c.kept === 'new' ? 'file value (newer); the stored one goes to history' : 'stored value (newer)')))));
+        if (confl.length) out.appendChild(el('details', null, el('summary', null, 'Conflicts (' + confl.length + '): which value is kept'), el('ul', null, confl.slice(0, 200).map(c => el('li', null, (D().byId.get(c.peer) || {}).name || c.peer, ': ', A.label(c.field), ' stored ', A.fmtVal(c.field, c.old, c.new), ', file ', A.fmtVal(c.field, c.new, c.old), ' → keeps the ', c.kept === 'new' ? 'file value (newer); the stored one goes to history' : 'stored value (newer)')))));
         if (rej.length) out.appendChild(el('details', null, el('summary', null, 'Values not accepted (' + rej.length + ')'), el('ul', null, rej.slice(0, 200).map(r => el('li', null, [r.peer_id || r.id, r.period, r.field].filter(Boolean).join(' · ') + ': ' + r.reason)))));
         out.appendChild(el('p', { class: 'pz-confirm' }, el('b', null, 'Confirm: '), (su.inserted || 0) + ' added, ' + (su.updated || 0) + ' updated, ' + (su.unchanged || 0) + ' unchanged, ' + (su.queued || 0) + ' to Match review, '
           + s.duplicates + ' duplicates and ' + s.skipped + ' rows skipped; ' + ((mo.add || 0) + (tm.add || 0)) + ' monthly returns added.'));
@@ -660,8 +660,8 @@
       const v = p[k], t = tv[k];
       if (!P.isNum(v) && !['nov', 'sep_nov', 'ytd'].includes(k)) continue;
       // the source sits under the measure's name: four columns fit the panel on a phone
-      pr.appendChild(el('tr', null, el('th', { scope: 'row' }, l, P.isNum(v) && showSrc ? el('div', { class: 'pz-srccell' }, sourceOf(p, k)) : null), el('td', { class: 'num ' + (P.isNum(v) ? (v < 0 ? 'neg' : 'pos') : 'na') }, pctOr(v)),
-        el('td', { class: 'num' }, P.isNum(t) ? P.fmtPct(t, 2) : NA), el('td', { class: 'num' }, P.isNum(v) && P.isNum(t) && k !== 'max_dd' ? ((v - t) * 100 >= 0 ? '+' : '') + ((v - t) * 100).toFixed(1) + ' pts' : '—')));
+      pr.appendChild(el('tr', null, el('th', { scope: 'row' }, l, P.isNum(v) && showSrc ? el('div', { class: 'pz-srccell' }, sourceOf(p, k)) : null), el('td', { class: 'num ' + (P.isNum(v) ? (v < 0 ? 'neg' : 'pos') : 'na') }, pctOr(v, k === 'ytd' ? 1 : 2)),
+        el('td', { class: 'num' }, P.isNum(t) ? P.fmtPct(t, k === 'ytd' ? 1 : 2) : NA), el('td', { class: 'num' }, P.isNum(v) && P.isNum(t) && k !== 'max_dd' ? ((v - t) * 100 >= 0 ? '+' : '') + ((v - t) * 100).toFixed(1) + ' pts' : '—')));
     }
     panel.appendChild(el('section', { class: 'pz-dsec' }, el('h3', null, 'Performance'),
       el('div', { class: 'pz-scroll' }, el('table', { class: 'pz-table pz-mini' }, el('thead', null, el('tr', null, ['Measure', 'Fund', 'Taranis', 'Difference'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : null }, h)))), pr)),

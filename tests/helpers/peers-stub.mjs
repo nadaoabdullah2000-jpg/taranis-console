@@ -35,7 +35,7 @@ export function fixtureBench() {
   return [{ period: '2026-11', data: { monthly: TARANIS_MONTHS, ytd: -0.0542, ytd_basis: 'Official, Jan–Nov 2026', nov: -0.118, sep_nov: -0.1899, aum_m: 140, aum_as_of: '2026-11-30' } }];
 }
 
-function stubHtml(css, full) {
+function stubHtml(css, full, fold) {
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + css + '</style></head><body><main id="b"></main>'
     + '<script>\n'
     + 'window.RENDER = {}; window.DEMO = false; window.current = "peers";\n'
@@ -46,6 +46,7 @@ function stubHtml(css, full) {
     + 'function empty(t, x) { return el("div", { class: "empty" }, el("b", null, t), " ", x || ""); }\n'
     + 'function toast() {} function fmtDate(v) { return String(v || "").slice(0, 10); }\n'
     + 'async function readAllRows(t) { return (window.__TABLES[t] || []).slice(); } async function readRows() { return []; }\n'
+    + fold + '\n'
     + 'function go() { window.__go = (window.__go || 0) + 1; clear(document.getElementById("b")); RENDER.peers(document.getElementById("b")); }\n'
     + '</script>'
     + '<script>window.__TABLES = window.__FIXTURE;</script>'
@@ -57,10 +58,12 @@ let server = null;
 export async function serve() {
   if (server) return server;
   const css = (await readFile(join(root, 'index.html'), 'utf8')).match(/<style>([\s\S]*?)<\/style>/)[1];
+  // app.js's own open-or-closed memory (pfIsOpen, pfSetOpen, pfStore), taken from its source so the page is tested with the real one
+  const fold = (await readFile(join(root, 'app.js'), 'utf8')).match(/^const PF_OPEN_KEY[\s\S]*?^const pfStore = .*$/m)[0];
   server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');
-      if (url.pathname === '/peers-stub.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(stubHtml(css, url.searchParams.get('full') === '1')); }
+      if (url.pathname === '/peers-stub.html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(stubHtml(css, url.searchParams.get('full') === '1', fold)); }
       const file = join(root, normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, ''));
       if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
       const body = await readFile(file);

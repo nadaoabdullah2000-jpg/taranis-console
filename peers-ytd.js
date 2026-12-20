@@ -1,9 +1,10 @@
 /* Taranis's Peers: YTD ranking and YTD heatmap (17 Dec 2026). Replaces the Overview "YTD ranking" card.
-   Pure functions (rows, standing, colour scales, squarified treemap, CSV, SVG tiles) run in node for the tests; renderYtdCard
+   Pure functions (rows, standing, colour scale, CSV, SVG tiles) run in node for the tests; renderYtdCard
    draws the card in the browser with the page API (window.PeersPage.api).
-   Rules: a missing YTD is never 0% and is never ranked; a missing AUM is never size 0 (those funds sit in a "No AUM" strip);
+   Rules: a missing YTD is never 0% and is never ranked;
    reported figures are tagged R; YTDs to different months are not compared as equivalent (same-month filter, month shown).
-   tiles() is the one tile component: the YTD heatmap and the per-fund AUM heatmap both draw with it. */
+   YTDs are printed with one decimal (20 Dec 2026); the stored values, the ranking and the CSV keep theirs.
+   tiles() is the one tile component: the YTD heatmap and the band heatmaps draw with it (tiles of one size). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(() => require('./peers-stats.js'));
   else root.PeersYtd = factory(() => root.PeersStats);
@@ -47,15 +48,10 @@
   const clip = (s, chars) => (s.length <= chars ? s : chars <= 1 ? '' : s.slice(0, chars - 1).trimEnd() + '…');
 
   // ---- rows ----------------------------------------------------------------------------------------------------------------
-  // the fund's own AUM (PeersCore.fundAum, 16 Dec 2026): WI fund AUM, else TMS AUM at level "Fund"; firm AUM never
-  const defaultAumOf = (p) => { p = p || {}; if (isNum(p.aum_wi)) return Number(p.aum_wi); return isNum(p.aum_tms) && /^fund$/i.test(String(p.aum_tms_level || '').trim()) ? Number(p.aum_tms) : null; };
-  // the date of the AUM figure actually used: TMS when there is a TMS figure, else With Intelligence's
-  const aumDateOf = (p) => (isNum(p.aum_wi) ? p.aum_wi_as_of || null : isNum(defaultAumOf(p)) ? p.aum_as_of || null : null);
-
   /* peers -> { rows (YTD, sorted best first), noYtd, leftOut }.
      opts.buckets: [] = all; 'n/a' = not classified. opts.sameMonth: 'YYYY-MM' keeps only YTDs to that month. */
   function ytdRows(peers, opts) {
-    const o = opts || {}, want = (o.buckets || []).map(bucketKey), aumOf = o.aumOf || defaultAumOf;
+    const o = opts || {}, want = (o.buckets || []).map(bucketKey);
     const rows = [], noYtd = [], leftOut = [];
     for (const p of peers || []) {
       if (!p) continue;
@@ -68,9 +64,7 @@
         leftOut.push(Object.assign(base, { month, ytd: Number(p.ytd), why: month ? 'YTD to ' + monthLabel(month) + ', not ' + monthLabel(o.sameMonth) : 'YTD month unknown' }));
         continue;
       }
-      const aumRaw = aumOf(p), aum = isNum(aumRaw) && Number(aumRaw) > 0 ? Number(aumRaw) : null;
-      const aumAsOf = aum !== null ? aumDateOf(p) : null, aumM = toMonth(aumAsOf);
-      rows.push(Object.assign(base, { ytd: Number(p.ytd), month, aum, aumAsOf, aumDated: !!(aumM && month && aumM < month),
+      rows.push(Object.assign(base, { ytd: Number(p.ytd), month,
         source: p.source_name || p.src || null }));
     }
     rows.sort((a, b) => b.ytd - a.ytd || String(a.name).localeCompare(String(b.name)));
@@ -126,59 +120,6 @@
       { fill: colour(centre + up).fill, label: '≥ ' + lab(centre + up) }];
     return { centre, lo: centre - down, hi: centre + up, colour, legend };
   }
-  // One hue, log scale, for AUM in USD m; legend ticks in $m / $bn. Missing or non-positive AUM -> null (drawn grey "No AUM").
-  function aumScale(values) {
-    const vals = (values || []).filter(v => isNum(v) && Number(v) > 0).map(Number);
-    const lo = vals.length ? Math.min(...vals) : 1, hi = vals.length ? Math.max(...vals) : 10;
-    const L = (v) => Math.log10(v), span = L(hi) - L(lo);
-    function colour(v) {
-      if (!isNum(v) || Number(v) <= 0) return null;
-      const t = span > 0 ? Math.max(0, Math.min(1, (L(Number(v)) - L(lo)) / span)) : 0.5;
-      const sh = S().heatShade(false, 0.14 + 0.76 * t);
-      return { fill: mix(sh.hex, 100 * sh.o), text: sh.text, intensity: t };
-    }
-    const steps = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000, 30000, 100000, 300000];
-    let tv = steps.filter(s => s >= lo && s <= hi);
-    if (tv.length < 2) tv = [lo, hi].filter((v, i, a) => a.indexOf(v) === i);
-    if (tv.length > 5) tv = tv.filter((v, i) => i % 2 === 0);
-    const ticks = tv.map(v => ({ value: v, label: '$' + fmtAum(v), fill: colour(v).fill }));
-    return { lo, hi, colour, ticks, n: vals.length };
-  }
-
-  // ---- squarified treemap (Bruls, Huizing, van Wijk) -------------------------------------------------------------------------
-  // items [{ value > 0, ... }] -> [{ item, x, y, w, h }]: areas proportional to value, inside 0..w x 0..h. Others are skipped.
-  function treemap(items, w, h) {
-    const list = (items || []).filter(it => it && isNum(it.value) && Number(it.value) > 0).slice().sort((a, b) => b.value - a.value);
-    const total = list.reduce((a, it) => a + Number(it.value), 0), out = [];
-    if (!list.length || !(w > 0) || !(h > 0)) return out;
-    const k = (w * h) / total;
-    let rect = { x: 0, y: 0, w, h }, row = [];
-    const worst = (r, side) => {
-      const s = r.reduce((a, it) => a + it.a, 0), mx = Math.max(...r.map(it => it.a)), mn = Math.min(...r.map(it => it.a));
-      return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
-    };
-    const layout = (r) => {
-      const s = r.reduce((a, it) => a + it.a, 0);
-      if (rect.w >= rect.h) {                       // a column on the left
-        const cw = rect.h > 0 ? s / rect.h : 0; let y = rect.y;
-        for (const it of r) { const ih = cw > 0 ? it.a / cw : 0; out.push({ item: it.item, x: rect.x, y, w: cw, h: ih }); y += ih; }
-        rect = { x: rect.x + cw, y: rect.y, w: Math.max(0, rect.w - cw), h: rect.h };
-      } else {                                      // a row on top
-        const rh = rect.w > 0 ? s / rect.w : 0; let x = rect.x;
-        for (const it of r) { const iw = rh > 0 ? it.a / rh : 0; out.push({ item: it.item, x, y: rect.y, w: iw, h: rh }); x += iw; }
-        rect = { x: rect.x, y: rect.y + rh, w: rect.w, h: Math.max(0, rect.h - rh) };
-      }
-    };
-    for (const item of list.map(it => ({ item: it, a: Number(it.value) * k }))) {
-      const side = Math.min(rect.w, rect.h);
-      if (!row.length || worst(row.concat(item), side) <= worst(row, side)) row.push(item);
-      else { layout(row); row = [item]; }
-    }
-    if (row.length) layout(row);
-    // clamp float drift to the box
-    return out.map(r => ({ item: r.item, x: Math.max(0, r.x), y: Math.max(0, r.y), w: Math.min(r.w, w - Math.max(0, r.x)), h: Math.min(r.h, h - Math.max(0, r.y)) }));
-  }
-
   // ---- CSV ----------------------------------------------------------------------------------------------------------------------
   const YTD_COLUMNS = [
     ['Fund', r => r.name], ['Manager', r => r.manager], ['TMS bucket', r => bucketLabel(r.bucket)],
@@ -200,15 +141,13 @@
 
   // ---- tiles: the one tile component ----------------------------------------------------------------------------------------------
   /* tiles(o) -> { svg, plotted, dropped }
-     o.items     [{ id, label (short), name?, size?, dated?, taranis?, ... }]  one tile each, carries data-peer
+     o.items     [{ id, label (short), name?, dated?, taranis?, ... }]  one tile each, carries data-peer
      o.title, o.asOf
      o.colourOf(item) -> { fill, text } | fill string | null (null = grey)
      o.valueText(item) -> printed value (kept whenever the tile has room); o.subText(item) -> optional small line
      o.tipOf(item) -> hover text (<title>);  o.order(a, b) -> sort before layout
      o.groups    [{ key, label, colour? }] in order, with o.groupOf(item) -> key: one block with a header per group
      o.filterGroup  a group key: draw only that group
-     o.sizeBy    'equal' | 'size' (treemap of item.size; items without a size go to a grey strip, never sized 0)
-     o.noSizeLabel  the strip's label (default 'No AUM')
      o.highlight array | Set of ids drawn emphasised; the others are dimmed
      o.legend    [{ fill, label, stroke?, dash? }] always drawn; o.legendNote a line under it
      o.dropped   count reported back (e.g. funds without the figure) */
@@ -223,14 +162,12 @@
       if (o.filterGroup !== undefined && o.filterGroup !== null && o.filterGroup !== '') sections = sections.filter(s => s.g.key === o.filterGroup);
       sections = sections.filter(s => s.items.length);
     } else sections = [{ g: null, items }];
-    const sized = o.sizeBy === 'size' || o.sizeBy === 'aum';
-    const hasSize = (it) => isNum(it.size) && Number(it.size) > 0;
 
     let body = '', y = 30;
     // legend (always)
     const leg = (o.legend || []).slice();
     if (items.some(it => it.taranis)) leg.push({ fill: 'none', stroke: 'var(--pc-taranis, #C48500)', label: 'Taranis (gold outline)' });
-    if (items.some(it => it.dated)) leg.push({ fill: 'none', mark: '*', label: o.datedLabel || 'AUM older than the YTD month' });
+    if (items.some(it => it.dated)) leg.push({ fill: 'none', mark: '*', label: o.datedLabel || 'older figure' });
     let lx = M;
     for (const e of leg) {
       const wv = 18 + String(e.label).length * 5.6 + 14;
@@ -245,11 +182,6 @@
     if (o.legendNote) { body += '<text x="' + M + '" y="' + f1(y + 9) + '" font-size="9.5" fill="var(--ink-3, #00657B)">' + esc(o.legendNote) + '</text>'; y += 14; }
     y += 6;
 
-    // treemap scale: one money-per-pixel figure for every group, so areas compare across groups
-    const sizedAll = sections.flatMap(s => s.items.filter(hasSize));
-    const totalSize = sizedAll.reduce((a, it) => a + Number(it.size), 0);
-    const hTot = Math.max(180, Math.min(560, sizedAll.length * 22));
-    const kArea = totalSize > 0 ? (INNER * hTot) / totalSize : 0;
     const tileW = o.tileW || 116, tileH = o.tileH || 46;
     let plotted = 0, taranisRect = null;
 
@@ -291,22 +223,7 @@
           + '<tspan font-weight="400" fill="var(--ink-3, #00657B)"> (' + sec.items.length + ')</tspan></text>';
         y += 18;
       }
-      if (!sized) { y += grid(sec.items, y, tileW, tileH); }
-      else {
-        const withS = sec.items.filter(hasSize), without = sec.items.filter(it => !hasSize(it));
-        if (withS.length) {
-          const sum = withS.reduce((a, it) => a + Number(it.size), 0), hb = Math.max(4, (sum * kArea) / INNER);
-          for (const r of treemap(withS.map(it => ({ value: Number(it.size), it })), INNER, hb)) body += tile(r.item.it, M + r.x, y + r.y, r.w, r.h);
-          y += hb;
-        }
-        if (without.length) {
-          y += 4;
-          const rows = Math.ceil(without.length / Math.max(1, Math.floor(INNER / 104)));
-          body += '<rect class="py-nosize" x="' + (M - 2) + '" y="' + f1(y) + '" width="' + (INNER + 4) + '" height="' + f1(18 + rows * 36 + 2) + '" rx="4" fill="var(--paper, #F6FBFC)" stroke="var(--rule, #9FDCE9)" stroke-dasharray="4 3"/>'
-            + '<text x="' + (M + 4) + '" y="' + f1(y + 13) + '" font-size="9.5" font-weight="600" fill="var(--ink-3, #00657B)">' + esc((o.noSizeLabel || 'No AUM') + ' (' + without.length + '): not sized') + '</text>';
-          y += 18; y += grid(without, y, 104, 36) + 2;
-        }
-      }
+      y += grid(sec.items, y, tileW, tileH);
       y += 10;
     }
     if (!plotted) body += '<text x="' + M + '" y="' + f1(y + 14) + '" font-size="10.5" fill="var(--ink-2, #14131B)">' + esc(o.emptyText || 'No funds to show') + '</text>', y += 24;
@@ -329,57 +246,40 @@
     const lines = [r.name + (r.taranis ? ' (Taranis)' : '')];
     if (r.manager) lines.push('Manager: ' + r.manager);
     if (!r.taranis) lines.push('TMS bucket: ' + bucketLabel(r.bucket));
-    lines.push('YTD: ' + fmtPct(r.ytd, 2) + ' (R, reported) to ' + monthLabel(r.month));
-    if (isNum(ctx.centre) && !r.taranis && ctx.centreIsTaranis) lines.push((r.ytd - ctx.centre >= 0 ? 'Above' : 'Below') + ' Taranis by ' + fmtPct(Math.abs(r.ytd - ctx.centre), 2).replace('+', '') + ' points');
-    // 17 Dec 2026 (AUM -> YTD): the AUM line only when the tiles are sized by AUM (the one AUM control kept)
-    if (ctx.sized) lines.push('AUM: ' + (isNum(r.aum) ? '$' + fmtAum(r.aum) + (r.aumAsOf ? ' as of ' + r.aumAsOf : ', date unknown') + (r.aumDated ? ' (older than the YTD month)' : '') : 'No AUM'));
+    lines.push('YTD: ' + fmtPct(r.ytd, 1) + ' (R, reported) to ' + monthLabel(r.month));
+    if (isNum(ctx.centre) && !r.taranis && ctx.centreIsTaranis) lines.push((r.ytd - ctx.centre >= 0 ? 'Above' : 'Below') + ' Taranis by ' + fmtPct(Math.abs(r.ytd - ctx.centre), 1).replace('+', '') + ' points');
     if (r.source) lines.push('Source: ' + r.source);
     return lines.join('\n');
   }
-  /* ytdTiles({ items: ytdRows().rows, colourBy, centre, sizeBy, orderBy, taranis: { ytd, month, aum, aumAsOf, name }, title, asOf, dropped })
+  /* ytdTiles({ items: ytdRows().rows, centre, orderBy, taranis: { ytd, month, name }, title, asOf, dropped })
      -> { svg, plotted, dropped, centreUsed, note } */
   function ytdTiles(o) {
     o = o || {};
     const rows = (o.items || []).filter(r => r && isNum(r.ytd)).map(r => Object.assign({}, r, { label: shortName(r.name) }));
     const t = o.taranis;
     if (t && isNum(t.ytd)) {
-      const tm = t.month || null, am = toMonth(t.aumAsOf);
-      rows.push({ id: 'taranis', taranis: true, name: t.name || 'Taranis', label: 'Taranis', manager: t.manager || null, bucket: null, ytd: Number(t.ytd), month: tm,
-        aum: isNum(t.aum) && t.aum > 0 ? Number(t.aum) : null, aumAsOf: t.aumAsOf || null, aumDated: !!(am && tm && am < tm), source: t.source || 'Taranis (stated)' });
+      rows.push({ id: 'taranis', taranis: true, name: t.name || 'Taranis', label: 'Taranis', manager: t.manager || null, bucket: null, ytd: Number(t.ytd), month: t.month || null, source: t.source || 'Taranis (stated)' });
     }
-    const byAum = o.colourBy === 'aum', sizeAum = o.sizeBy === 'aum';
     let centreUsed = 0, note = '';
     if (o.centre === 'taranis') { if (t && isNum(t.ytd)) centreUsed = Number(t.ytd); else note = 'Taranis has no YTD, so colours are centred on 0%.'; }
     const centreIsTaranis = o.centre === 'taranis' && t && isNum(t.ytd);
     const cs = colourScale(rows.map(r => r.ytd), { centre: centreUsed, centreLabel: centreIsTaranis ? 'Taranis' : null });
-    const as = aumScale(rows.map(r => r.aum));
-    const items = rows.map(r => Object.assign(r, { size: r.aum, dated: (byAum || sizeAum) && r.aumDated }));
-    const cmp = {
-      ytd: (a, b) => b.ytd - a.ytd,
-      aum: (a, b) => (isNum(b.aum) ? b.aum : -1) - (isNum(a.aum) ? a.aum : -1) || b.ytd - a.ytd,
-      bucket: (a, b) => b.ytd - a.ytd
-    }[o.orderBy] || ((a, b) => b.ytd - a.ytd);
-    const legend = byAum
-      ? as.ticks.map(k => ({ fill: k.fill, label: k.label })).concat([{ fill: NOFILL, dash: true, label: 'No AUM' }])
-      : cs.legend;
-    const legendNote = byAum ? 'Colour: AUM (USD, log scale). Printed: YTD (R, reported).'
-      : 'Colour: YTD ' + (centreIsTaranis ? 'against Taranis (teal = above Taranis, gold = below)' : 'against 0% (teal = gain, gold = loss)')
+    const legendNote = 'Colour: YTD ' + (centreIsTaranis ? 'against Taranis (teal = above Taranis, gold = below)' : 'against 0% (teal = gain, gold = loss)')
         + '. The strongest shades start at the 5th / 95th percentiles; every tile prints its real value.';
     const res = tiles({
-      items, title: o.title || 'YTD by fund', asOf: o.asOf, order: cmp, dropped: o.dropped,
+      items: rows, title: o.title || 'YTD by fund', asOf: o.asOf, order: (a, b) => b.ytd - a.ytd, dropped: o.dropped,
       groups: o.orderBy === 'bucket' ? BUCKET_GROUPS : null, groupOf: (it) => (it.taranis ? 'taranis' : bucketKey(it.bucket)),
-      sizeBy: sizeAum ? 'size' : 'equal', noSizeLabel: 'No AUM',
-      colourOf: (it) => (byAum ? as.colour(it.aum) : cs.colour(it.ytd)),
+      colourOf: (it) => cs.colour(it.ytd),
       valueText: (it) => fmtPct(it.ytd, 1),
-      subText: (it) => (byAum || sizeAum ? (isNum(it.aum) ? '$' + fmtAum(it.aum) : 'No AUM') : monthLabel(it.month)),
-      tipOf: (it) => ytdTip(it, { centre: centreUsed, centreIsTaranis, sized: sizeAum || byAum }),
-      legend, legendNote, highlight: o.highlight, datedLabel: 'AUM older than the YTD month', emptyText: 'No fund with a YTD in this selection'
+      subText: (it) => monthLabel(it.month),
+      tipOf: (it) => ytdTip(it, { centre: centreUsed, centreIsTaranis }),
+      legend: cs.legend, legendNote, highlight: o.highlight, emptyText: 'No fund with a YTD in this selection'
     });
     return Object.assign(res, { centreUsed, note });
   }
 
   // ---- browser: the Overview card ------------------------------------------------------------------------------------------------
-  const ST = { n: 5, buckets: [], same: null, colourBy: 'ytd', centre: 'zero', sizeBy: 'equal', orderBy: 'ytd' };
+  const ST = { n: 5, buckets: [], same: null, centre: 'zero', orderBy: 'ytd' };
   const CSS = '.py-card{display:flex;flex-direction:column;gap:10px;min-width:0}.py-card h3,.py-card h4{margin:0}.py-h4{font-size:12px;font-weight:650;color:var(--ink)}'
     + '.py-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:11px;color:var(--ink-2)}.py-ctl-l{font-weight:600;color:var(--ink-3);margin-right:4px}'
     + '.py-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--card)}.py-seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:11px;padding:4px 10px;cursor:pointer;min-height:28px}'
@@ -410,14 +310,13 @@
     clear(host); host.classList.add('py-card');
     const D = A.data() || {}, peers = list || D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
     const tMonth = toMonth(D.bench && D.bench.period) || null;
-    const aumOf = A.aumOf || defaultAumOf;
-    const base = ytdRows(peers, { buckets: ST.buckets, aumOf });
+    const base = ytdRows(peers, { buckets: ST.buckets });
     const months = new Set(base.rows.map(r => r.month || '?'));
     const differ = months.size > 1 || (months.size === 1 && tMonth && !months.has(tMonth));
     const sameOn = !!tMonth && (ST.same === null ? differ : ST.same);
-    const res = sameOn ? ytdRows(peers, { buckets: ST.buckets, sameMonth: tMonth, aumOf }) : base;
+    const res = sameOn ? ytdRows(peers, { buckets: ST.buckets, sameMonth: tMonth }) : base;
     const rows = res.rows, n = Math.min(ST.n, rows.length);
-    const taranisT = { name: 'Taranis', ytd: tv.ytd, month: tMonth, aum: isNum(tv.aum) ? tv.aum : null, aumAsOf: tb.aum_as_of || null, source: tb.ytd_basis ? 'Taranis, ' + tb.ytd_basis : 'Taranis (stated)' };
+    const taranisT = { name: 'Taranis', ytd: tv.ytd, month: tMonth, source: tb.ytd_basis ? 'Taranis, ' + tb.ytd_basis : 'Taranis (stated)' };
 
     const seg = (label, key, opts, onPick) => el('span', { class: 'py-ctlg' }, el('span', { class: 'py-ctl-l' }, label),
       el('span', { class: 'py-seg', role: 'group', 'aria-label': label }, opts.map(([v, l, dis, why]) => el('button', { type: 'button', 'aria-pressed': String(ST[key] === v),
@@ -456,7 +355,7 @@
 
     const st = taranisStanding(tv.ytd, rows);
     const tLine = el('p', { class: 'py-taranis' }, st
-      ? ['Taranis: ', el('b', null, st.rank + ' of ' + st.of), ', ' + ordinal(st.percentile) + ' percentile, YTD ', el('b', null, fmtPct(tv.ytd, 2)), ' to ' + monthLabel(tMonth)
+      ? ['Taranis: ', el('b', null, st.rank + ' of ' + st.of), ', ' + ordinal(st.percentile) + ' percentile, YTD ', el('b', null, fmtPct(tv.ytd, 1)), ' to ' + monthLabel(tMonth)
         + (sameOn ? '' : ' (against YTDs to different months: indicative)') + '.']
       : ['Taranis: not ranked. ' + standingWhy(tv.ytd, rows)]);
 
@@ -474,19 +373,14 @@
 
     // heatmap
     const tByYtd = isNum(tv.ytd);
-    // 17 Dec 2026 (AUM -> YTD): "Colour by AUM" and "Order by AUM" are gone (colour and order by YTD remain); "Size by AUM" is kept:
-    // tile area has no YTD meaning (a return can be negative), so it stays for the user to confirm
-    if (ST.colourBy !== 'ytd') ST.colourBy = 'ytd';
-    if (ST.orderBy === 'aum') ST.orderBy = 'ytd';
+    // 20 Dec 2026: no AUM control left here ("Size by AUM" was the last one): every tile has one size, colour and order say the YTD
     heat.append(el('h4', { class: 'py-h4' }, 'YTD heatmap'),
       el('div', { class: 'py-ctl' },
         seg('Centre on', 'centre', [['zero', '0%'], ['taranis', 'Taranis', !tByYtd, tByYtd ? null : 'Taranis has no YTD']]),
-        seg('Size by', 'sizeBy', [['equal', 'Equal'], ['aum', 'AUM']]),
         seg('Order by', 'orderBy', [['ytd', 'YTD'], ['bucket', 'Bucket']])));
-    const chart = ytdTiles({ items: rows, colourBy: ST.colourBy, centre: ST.centre, sizeBy: ST.sizeBy, orderBy: ST.orderBy, taranis: taranisT,
+    const chart = ytdTiles({ items: rows, centre: ST.centre, orderBy: ST.orderBy, taranis: taranisT,
       title: 'YTD by fund' + (sameOn ? ', to ' + monthLabel(tMonth) : ', reporting months differ'), asOf: tMonth ? monthLabel(tMonth) : null, dropped: res.noYtd.length });
     const notes = [chart.note, sameOn && res.leftOut.length ? res.leftOut.length + ' with a YTD to another month left out.' : '',
-      ST.sizeBy === 'aum' ? 'Tile area is proportional to AUM; funds without AUM are in the grey strip, not sized.' : '',
       'Click a tile to open the fund.'].filter(Boolean).join(' ');
     heat.appendChild(A.chartBox('YTD heatmap', chart, notes));
     // 18 Dec 2026: the two lists in one order (TMS bucket, then funds with November and Sep–Nov before funds missing one, then
@@ -506,13 +400,13 @@
     heat.appendChild(el('details', { class: 'py-details' }, el('summary', null, 'No YTD (' + res.noYtd.length + ')'),
       res.noYtd.length ? fundList(res.noYtd, (p) => [p.nov, p.sep_nov], (p) => 'No YTD reported · ' + figs(p)) : el('p', { class: 'py-note' }, 'Every fund in this selection has a YTD.')));
     heat.appendChild(el('div', { class: 'py-foot' }, el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
-      const csvRows = (tByYtd ? [Object.assign({}, taranisT, { aumAsOf: taranisT.aumAsOf, bucket: null, manager: null })] : []).concat(rows);
+      const csvRows = (tByYtd ? [Object.assign({}, taranisT, { bucket: null, manager: null })] : []).concat(rows);
       const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + toCsv(csvRows)], { type: 'text/csv;charset=utf-8' })), download: 'peers-ytd' + (sameOn ? '-' + tMonth : '') + '.csv' });
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } }, 'Export CSV'), el('span', { class: 'py-note' }, 'The funds in this view' + (tByYtd ? ' and Taranis' : '') + ', with the hover columns.')));
     return host;
   }
 
-  return { ytdRows, leftOutSummary, taranisStanding, standingWhy, colourScale, aumScale, treemap, toCsv, csvCell, YTD_COLUMNS, tiles, ytdTiles, ytdTip,
+  return { ytdRows, leftOutSummary, taranisStanding, standingWhy, colourScale, toCsv, csvCell, YTD_COLUMNS, tiles, ytdTiles, ytdTip,
     fmtPct, fmtAum, shortName, bucketKey, bucketLabel, renderYtdCard, state: ST, CSS };
 });

@@ -242,7 +242,7 @@
   // ===================================================================================================== browser rendering
   const svgEsc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fmt = (v, d) => { const P = getCore(); return P && P.fmtPct ? P.fmtPct(v, d === undefined ? 2 : d) : (isNum(v) ? (Number(v) * 100).toFixed(d === undefined ? 2 : d) + '%' : 'n/a'); };
-  const fmtPp = (pp) => (isNum(pp) ? (pp > 0 ? '+' : pp < 0 ? '−' : '') + Math.abs(pp).toFixed(2) + ' pp' : 'n/a');
+  const fmtPp = (pp, d) => { if (!isNum(pp)) return 'n/a'; const t = Math.abs(pp).toFixed(d === undefined ? 2 : d); return (Number(t) === 0 ? '' : pp > 0 ? '+' : '−') + t + ' pp'; };   // YTD: 1 decimal (20 Dec 2026)
   function infoTip(label, lines, cls) {
     const id = 'pov-tip-' + Math.random().toString(36).slice(2, 9);
     return el('span', { class: 'pov-info ' + (cls || '') },
@@ -466,10 +466,10 @@
     const series = [['Index', 'idx', cur.nov, cur.ytd], ['Taranis', 'tar', tv.nov, tYtd], ['Peer median', 'med', medNov, medYtd]];
     host.appendChild(barsSvg(series, ['November', 'YTD to ' + monthLabel(month)]));
     const d1 = (a, b) => (isNum(a) && isNum(b) ? (Number(a) - Number(b)) * 100 : null);
-    const ahead = (pp) => (pp === null ? el('span', { class: 'pov-na' }, 'n/a') : el('span', { class: 'pov-delta ' + (pp > 0 ? 'up' : pp < 0 ? 'down' : '') }, (pp > 0 ? '▲ ' : pp < 0 ? '▼ ' : '') + fmtPp(pp)));
+    const ahead = (pp, d) => (pp === null ? el('span', { class: 'pov-na' }, 'n/a') : el('span', { class: 'pov-delta ' + (pp > 0 ? 'up' : pp < 0 ? 'down' : '') }, (pp > 0 ? '▲ ' : pp < 0 ? '▼ ' : '') + fmtPp(pp, d)));
     host.appendChild(el('div', { class: 'pov-ivs' },
       el('div', null, el('span', { class: 'pov-k' }, 'Taranis vs index, November'), ahead(d1(tv.nov, cur.nov))),
-      el('div', null, el('span', { class: 'pov-k' }, 'Taranis vs index, YTD'), tMonth === month ? ahead(d1(tv.ytd, cur.ytd)) : el('span', { class: 'pov-na', title: 'Taranis\'s YTD runs to ' + monthLabel(tMonth) }, 'different month')),
+      el('div', null, el('span', { class: 'pov-k' }, 'Taranis vs index, YTD'), tMonth === month ? ahead(d1(tv.ytd, cur.ytd), 1) : el('span', { class: 'pov-na', title: 'Taranis\'s YTD runs to ' + monthLabel(tMonth) }, 'different month')),
       el('div', null, el('span', { class: 'pov-k' }, 'Funds ahead of the index, November'), el('b', null, res.nov.ahead + ' of ' + res.nov.n)),
       el('div', null, el('span', { class: 'pov-k' }, 'Funds ahead of the index, YTD'), el('b', null, res.ytd.ahead + ' of ' + res.ytd.n))));
     // every fund against the index
@@ -485,7 +485,7 @@
         el('td', null, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.p.id) }, r.p.name)),
         el('td', null, A.bucketChip(r.p.bucket)),
         el('td', { class: 'num' }, isNum(r.nov) ? fmt(r.nov) : naWhy(r, 'nov')), el('td', { class: 'num' }, ahead(r.dNov)),
-        el('td', { class: 'num' }, isNum(r.ytd) ? fmt(r.ytd) : naWhy(r, 'ytd')), el('td', { class: 'num' }, ahead(r.dYtd)))))).flat()));
+        el('td', { class: 'num' }, isNum(r.ytd) ? fmt(r.ytd, 1) : naWhy(r, 'ytd')), el('td', { class: 'num' }, ahead(r.dYtd, 1)))))).flat()));
     host.appendChild(el('details', { class: 'pov-idet' }, el('summary', null, 'Each fund against the index (' + rows.length + ')'), A.scrollTable ? A.scrollTable(tbl) : tbl,
       el('p', { class: 'pov-muted' }, res.noFigure.length + ' without a November or same-month YTD figure; ' + res.ytdOther.length + ' with a YTD to another month (not compared on YTD).')));
     host.appendChild(el('p', { class: 'pov-src' }, 'Source: ' + (cur.source || cur.provider || 'With Intelligence') + (cur.notes ? ' · ' + cur.notes : '')));
@@ -497,18 +497,18 @@
     const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 0.01;
     const H = measures.length * (series.length * rowH + gap + 16) + 6;
     const x = (v) => L + ((v - lo) / span) * (W - L - R);
-    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="pov-bars" role="img" aria-label="' + svgEsc(series.map(s => s[0] + ': November ' + fmt(s[2]) + ', YTD ' + fmt(s[3])).join('; ')) + '">';
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="pov-bars" role="img" aria-label="' + svgEsc(series.map(s => s[0] + ': November ' + fmt(s[2]) + ', YTD ' + fmt(s[3], 1)).join('; ')) + '">';
     let yy = 4;
     measures.forEach((mName, mi) => {
       svg += '<text class="pov-bm" x="0" y="' + (yy + 11) + '">' + svgEsc(mName) + '</text>'; yy += 16;
       const top = yy;
       series.forEach((s) => {
-        const v = s[2 + mi];
+        const v = s[2 + mi], dec = mi === 1 ? 1 : 2;   // the second measure is the YTD
         svg += '<text class="pov-bl" x="' + (L - 6) + '" y="' + (yy + 12.5) + '" text-anchor="end">' + svgEsc(s[0]) + '</text>';
         if (isNum(v)) {
           const a = x(Math.min(0, v)), b = x(Math.max(0, v));
-          svg += '<rect class="pov-b pov-b-' + s[1] + '" x="' + a.toFixed(1) + '" y="' + (yy + 3) + '" width="' + Math.max(1.5, b - a).toFixed(1) + '" height="' + (rowH - 5) + '" rx="2"><title>' + svgEsc(s[0] + ', ' + mName + ': ' + fmt(v)) + '</title></rect>'
-            + '<text class="pov-bv" x="' + (x(Math.max(0, v)) + 5).toFixed(1) + '" y="' + (yy + 12.5) + '">' + svgEsc(fmt(v)) + '</text>';
+          svg += '<rect class="pov-b pov-b-' + s[1] + '" x="' + a.toFixed(1) + '" y="' + (yy + 3) + '" width="' + Math.max(1.5, b - a).toFixed(1) + '" height="' + (rowH - 5) + '" rx="2"><title>' + svgEsc(s[0] + ', ' + mName + ': ' + fmt(v, dec)) + '</title></rect>'
+            + '<text class="pov-bv" x="' + (x(Math.max(0, v)) + 5).toFixed(1) + '" y="' + (yy + 12.5) + '">' + svgEsc(fmt(v, dec)) + '</text>';
         } else svg += '<text class="pov-bv pov-bna" x="' + (x(0) + 5).toFixed(1) + '" y="' + (yy + 12.5) + '">n/a</text>';
         yy += rowH;
       });

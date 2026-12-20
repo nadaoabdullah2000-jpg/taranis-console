@@ -134,7 +134,7 @@
     return Y().tiles({
       items, title: o.title || 'AUM by fund', asOf: o.asOf, dropped: o.dropped,
       order: (a, b) => b.aum - a.aum || String(a.name).localeCompare(String(b.name)),
-      groups, groupOf: (it) => it.band, filterGroup: o.band || null, sizeBy: 'equal', tileW: o.tileW || 66, tileH: o.tileH || 34,
+      groups, groupOf: (it) => it.band, filterGroup: o.band || null, tileW: o.tileW || 66, tileH: o.tileH || 34,
       colourOf: (it) => ({ fill: BAND[it.band].colour, text: BAND[it.band].text }),
       valueText: (it) => fmtAum(it.aum), tipOf: aumTip, highlight: o.highlight,
       legend: [], legendNote: 'Colour: AUM band (the card is the legend). Equal tiles, largest AUM first. Printed: AUM in USD (R, reported).',
@@ -315,7 +315,7 @@
     return Y().tiles({
       items, title: o.title || 'YTD by fund', asOf: o.asOf, dropped: o.dropped,
       order: (a, b) => b.ytd - a.ytd || String(a.name).localeCompare(String(b.name)),
-      groups, groupOf: (it) => it.band, filterGroup: o.band || null, sizeBy: 'equal', tileW: o.tileW || 62, tileH: o.tileH || 32,
+      groups, groupOf: (it) => it.band, filterGroup: o.band || null, tileW: o.tileW || 62, tileH: o.tileH || 32,
       colourOf: (it) => ({ fill: YBAND[it.band].colour, text: YBAND[it.band].text }),
       valueText: (it) => fmtYtd(it.ytd), tipOf: (it) => (Y().ytdTip ? Y().ytdTip(it, {}) : it.name), highlight: o.highlight,
       legend: [], legendNote: 'Colour: YTD band (the card is the legend). Equal tiles, best YTD first. Printed: YTD (R, reported).',

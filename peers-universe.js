@@ -2,12 +2,12 @@
    given and never changes stored data. Each card has a small "View" switch (segmented buttons, aria-pressed) with only the
    views that suit its data; the choice is kept in ST, so a redraw keeps it.
    Cards: Mix by TMS bucket, Vehicle, Strategy (With Intelligence), Geography, YTD bands, YTD against Taranis (17 Dec 2026: were Size bands and AUM against Taranis),
-   AUM against performance, Data stored.
+   Data stored (20 Dec 2026: "AUM against performance" was removed; AUM is only a coverage row here).
    Rules: a donut is drawn only for parts of one whole (each fund counted once; printed percentages add to exactly 100%, by
    largest remainder); a missing value is "Not available", never 0 and never dropped; orange is Taranis's colour only
    (var(--pc-taranis)), so no slice or category uses an orange or amber hue.
    Geography is grouped for display through GEO_MAP (edit it to assign a value); the stored `geo` text is unchanged.
-   Pure builders (donut, sizeColumns, aumDots, coverageBars, geography, slices) run in node for the tests;
+   Pure builders (donut, sizeColumns, coverageBars, geography, slices) run in node for the tests;
    renderUniverse(host, ctx) draws the section in the browser (see ctx below). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -27,7 +27,6 @@
   const fmtAum = (m) => (!isNum(m) ? 'n/a' : Y().fmtAum ? Y().fmtAum(m) : Number(m) >= 1000 ? (Number(m) / 1000).toFixed(1) + 'bn' : Number(m).toFixed(0) + 'm');
   // the fund's own AUM (PeersCore.fundAum, 16 Dec 2026): WI fund AUM, else TMS AUM at level "Fund"; firm AUM never
   const defaultAumOf = (p) => { p = p || {}; if (isNum(p.aum_wi)) return Number(p.aum_wi); return isNum(p.aum_tms) && /^fund$/i.test(String(p.aum_tms_level || '').trim()) ? Number(p.aum_tms) : null; };
-  const aumDateSrc = (p) => (isNum(p.aum_wi) ? [p.aum_wi_as_of, 'With Intelligence'] : isNum(defaultAumOf(p)) ? [p.aum_as_of, 'TMS'] : [null, null]);
 
   // ---- colours: theme variables (pu-css), light fallbacks for export. No orange / amber: that is Taranis's. ---------------
   const PALETTE = ['var(--pu-c1, #00A1C4)', 'var(--pu-c2, #C48500)', 'var(--pu-c3, #00657B)', 'var(--pu-c4, #DAB360)', 'var(--pu-c5, #9FDCE9)', 'var(--pu-c6, #936400)', 'var(--pu-c7, #14131B)'];
@@ -289,61 +288,6 @@
     return { svg: frame(W, H, title, sub, body, narrow), plotted: total, dropped: 0, cols, taranisBand: tBand };
   }
 
-  /* ---- AUM against Taranis: ranked dot plot on a log scale --------------------------------------------------------------------
-     aumDots({ rows: [{ id, name, aum }], taranis: { aum, label }, median, limit, title, subtitle, narrow })
-     -> { svg, plotted, dropped, hidden, items }. Largest first; the top `limit` funds plus Taranis wherever it falls (a row says
-     how many funds sit between); AUM <= 0 or missing cannot sit on a log scale and is counted as dropped. */
-  function aumDots(o) {
-    o = o || {};
-    const narrow = !!o.narrow, W = narrow ? 400 : 720, title = o.title || 'AUM: Taranis and the largest funds', sub = o.subtitle || '';
-    const all = (o.rows || []).filter(r => isNum(r.aum) && Number(r.aum) > 0).map(r => ({ id: r.id, label: r.name || r.id, v: Number(r.aum) }));
-    const dropped = (o.rows || []).length - all.length;
-    const t = o.taranis && isNum(o.taranis.aum) && Number(o.taranis.aum) > 0 ? { id: 'taranis', label: o.taranis.label || 'Taranis', v: Number(o.taranis.aum), taranis: true } : null;
-    const list = all.concat(t ? [t] : []).sort((a, b) => b.v - a.v || (a.taranis ? -1 : 0));
-    if (!list.length) return { svg: emptySvg(W, title, sub, 'No AUM figures to plot', narrow), plotted: 0, dropped, hidden: 0, items: [] };
-    const limit = o.limit || 0, items = [];
-    let hidden = 0;
-    if (limit && all.length > limit) {
-      let peersSeen = 0, skipped = 0;
-      for (const it of list) {
-        const keep = it.taranis || peersSeen < limit;
-        if (!it.taranis) peersSeen++;
-        if (keep) { if (skipped) items.push({ gap: true, label: skipped + ' more fund' + (skipped === 1 ? '' : 's') }); skipped = 0; items.push(it); }
-        else { skipped++; hidden++; }
-      }
-      if (skipped) items.push({ gap: true, label: skipped + ' smaller fund' + (skipped === 1 ? '' : 's') });
-    } else items.push(...list);
-    const vals = list.map(i => i.v).concat(isNum(o.median) && o.median > 0 ? [Number(o.median)] : []);
-    let lo = Math.floor(Math.log10(Math.min(...vals))), hi = Math.ceil(Math.log10(Math.max(...vals)));
-    if (hi === lo) hi = lo + 1;
-    const top = headH(narrow, sub) + 10, rowH = 22, LW = narrow ? 128 : 200, x0 = 16 + LW + 10, x1 = W - (narrow ? 52 : 70);
-    const X = (v) => x0 + (Math.log10(v) - lo) / (hi - lo) * (x1 - x0);
-    const H = top + items.length * rowH + 52, base = top + items.length * rowH + 4;
-    let body = '';
-    const tks = [];
-    for (let e = lo; e <= hi; e++) { tks.push(Math.pow(10, e)); if (hi - lo <= 2 && e < hi) tks.push(2 * Math.pow(10, e), 5 * Math.pow(10, e)); }
-    for (const v of tks) body += '<line x1="' + X(v).toFixed(1) + '" x2="' + X(v).toFixed(1) + '" y1="' + top + '" y2="' + base + '" stroke="var(--rule-2, #F6FBFC)"/>'
-      + '<text x="' + X(v).toFixed(1) + '" y="' + (base + 14) + '" font-size="9.5" text-anchor="middle" fill="' + INK3 + '">' + esc(fmtAum(v)) + '</text>';
-    items.forEach((it, i) => {
-      const y = top + i * rowH + rowH / 2;
-      if (it.gap) { body += '<text x="' + (16 + LW) + '" y="' + (y + 4) + '" font-size="10" text-anchor="end" font-style="italic" fill="' + INK3 + '">⋯ ' + esc(it.label) + '</text>'; return; }
-      const cx = X(it.v), lab = clip(it.label, narrow ? 20 : 32);
-      body += '<g class="pc-mark' + (it.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(it.id) + '" tabindex="0">'
-        + '<line x1="' + x0 + '" x2="' + cx.toFixed(1) + '" y1="' + y + '" y2="' + y + '" stroke="' + RULE + '" stroke-dasharray="2 3"/>'
-        + '<text x="' + (16 + LW) + '" y="' + (y + 4) + '" font-size="10.5" text-anchor="end" fill="' + (it.taranis ? TARANIS_TXT : INK2) + '"' + (it.taranis ? ' font-weight="700"' : '') + '>' + esc(lab) + '</text>'
-        + '<circle cx="' + cx.toFixed(1) + '" cy="' + y + '" r="' + (it.taranis ? 7 : 5) + '" fill="' + (it.taranis ? TARANIS : PALETTE[0]) + '"' + (it.taranis ? ' stroke="' + INK + '" stroke-width="1.5"' : '') + '/>'
-        + '<text x="' + (cx + 10).toFixed(1) + '" y="' + (y + 4) + '" font-size="10" fill="' + (it.taranis ? TARANIS_TXT : INK3) + '"' + (it.taranis ? ' font-weight="700"' : '') + '>' + esc(fmtAum(it.v)) + '</text>'
-        + '<title>' + esc(it.label + (it.taranis ? ' (benchmark)' : '') + ': AUM ' + fmtAum(it.v)) + '</title></g>';
-    });
-    if (isNum(o.median) && o.median > 0) {
-      const xm = X(Number(o.median));
-      body += '<g class="pu-median"><line x1="' + xm.toFixed(1) + '" x2="' + xm.toFixed(1) + '" y1="' + (top - 4) + '" y2="' + base + '" stroke="' + INK2 + '" stroke-dasharray="5 3"/>'
-        + '<text x="' + xm.toFixed(1) + '" y="' + (base + 28) + '" font-size="10" text-anchor="middle" fill="' + INK2 + '">Median ' + esc(fmtAum(o.median)) + '</text><title>Median AUM of the universe: ' + esc(fmtAum(o.median)) + '</title></g>';
-    }
-    body += '<text x="' + ((x0 + x1) / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="10" text-anchor="middle" fill="' + INK3 + '">AUM (USD, log scale)</text>';
-    return { svg: frame(W, H, title, sub, body, narrow), plotted: items.filter(i => !i.gap).length + hidden, dropped, hidden, items };
-  }
-
   /* ---- data stored: one 100% bar per field (has / missing), sorted by coverage ---------------------------------------------------
      coverageBars({ rows, fields: [{ key, label } | { label, test }], title, subtitle, narrow }) -> { svg, plotted, dropped, fields } */
   function coverageBars(o) {
@@ -395,7 +339,6 @@
     + '.pu-seg button+button{border-left:1px solid var(--rule)}.pu-seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--ink-2) 15%,var(--card));color:var(--ink);font-weight:650}'
     + '.pu-root button:focus-visible,.pu-root [tabindex]:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}'
     + '.pu-svg .pu-slice,.pu-svg .pu-leg,.pu-svg .pu-col{cursor:default}.pu-svg .pu-slice path{transition:opacity .12s}.pu-svg.pu-hl .pu-slice:not(.on) path{opacity:.35}.pu-svg .pu-leg.on text{font-weight:700}'
-    + '.pu-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;margin:0 0 8px}'
     + '.pu-tbl{font-size:11px;width:100%;border-collapse:collapse}.pu-tbl th,.pu-tbl td{padding:5px 8px;border-bottom:1px solid var(--rule-2,var(--rule));text-align:left;vertical-align:top}'
     + '.pu-tbl td.num,.pu-tbl th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.pu-tbl tfoot td,.pu-tbl tfoot th{font-weight:700;border-bottom:0}'
     + '.pu-tbl .pu-mem{display:block;font-size:10.5px;color:var(--ink-3);font-weight:400;max-width:60ch}.pu-tbl tr.pu-t th,.pu-tbl tr.pu-t td{color:var(--pc-taranis-text, #936400);font-weight:700}'
@@ -475,25 +418,18 @@
        rows         the universe rows (Taranis excluded)
        bucketWords  e.g. 'High + Medium' (subtitles)
        asAt         text for "As at" (e.g. 'November 2026')
-       taranis      { aum, aumAsOf }
-       cmpIds       ids in the comparison (the AUM card shows them instead of the largest funds when there are any)
+       taranis      { ytd, month }
+       cmpIds       ids in the comparison (the "YTD against Taranis" card shows them instead of the best and worst funds)
        hasMonths    (row) -> true when monthly returns are stored
-       perf         { label, valueOf(row) -> decimal | null, taranis (decimal | null), controls() -> Node (period + measure) }
        fmtPct       (decimal) -> text, optional */
   function renderUniverse(host, ctx) {
     injectCss();
     ctx = ctx || {};
     const A = ctx.A || {}, aumOf = ctx.aumOf || A.aumOf || defaultAumOf, rows = (ctx.rows || []).map(p => Object.assign({}, p, { _aum: aumOf(p) }));
     const N = rows.length, words = ctx.bucketWords || 'All peers', sub = words + ' · ' + plural(N, 'fund'), asAt = ctx.asAt || null;
-    const t = ctx.taranis || {}, tAum = isNum(t.aum) ? Number(t.aum) : null;
+    const t = ctx.taranis || {};
     const fp = ctx.fmtPct || Y().fmtPct || ((v) => (isNum(v) ? (v * 100).toFixed(1) + '%' : 'N/A'));
-    const aums = rows.map(p => p._aum).filter(isNum).map(Number), med = AUM().median ? AUM().median(aums) : null;
-    const dates = rows.filter(p => isNum(p._aum)).map(p => aumDateSrc(p)[0]).filter(Boolean).map(String).sort();
-    const firmOnly = rows.filter(p => !isNum(p._aum) && isNum(p.aum_tms) && /^firm/i.test(String(p.aum_tms_level || ''))).length;
-    const aumDates = dates.length ? 'AUM dates run from ' + dates[0] + ' to ' + dates[dates.length - 1] + '; each fund has one dated figure, no history.' : 'No AUM date stored.';
-    const firmNote = firmOnly ? ' ' + plural(firmOnly, 'fund') + (firmOnly === 1 ? ' shows' : ' show') + ' only firm AUM and ' + (firmOnly === 1 ? 'is' : 'are') + ' left out: firm assets are not the fund\'s size.' : '';
     const SRC_WI = 'With Intelligence fund profiles and the TMS peer list, as stored in the Taranis Console';
-    const SRC_AUM = 'AUM: the fund\'s own AUM, from With Intelligence or the TMS figure stated at fund level (USD millions, reported); firm AUM is left out';
     // 17 Dec 2026 (AUM -> YTD): the key figures, the bands card and the "against Taranis" card use each fund's YTD as reported (R)
     const tYtd = isNum(t.ytd) ? Number(t.ytd) : null, tMonth = t.month || null;
     const ytds = rows.map(p => p.ytd).filter(isNum).map(Number), ymed = AUM().median ? AUM().median(ytds) : null;
@@ -600,20 +536,6 @@
         note: 'Click a bar to open the fund.', foot };
     } });
 
-    // AUM against performance (the measure and period come from the Analytics tab)
-    if (ctx.perf && typeof ctx.perf.valueOf === 'function' && C().scatter) {
-      const pf = ctx.perf, label = pf.label || 'Return';
-      card({ key: 'perf', title: 'AUM against performance', wide: true, views: [], build: () => {
-        const pts = rows.map(p => { const y = pf.valueOf(p); return Object.assign({}, p, { _y: isNum(y) ? Number(y) : null, _tip: [p.name, 'TMS bucket: ' + (p.bucket || 'Not classified'), 'AUM: ' + fmtAum(p._aum), label + ': ' + fp(y)].join('\n') }); });
-        const both = pts.filter(p => isNum(p._aum) && p._aum > 0 && isNum(p._y)).length;
-        return { before: pf.controls ? mk('div', { class: 'pu-ctl' }, pf.controls()) : null,
-          chart: C().scatter({ rows: pts, xKey: '_aum', yKey: '_y', idKey: 'id', labelKey: 'name', colorKey: 'bucket', logX: true, xFmt: 'm', tipKey: '_tip',
-            taranis: { label: 'Taranis', x: tAum, y: pf.taranis, tip: 'Taranis (benchmark)\nAUM: ' + fmtAum(tAum) + '\n' + label + ': ' + fp(pf.taranis) }, title: 'AUM against ' + label + ' (log scale)', asOf: asAt, xLabel: 'AUM (USD m, log scale)', yLabel: label + ' (%)' }),
-          note: both + ' of ' + N + ' funds have both figures. Click a point to open the fund.',
-          foot: { asAt, notes: [SRC_AUM + '. ' + aumDates + firmNote, 'Colour = TMS bucket (faint: not classified). Returns: C = calculated from stored monthly returns, R = reported for exactly this period; anything else is left out.'], source: 'Returns as stored in the Taranis Console (With Intelligence, fund documents, TMS); ' + SRC_AUM, taranis: true } };
-      } });
-    }
-
     // data stored
     card({ key: 'cov', title: 'Data stored', views: [], build: (v, narrow) => ({
       chart: coverageBars({ rows, narrow, title: 'What is stored', subtitle: sub, fields: [{ key: 'nov', label: 'November' }, { key: 'ytd', label: 'YTD' }, { key: 'r2025', label: '2025' }, { key: 'ann3y', label: '3Y annualised' },
@@ -624,5 +546,5 @@
   }
 
   return { GEO_MAP, GEO_ORDER, geoOf, geography, geoValueCounts, normGeo, largestRemainder, slicesOf, bucketSlices, vehicleSlices, strategySlices,
-    donut, sizeColumns, aumDots, coverageBars, wrap, PALETTE, state: ST, CSS, renderUniverse };
+    donut, sizeColumns, coverageBars, wrap, PALETTE, state: ST, CSS, renderUniverse };
 });

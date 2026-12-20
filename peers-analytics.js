@@ -2,7 +2,7 @@
    It uses the page's own data, filters, fund profiles and comparison list (window.PeersPage.api): nothing here is a separate
    dashboard, and nothing here writes to the database.
    Sections: Distribution (percentiles and quartiles), Risk and return, Drawdowns, Monthly returns (heatmap), Leaderboard,
-   Peer universe (AUM and characteristics). Every figure is marked R (reported by the source, with its date and basis) or
+   Peer universe (characteristics and YTD). Every figure is marked R (reported by the source, with its date and basis) or
    C (calculated here from stored monthly returns, peers-stats.js). A figure that cannot be had is "N/A" with the reason;
    a missing month is never read as 0, and periods are only compared when they are the same (or the difference is said). */
 (function () {
@@ -17,7 +17,7 @@
   const fr = (v) => (S.isNum(v) ? Number(v).toFixed(2) : NA);                                      // ratio (Sharpe)
   const monthName = (p) => A.monthName(p);
   const cnt = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
-  const AV = { rf: 0, sameYtd: true, sort: { k: 'ptot', dir: 'desc' }, leadAll: false, heatAll: false, distKey: 'ptot', univKey: 'ptot', riskMode: null };
+  const AV = { rf: 0, sameYtd: true, sort: { k: 'ptot', dir: 'desc' }, leadAll: false, heatAll: false, distKey: 'ptot', riskMode: null };
 
   // ---- data -------------------------------------------------------------------------------------------------------------
   const monthsOf = (id) => (id === 'taranis' ? S.series(A.taranis().months) : S.series(D().months && D().months.get(id)));
@@ -56,7 +56,7 @@
     return out;
   }
   const bucketWords = () => { const b = F().bucket || []; return b.length ? b.map(x => (x === 'n/a' ? 'Not classified' : x)).join(' + ') : 'All peers'; };
-  const OTHER_F = [['src', 'source'], ['grp', 'WI group'], ['style', 'style'], ['veh', 'vehicle'], ['geo', 'geography'], ['liq', 'liquidity'], ['level', 'AUM level'], ['badge', 'data quality'], ['issue', 'data issue']];
+  const OTHER_F = [['src', 'source'], ['grp', 'WI group'], ['style', 'style'], ['veh', 'vehicle'], ['geo', 'geography'], ['liq', 'liquidity'], ['badge', 'data quality'], ['issue', 'data issue']];
   function otherFilters() {
     const f = F(), out = OTHER_F.filter(([k]) => (f[k] || []).length).map(([k, w]) => w + ': ' + f[k].join(', '));
     if (f.ytd && (S.isNum(f.ytd.min) || S.isNum(f.ytd.max))) out.push('YTD range');
@@ -272,7 +272,7 @@
     const n = (k) => all.filter(p => S.isNum(p[k])).length;
     const ytdPeriods = new Map(); for (const p of all) if (S.isNum(p.ytd)) { const m = S.figurePeriod(p, 'ytd') || 'no date'; ytdPeriods.set(m, (ytdPeriods.get(m) || 0) + 1); }
     const cover = el('div', { class: 'pa-cover' },
-      el('div', null, el('b', null, 'Taranis'), ': ', Tm.length ? cnt(Tm.length, 'monthly return') + ' stored (' + monthName(Tm[0].period) + ' to ' + monthName(Tm[Tm.length - 1].period) + ')' : 'no monthly returns stored yet', '; official YTD ', el('b', null, fp(o.ytd, 2)), o.basis ? ' (' + o.basis + ')' : ''),
+      el('div', null, el('b', null, 'Taranis'), ': ', Tm.length ? cnt(Tm.length, 'monthly return') + ' stored (' + monthName(Tm[0].period) + ' to ' + monthName(Tm[Tm.length - 1].period) + ')' : 'no monthly returns stored yet', '; official YTD ', el('b', null, fp(o.ytd)), o.basis ? ' (' + o.basis + ')' : ''),
       el('div', null, el('b', null, 'Peers with monthly returns'), ': ' + wm.length + ' of ' + all.length + (wm.length ? '' : '. Cumulative curves, volatility, Sharpe, drawdown paths and the heatmap fill in as monthly returns are imported (Import tab).')),
       el('div', null, el('b', null, 'Reported figures'), ': November ' + n('nov') + ', Sep–Nov ' + n('sep_nov') + ', YTD ' + n('ytd') + ', 2025 ' + n('r2025') + ', 3Y annualised ' + n('ann3y') + ', max drawdown ' + n('max_dd') + ', 1 year ' + n('return_1y') + ', since inception ' + n('since_inception') + ', volatility ' + n('vol_ann') + ' of ' + all.length + '.'),
       el('div', null, el('b', null, 'YTD reporting dates'), ': ' + [...ytdPeriods.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([m, c]) => (m === 'no date' ? 'no date' : monthName(m)) + ' ' + c).join(' · ') + '. Latest data: ' + (latestMonth() ? monthName(latestMonth()) : NA) + '.'));
@@ -285,7 +285,7 @@
         el('li', null, 'Drawdown: the fall of the compounded value from its highest point so far. Duration: months from the peak to the lowest point; recovery: months from the lowest point back to the peak.'),
         el('li', null, 'Percentiles interpolate between ranked values. The percentile of 100 is the best: highest return, smallest drawdown, lowest volatility. Quartile 1 is the top quarter.'),
         el('li', null, 'Same period: funds are compared over the same months. Reported YTD figures run to different months; "Same reporting month as Taranis" keeps only those to the same month. Reported drawdowns and 3-year figures cover each fund\'s own period: compare them with care.'),
-        el('li', null, 'Taranis\'s official YTD (' + fp(o.ytd, 2) + ') is the stated figure. The monthly returns are shown as given and are never adjusted to match it; their compounded total can differ by rounding.'),
+        el('li', null, 'Taranis\'s official YTD (' + fp(o.ytd) + ') is the stated figure. The monthly returns are shown as given and are never adjusted to match it; their compounded total can differ by rounding.'),
         el('li', null, 'Gross / net of fees: not stored for the peers (the "Gross / net" field describes exposure). Treat reported returns as the source states them.')));
     // 16 Dec 2026: collapsed by default; the one-line summary says what is stored
     return el('details', { class: 'card pa-meta pa-meta-fold' }, el('summary', null, el('b', null, 'Data coverage and method'),
@@ -402,9 +402,9 @@
       return c.s && S.isNum(c.s[k]) ? { v: c.s[k], title: 'From ' + c.s.months + ' months' } : null;
     };
     const tb = el('tbody'), tRep = {}, tCalc = {};
-    const cell = (c, x, kind, fmt, base, diff, why) => {
+    const cell = (c, x, kind, fmt, base, diff, why, dec) => {   // dec: decimals of a return (2; the YTD row 1, 20 Dec 2026)
       if (!x) return el('td', { class: 'num' + (c.taranis ? ' pa-t' : '') }, val(NA, null, why || 'Not available'));
-      const text = fmt === 'u' ? fu(x.v) : fmt === 'ratio' ? fr(x.v) : fp(x.v, 2);
+      const text = fmt === 'u' ? fu(x.v) : fmt === 'ratio' ? fr(x.v) : fp(x.v, dec === undefined ? 2 : dec);
       const d = diff && !c.taranis && base && !x.other ? (x.v - base.v) * 100 : null;
       return el('td', { class: 'num' + (c.taranis ? ' pa-t' : '') }, val(text, kind, x.title, fmt ? '' : toneOf(x.v)), x.n ? el('div', { class: 'pz-muted pa-small' }, 'n = ' + x.n) : null,
         x.other ? el('div', { class: 'pa-small pa-warn' }, 'other period: no difference shown') : null,
@@ -414,7 +414,7 @@
     band('Reported by the source (R)');
     for (const [k, label] of REP_ROWS) {
       const base = repOf(cols[0], k);
-      tb.appendChild(el('tr', null, el('th', { scope: 'row' }, label, ' ', tag('r')), cols.map(c => cell(c, repOf(c, k), 'r', null, base, k !== 'max_dd', c.taranis && k === 'max_dd' ? 'Taranis\'s drawdown is calculated from its months (below)' : 'Not reported'))));
+      tb.appendChild(el('tr', null, el('th', { scope: 'row' }, label, ' ', tag('r')), cols.map(c => cell(c, repOf(c, k), 'r', null, base, k !== 'max_dd', c.taranis && k === 'max_dd' ? 'Taranis\'s drawdown is calculated from its months (below)' : 'Not reported', k === 'ytd' ? 1 : 2))));
     }
     band('Calculated from monthly returns (C), ' + (span || 'no period'));
     for (const [k, label, fmt] of [['total', 'Return over the period'], ['annReturn', 'Annualised return'], ['vol', 'Volatility (annualised)', 'u'], ['maxDD', 'Max drawdown'], ['currentDD', 'Current drawdown'], ['sharpe', 'Sharpe ratio', 'ratio']]) {
@@ -528,7 +528,7 @@
         el('td', { class: 'num' }, d.n + ' of ' + d.N),
         el('td', { class: 'num pz-muted', title: leftOutWords(d.leftOut).join(', ') || null }, String(d.N - d.n)),
         ...pctCols.map(k => el('td', { class: 'num ' + (d.fmt === 'u' ? '' : toneOf(sm && sm[k])) }, !sm ? NA : (big || k === 'p50') ? fmtV(d, sm[k]) : el('span', { class: 'pa-na', title: few }, '—'))),
-        el('td', { class: 'num pa-t' }, S.isNum(d.taranis) ? (d.fmt === 'u' ? fu(d.taranis) : fp(d.taranis, 2)) : el('span', { class: 'pa-na', title: d.taranisNote || '' }, NA)),
+        el('td', { class: 'num pa-t' }, S.isNum(d.taranis) ? (d.fmt === 'u' ? fu(d.taranis) : fp(d.taranis, d.key === 'ytd' ? 1 : 2)) : el('span', { class: 'pa-na', title: d.taranisNote || '' }, NA)),
         el('td', { class: 'num pa-pctl' }, !st ? NA : big ? ord(st.percentile) : el('span', { title: few + '; Taranis\'s rank among the peers and Taranis' }, ord(st.rank) + ' of ' + st.of)),
         el('td', { class: 'num' }, !st ? NA : big ? 'Q' + st.quartile : el('span', { class: 'pa-na', title: few }, '—')),
         el('td', { class: 'pa-basis' }, d.basis || '')));
@@ -541,7 +541,7 @@
     // what it says, in words
     const qWord = (q) => ({ 1: 'top quartile', 2: 'second quartile (above the median)', 3: 'third quartile (below the median)', 4: 'bottom quartile' })[q];
     const reads = withData.filter(b => b.standing && b.summary).map(b => {
-      const lower = b.fmt === 'u', d = (b.taranis - b.summary.p50) * 100, better = lower ? d < 0 : d > 0, f2 = (v) => (lower ? fu(v) : fp(v, 2));
+      const lower = b.fmt === 'u', d = (b.taranis - b.summary.p50) * 100, better = lower ? d < 0 : d > 0, f2 = (v) => (lower ? fu(v) : fp(v, b.key === 'ytd' ? 1 : 2));
       return el('li', null, el('b', null, b.label), ': Taranis ' + f2(b.taranis) + ' against a median of ' + f2(b.summary.p50) + ' (' + (d >= 0 ? '+' : '') + d.toFixed(1) + ' pts, '
         + (Math.abs(d) < 0.05 ? 'level with' : better ? 'better than' : 'worse than') + ' the median) · '
         + (b.n >= MIN_BOX ? ord(b.standing.percentile) + ' percentile · ' + qWord(b.standing.quartile) + ' · among ' + b.summary.n + ' funds' : ord(b.standing.rank) + ' of ' + b.standing.of + ' (only ' + b.summary.n + ' peers: no percentile)'));
@@ -880,21 +880,15 @@
   // ---- 6. Peer universe --------------------------------------------------------------------------------------------------
   function universeView(host) {
     // 16 Dec 2026: peers-universe.js draws the cards, each with its own View switch
-    const tv = T().values, o = official(), ref = S.toMonth(o.period), win = periodOf('per');
-    const k = AV.univKey === 'ptot' || ['ytd', 'ann3y', 'nov', 'r2025'].includes(AV.univKey) ? AV.univKey : 'ptot';
-    const yOf = (p) => (k === 'ptot' ? periodFigure(p.id, win, 'total').v : k === 'ytd' && ref && S.figurePeriod(p, 'ytd') !== ref ? null : p[k]);
-    const label = k === 'ptot' ? 'Return, ' + spanOf(win) : { ytd: 'YTD to ' + (ref ? monthName(ref) : NA), ann3y: '3Y annualised (reported)', nov: 'November (reported)', r2025: '2025 (reported)' }[k];
-    const tY = k === 'ptot' ? periodFigure('taranis', win, 'total').v : k === 'ytd' ? o.ytd : tv[k];
+    const o = official(), ref = S.toMonth(o.period);
     if (!window.PeersUniverse) { host.appendChild(el('p', { class: 'pz-muted' }, 'The peer-universe charts did not load.')); return; }
     window.PeersUniverse.renderUniverse(host, {
       A, rows: universe(), aumOf: A.aumOf, bucketWords: bucketWords(),
-      asAt: latestMonth() ? monthName(latestMonth()) : null, refDate: (D().bench && D().bench.period) || null,
-      taranis: { aum: tv.aum, aumAsOf: T().b.aum_as_of || null, ytd: o.ytd, month: ref || null },   // 17 Dec 2026: + Taranis's YTD (the YTD cards)
+      asAt: latestMonth() ? monthName(latestMonth()) : null,
+      taranis: { ytd: o.ytd, month: ref || null },
       cmpIds: F().cmp || [],
       hasMonths: (p) => !!(D().months && D().months.has(p.id)),
-      fmtPct: fp,
-      perf: { label, valueOf: yOf, taranis: tY,
-        controls: () => el('div', { class: 'pa-ctl' }, periodControl(), select('Return on the chart', [['ptot', 'Return over the measurement period'], ['ytd', 'YTD (same month as Taranis)'], ['ann3y', '3Y annualised (reported)'], ['nov', 'November (reported)'], ['r2025', '2025 (reported)']], k, (v) => { AV.univKey = v; redraw(); })) }
+      fmtPct: fp
     });
   }
 

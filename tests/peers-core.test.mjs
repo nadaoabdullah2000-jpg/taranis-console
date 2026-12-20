@@ -13,6 +13,7 @@ test('null shows "n/a", never 0; a real zero is shown; returns are decimals', ()
   assert.equal(P.fmtPct(undefined), 'n/a');
   assert.equal(P.fmtPct(''), 'n/a');
   assert.equal(P.fmtPct(0), '0.00%');
+  assert.equal(P.fmtPct(-0.0004, 1), '0.0%', 'a value that rounds to zero carries no sign');
   assert.equal(P.fmtPct(0.0412), '+4.12%');
   assert.equal(P.fmtPct(-0.131), '-13.10%');
   assert.equal(P.fmtAumM(null), 'n/a');
@@ -68,7 +69,7 @@ test('merge: a null never overwrites a value; a newer differing value wins and t
 
 test('badges come only from fields', () => {
   const b = P.badges({ [F.aumTmsLevel]: 'Firm (2026)', [F.ytdBasis]: 'GROSS, press estimate', [F.notes]: 'DD is the worst month. Conflict: two YTDs', [F.status]: 'check' }, '2026-11-30');
-  assert.deepEqual(b, ['Firm AUM', 'Gross', 'Press est.', 'Worst month', 'Conflict', 'Check']);
+  assert.deepEqual(b, ['Gross', 'Press est.', 'Worst month', 'Conflict', 'Check'], 'no "Firm AUM" badge (20 Dec 2026), the others as before');
   assert.deepEqual(P.badges({ [F.asOf]: '2026-09-15' }, '2026-11-30'), ['Stale']);
   assert.deepEqual(P.badges({ [F.asOf]: '2026-10-15' }, '2026-11-30'), []);
   assert.deepEqual(P.badges({ [F.ytdBasis]: 'STALE (Q2)' }, null), ['Stale']);
@@ -85,11 +86,19 @@ test('links: source url, else the SEC page from a CRD; wi_url when stored, else 
 });
 
 test('filters round-trip through the URL', () => {
-  const f = { src: ['WI', 'TMS'], bucket: ['High'], grp: [], style: [], veh: [], geo: [], status: ['active'], liq: [], level: ['Fund'], badge: [], cmp: [], issue: [], cls: [], an: [], per: [], cper: [], sel: [], ax: [], cview: [], ov: [], strat: [], cb: [], cf: [], ovgeo: [], ovstrat: [], ageo: [], astrat: [],
-    aum: { min: 100, max: null }, nov: { min: -0.1, max: 0.05 }, ytd: { min: null, max: null }, hasYtd: true, has3y: false, hasWi: true, q: 'alkeon', tab: 'charts' };
+  const f = { src: ['WI', 'TMS'], bucket: ['High'], grp: [], style: [], veh: [], geo: [], status: ['active'], liq: ['Monthly'], badge: ['Gross'], cmp: [], issue: [], cls: [], an: [], per: [], cper: [], sel: [], ax: [], cview: [], ov: [], strat: [], cb: [], cf: [], ovgeo: [], ovstrat: [], ageo: [], astrat: [],
+    nov: { min: -0.1, max: 0.05 }, ytd: { min: null, max: null }, hasYtd: true, has3y: false, hasWi: true, q: 'alkeon', tab: 'charts' };
   const qs = P.filtersToQuery(f);
-  assert.match(qs, /src=WI%2CTMS/); assert.match(qs, /aum=100\.\./);
+  assert.match(qs, /src=WI%2CTMS/); assert.match(qs, /liq=Monthly/); assert.match(qs, /nov=-0\.1\.\.0\.05/);
   assert.deepEqual(P.queryToFilters(qs), f);
+});
+
+test('an old address with the removed AUM filters opens with them ignored, the rest kept', () => {
+  const f = P.queryToFilters('bucket=High&level=Fund,Firm&aum=100..500&badge=Firm%20AUM,Gross&ytd=1..5&tab=table');
+  assert.ok(!('level' in f) && !('aum' in f)); assert.deepEqual(f.badge, ['Gross']);
+  assert.deepEqual(f.bucket, ['High']); assert.deepEqual(f.ytd, { min: 1, max: 5 }); assert.equal(f.tab, 'table');
+  assert.deepEqual(P.queryToFilters('badge=Firm%20AUM').badge, [], 'no filter left, so no fund is hidden');
+  assert.doesNotMatch(P.filtersToQuery(Object.assign(f, { level: ['Fund'], aum: { min: 1, max: 2 } })), /level|aum/i, 'never written back');
 });
 
 test('Excel: serial dates to ISO; ISO kept; nonsense is null', () => {

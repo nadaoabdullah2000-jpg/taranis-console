@@ -6890,6 +6890,7 @@ function saveRejFilters(F, store) {
 let rejFilters = readRejFilters();
 RENDER.rejected = function (body) {
   clear(body);
+  ensureSearchCss();   // the status pill on a person's reject
 
   let all = null, tone = 'all';
   const out = el('div');
@@ -6954,6 +6955,7 @@ RENDER.rejected = function (body) {
   }
   chips.append(rowX, groupLabel('Turned away for'), rowR);
   function paintChips() {
+    const mand = all ? all.filter(m => rejectedKind(m) === 'mandate') : [], news = all ? all.filter(m => rejectedKind(m) === 'news') : [];
     for (const [k, lbl] of CHIPS) {
       const b = btns[k];
       b.style.borderColor = (k === tone) ? 'var(--bad)' : '';
@@ -6962,9 +6964,8 @@ RENDER.rejected = function (body) {
       if (all) {
         // Rows are folded to one card per investor after they are picked, as
         // paint() does, so the counts are the cards each filter shows.
-        const mand = all.filter(m => !notMandate(m) && effectivelyRejected(m));
         const kept = (rows) => dedupeInvestors(rows).filter(m => rejPasses(m)).length;
-        const n = k === 'news' ? kept(all.filter(notMandate))
+        const n = k === 'news' ? kept(news)
                 : k === 'all'  ? kept(mand)
                 : kept(mand.filter(m => passes(m, k)));
         b.textContent = lbl + '  ' + n;
@@ -6978,8 +6979,7 @@ RENDER.rejected = function (body) {
       // option is picked: the chip, the search box and the other dropdowns
       // applied, only this filter changed. The asset list is the strategy's
       // own classes, "All for <strategy>" selecting every one of them.
-      const picked = tone === 'news' ? all.filter(notMandate)
-        : all.filter(m => !notMandate(m) && effectivelyRejected(m) && passes(m, tone));
+      const picked = tone === 'news' ? news : mand.filter(m => passes(m, tone));
       const cards = dedupeInvestors(picked).filter(rejQ);
       const F = rejFilters;
       const countWith = (key, v) => {
@@ -7019,11 +7019,6 @@ RENDER.rejected = function (body) {
     }
     return out;
   };
-
-  const NOT_MANDATE = /launch|new manager|market trend|service provider|people move|performance|fundrais|regulat|top story|top insight|managers insight/i;
-  const notMandate = (m) =>
-    /not an investor mandate/i.test(reasons(m).join(' '))
-    || NOT_MANDATE.test(String(m.investor_tag || ''));
 
   const missCount = (n) =>
     n === 0 ? 'no reason was recorded'
@@ -7077,8 +7072,7 @@ RENDER.rejected = function (body) {
     // Pick the rejected rows first, then fold to one card per investor. Folding
     // first let an investor's open (reclaimed) row front its card, which this
     // list then dropped, and its rejected row showed nowhere.
-    const picked = (tone === 'news') ? all.filter(notMandate)
-                                     : all.filter(m => !notMandate(m) && effectivelyRejected(m));
+    const picked = all.filter(m => rejectedKind(m) === (tone === 'news' ? 'news' : 'mandate'));
     const pool = dedupeInvestors(picked);
     let rows = dedupeInvestors(picked.filter(m => passes(m, tone))).filter(m => rejPasses(m));
 
@@ -7089,8 +7083,8 @@ RENDER.rejected = function (body) {
     if (tone === 'news') {
       out.appendChild(el('div', { class: 'banner' },
         el('b', null, 'These were never mandates. '),
-        'WI files them as launches, market trends or service-provider pieces, and '
-        + 'WI 01 sets them aside before the criteria run. They are kept because the '
+        'WI files them as launches, market trends or service-provider pieces, or they are staff news '
+        + 'about an investor (a hire, a departure). They were set aside automatically, not by a person. They are kept because the '
         + 'reading is often useful \u2014 the reports themselves live under Newsletters.'));
     }
 
@@ -7108,8 +7102,11 @@ RENDER.rejected = function (body) {
     const grid = el('div', { class: 'matchgrid' });
     out.appendChild(grid);
     for (const m of rows) {
+      const news = tone === 'news', byPerson = String(m.verdict_source || '') === 'manual';
       grid.appendChild(matchCard(m, {
-        tone: 'bad',
+        // the same heading as Search for a news alert; a person's reject says so under the name (the Search pill)
+        tone: news ? 'quiet' : 'bad', reject: news ? newsRejectWhy(m) : null, rejectHead: news ? NEWS_REJECT_HEAD : null,
+        status: byPerson ? el('div', { class: 'srch-card-status' }, searchStatusPill({ key: 'rejected', manual: true })) : null,
         controls: [qualificationControl(m, stayOnList(m)),
           techControl(m, () => { all = null; load(); })],
         actions: [
@@ -10201,6 +10198,20 @@ function newsReject(m) {
   if (['no', 'not_allocator'].includes(String(m.hf_evidence || ''))) return false;
   return isNewsAlert(m) && !entityRejected(m);
 }
+// Where a row of the Rejected page's list belongs (20 Dec 2026): 'news' = the "Not a mandate" chip: a news alert set aside
+// automatically (newsReject, the same rule as Search: staff news included); 'mandate' = a rejected mandate, a person's
+// reject always here; null = not rejected (an open row the list reads with them). An item filed as "not a mandate" stays
+// under that chip whatever its verdict reads, as before; staff news only when the row is really rejected.
+function rejectedKind(m) {
+  if (newsReject(m) && (isNotMandate(m) || effectivelyRejected(m))) return 'news';
+  return effectivelyRejected(m) ? 'mandate' : null;
+}
+// What a news alert's card says it was set aside for, and its heading: the same words on Search and on Rejected.
+const NEWS_REJECT_HEAD = ['Not a mandate', 'News alert, not an investor mandate'];
+function newsRejectWhy(m) {
+  const why = rejectFails(m).map(r => 'Automatic check on this alert: ' + (humanReason(r) || r));
+  return why.length ? why : ['Set aside automatically'];
+}
 // The Opportunities card a record is on: its own card, or the card its row is folded into (_intentions), or for an
 // allocator from the file its own card or the pipeline card it is shown on (_allocs).
 function searchCardOf(cards, rec) {
@@ -10309,11 +10320,10 @@ function searchResultCard(m, place, o) {
   people.querySelectorAll('.alst-links').forEach(n => n.remove());
   const src = el('div', { class: 'srch-card-src' }, o.source ? el('span', null, o.source) : null, ...links);
   const quote = o.quote ? el('div', { class: 'srch-card-quote' }, el('span', { class: 'k' }, 'What the alert said'), el('p', null, cutWords(String(o.quote), 320))) : null;
-  const why = key === 'news' ? rejectFails(m).map(r => 'Automatic check on this alert: ' + (humanReason(r) || r)) : null;
   return matchCard(m, {
     tone: tone || 'quiet', look: 'alc', place: key, title: o.title, status: head,
-    reject: key === 'news' ? (why.length ? why : ['Set aside automatically']) : key === 'rejected',
-    rejectHead: key === 'news' ? ['Not a mandate', 'News alert, not an investor mandate'] : null,
+    reject: key === 'news' ? newsRejectWhy(m) : key === 'rejected',
+    rejectHead: key === 'news' ? NEWS_REJECT_HEAD : null,
     noIntel: key === 'news', extra: [quote, people, src], actions: o.actions || []
   });
 }

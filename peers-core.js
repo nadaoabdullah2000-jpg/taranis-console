@@ -25,7 +25,7 @@
   // ---- display: null is "n/a", never 0 --------------------------------------------------------------------------------
   function fmtPct(v, digits) {
     const n = num(v); if (n === null) return 'n/a';
-    const d = digits === undefined ? 2 : digits, s = (n * 100).toFixed(d);
+    const d = digits === undefined ? 2 : digits, t = (n * 100).toFixed(d), s = Number(t) === 0 ? t.replace('-', '') : t;   // a value that rounds to zero carries no sign
     return (n > 0 && Number(s) !== 0 ? '+' : '') + s + '%';
   }
   // AUM in millions as stored in the files ("21.4m", "1.2bn").
@@ -491,7 +491,6 @@
   const DAY = 86400000;
   function badges(p, latestPeriodIso) {
     const out = [], basis = String(p[F.ytdBasis] || ''), notes = String(p[F.notes] || '');
-    if (/^firm/i.test(String(p[F.aumTmsLevel] || ''))) out.push('Firm AUM');
     if (/gross/i.test(basis) || /\bGROSS\b/.test(notes)) out.push('Gross');
     let stale = /stale/i.test(basis);
     if (!stale && p[F.asOf] && latestPeriodIso) {
@@ -575,8 +574,11 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'level', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf', 'ovgeo', 'ovstrat', 'ageo', 'astrat'];   // ageo / astrat: Geography and Strategy groups of Analytics and Compare (18 Dec 2026)   // ovgeo / ovstrat: the Overview's Geography and Strategy filters (display groups, Overview filters)   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
-  const RANGE = ['aum', 'nov', 'ytd'];
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf', 'ovgeo', 'ovstrat', 'ageo', 'astrat'];   // ageo / astrat: Geography and Strategy groups of Analytics and Compare (18 Dec 2026)   // ovgeo / ovstrat: the Overview's Geography and Strategy filters (display groups, Overview filters)   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  // 20 Dec 2026: the AUM filters ("AUM level", the AUM range) and the "Firm AUM" badge are gone; an older saved or shared
+  // address that still carries level=, aum= or badge=Firm AUM opens the page with those ignored.
+  const GONE = { badge: ['Firm AUM'] };
+  const RANGE = ['nov', 'ytd'];
   const FLAGS = ['hasYtd', 'has3y', 'hasWi'];
   function filtersToQuery(f) {
     const q = new URLSearchParams();
@@ -589,7 +591,7 @@
   }
   function queryToFilters(qs) {
     const q = new URLSearchParams(qs || ''), f = {};
-    for (const k of MULTI) f[k] = q.get(k) ? q.get(k).split(',').filter(Boolean) : [];
+    for (const k of MULTI) f[k] = q.get(k) ? q.get(k).split(',').filter(v => v && !(GONE[k] || []).includes(v)) : [];
     for (const k of RANGE) { const v = q.get(k); if (v && v.includes('..')) { const [a, b] = v.split('..'); f[k] = { min: isNum(a) ? Number(a) : null, max: isNum(b) ? Number(b) : null }; } else f[k] = { min: null, max: null }; }
     for (const k of FLAGS) f[k] = q.get(k) === '1';
     f.q = q.get('q') || ''; f.tab = q.get('tab') || '';

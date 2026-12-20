@@ -28,7 +28,7 @@ Related documents: [the record standard](peers-standard.md) · [the API contract
 Taranis's Peers holds the hedge funds that compete with Taranis: their strategy, size, performance and risk. It answers
 three questions:
 
-- **Who are the peers?** Every fund, with its manager, strategy, vehicle, geography, AUM and links.
+- **Who are the peers?** Every fund, with its manager, strategy, vehicle, geography, YTD and links.
 - **How close is each one to Taranis?** The TMS bucket: **High**, **Medium** or **Low** (see the [Glossary](#9-glossary)).
 - **How does Taranis compare?** Rankings, percentiles, risk and return, drawdowns, and side-by-side comparisons.
 
@@ -49,7 +49,7 @@ The section was filled once from a seed file that brought together:
 | Research notes | The **research profiles**: written notes on flagship funds (strategy, exposure, figures, watch points). |
 | Source list | The documents and pages the figures come from. |
 | Workbook decisions | The funds a person **left out** of the peer set, with the reason; and a saved **shortlist**. |
-| Taranis | Taranis's own figures: its benchmark row (November, Sep–Nov, official YTD, AUM) and its monthly returns. |
+| Taranis | Taranis's own figures: its benchmark row (November, Sep–Nov, official YTD, AUM) and its monthly returns. In the top card, **AuM** opens and closes: it starts closed, and your choice is kept until you close the browser tab. |
 
 The load is listed as the first run in **Import → Import history**.
 
@@ -144,15 +144,15 @@ line saying what it holds.
 ### Main tabs
 
 **Overview**
-A one-page summary: how the funds split across the buckets, where Taranis ranks, the best and worst YTD, the AUM spread,
+A one-page summary: how the funds split across the buckets, where Taranis ranks, the best and worst YTD, the YTD spread,
 data coverage and the last updates. Start here.
 
 **Funds**
 Every fund in one table.
 
 - Search by fund, manager, identifier or notes.
-- Filter by source, TMS bucket, WI group, status, style, vehicle, geography, liquidity, AUM level, data quality,
-  AUM range, November and YTD ranges.
+- Filter by source, TMS bucket, WI group, status, style, vehicle, geography, liquidity, data quality,
+  November and YTD ranges.
 - Sort by any column (blanks always last), choose columns, export the view to CSV.
 - Click a fund to open its **profile panel**:
   - its links and the source of each figure;
@@ -205,8 +205,8 @@ Taranis against a peer universe you choose, over a period you choose.
 | Risk & return | Annualised volatility against return over the period, one dot per fund, Taranis as a larger amber mark; hover for the fund, bucket, return, volatility and drawdown, click to open it. Falls back to the reported 3-year return against reported maximum drawdown when there are not enough months. |
 | Drawdowns | Drawdown paths over the period (from monthly returns only) and a table of maximum and current drawdown, duration and recovery. |
 | Monthly returns | A heatmap: one row per fund, one column per month, missing months hatched. Choose the period or a calendar year, search a fund, sort by the return over the months shown. |
-| Leaderboard | Return, annualised return, volatility, maximum drawdown and Sharpe over the chosen period, AUM, and reported YTD, 1 year, 3 years and since inception. Ranks are given only among figures for the same period; the others are listed after them without a rank. |
-| Peer universe | AUM distribution (count per band, average, median), AUM against return, and counts by bucket, style, strategy, vehicle and geography. AUM has no stored history, so the period does not change the size charts. |
+| Leaderboard | Return, annualised return, volatility, maximum drawdown and Sharpe over the chosen period, and reported YTD, 1 year, 3 years and since inception. Ranks are given only among figures for the same period; the others are listed after them without a rank. |
+| Peer universe | Counts by TMS bucket, vehicle, strategy and geography, the YTD bands, YTD against Taranis, and what is stored for each fund (data coverage, where AUM is one of the fields). |
 
 **Data quality**
 Problems grouped by type: no AUM, AUM without its date, no performance date, a broken link, a bucket to check, a

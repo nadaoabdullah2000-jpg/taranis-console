@@ -43,38 +43,18 @@ test('a fund with no YTD goes to noYtd and is never ranked or drawn', () => {
   noNaN(t.svg);
 });
 
-test('AUM: the date of the figure used; dated when older than the YTD month', () => {
-  const r = Y.ytdRows([fund('a', 0.1, { aum_tms: null, aum_wi: 250, aum_wi_as_of: '2025-06-30' }), fund('b', 0.1, { aum_tms: 0 })], {}).rows;
-  const a = r.find(x => x.id === 'a'), b = r.find(x => x.id === 'b');
-  assert.equal(a.aum, 250); assert.equal(a.aumAsOf, '2025-06-30'); assert.equal(a.aumDated, true);
-  assert.equal(b.aum, null);                                           // 0 is not a size
-});
-
-test('a fund with no AUM sits in the "No AUM" strip, never sized 0', () => {
-  const rows = Y.ytdRows([fund('a', 0.1, { aum_tms: 500 }), fund('b', 0.05, { aum_tms: 50 }), fund('x', 0.02, { aum_tms: null })], {}).rows;
-  const t = Y.ytdTiles({ items: rows, sizeBy: 'aum', colourBy: 'aum', taranis: TARANIS });
-  assert.equal(t.plotted, 4);
-  assert.match(t.svg, /No AUM \(1\): not sized/);
-  const m = t.svg.match(/data-peer="x"[^>]*><rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="([\d.]+)"/);
-  assert.ok(m && Number(m[1]) > 50 && Number(m[2]) > 20, 'the no-AUM fund keeps a full tile');
-  const strip = t.svg.indexOf('class="py-nosize"'), xAt = t.svg.indexOf('data-peer="x"');
-  assert.ok(strip > 0 && xAt > strip, 'drawn inside the strip');
-  noNaN(t.svg);
-});
-
-test('treemap: one huge AUM, the others still have positive, proportional area, all inside the box', () => {
-  const items = [{ id: 'big', value: 500000 }].concat(Array.from({ length: 30 }, (_, i) => ({ id: 's' + i, value: 5 + i * 3 })));
-  const w = 704, h = 300, rects = Y.treemap(items, w, h), total = items.reduce((a, x) => a + x.value, 0);
-  assert.equal(rects.length, items.length);
-  for (const r of rects) {
-    assert.ok(r.w > 0 && r.h > 0, r.item.id + ' has area');
-    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= w + 1e-6 && r.y + r.h <= h + 1e-6, r.item.id + ' inside');
-    const want = r.item.value / total * w * h;
-    assert.ok(Math.abs(r.w * r.h - want) / want < 1e-6, r.item.id + ' proportional');
-  }
-  const area = rects.reduce((a, r) => a + r.w * r.h, 0);
-  assert.ok(Math.abs(area - w * h) < 1e-3);
-  assert.deepEqual(Y.treemap([{ value: 0 }, { value: null }], 100, 100), []);
+// 20 Dec 2026: "Size by AUM" is removed (the tests of its strip, treemap and AUM scale went with it)
+test('no AUM in the heatmap: an old sizeBy / colourBy / orderBy "aum" is ignored, every tile has one size', () => {
+  const rows = Y.ytdRows([fund('a', 0.1, { aum_tms: 5000 }), fund('b', 0.05, { aum_tms: 5 }), fund('x', 0.02, { aum_tms: null })], {}).rows;
+  for (const r of rows) assert.ok(!Object.keys(r).some(k => /aum/i.test(k)), 'the YTD rows carry no AUM');
+  const plain = Y.ytdTiles({ items: rows, taranis: TARANIS }), old = Y.ytdTiles({ items: rows, taranis: TARANIS, sizeBy: 'aum', colourBy: 'aum', orderBy: 'aum' });
+  assert.equal(old.svg, plain.svg, 'an old saved choice draws the same heatmap');
+  assert.equal(plain.plotted, 4); assert.doesNotMatch(plain.svg, /AUM/i);
+  const sizes = [...plain.svg.matchAll(/data-peer="[^"]+"[^>]*><rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m[1] + 'x' + m[2]);
+  assert.equal(sizes.length, 4); assert.equal(new Set(sizes).size, 1, sizes.join(' '));
+  assert.deepEqual(['sizeBy', 'colourBy'].filter(k => k in Y.state), [], 'no AUM choice is kept in the state');
+  assert.ok(!('treemap' in Y) && !('aumScale' in Y));
+  noNaN(plain.svg);
 });
 
 test('an extreme +80% outlier: colour capped at the 95th percentile, printed value +80.0%', () => {
@@ -95,14 +75,13 @@ test('an extreme +80% outlier: colour capped at the 95th percentile, printed val
 
 test('Taranis is outlined, its tile carries data-peer, tooltips carry the details', () => {
   const rows = Y.ytdRows([fund('a', 0.1, { name: 'Alpha Tech Fund LP', aum_tms: 1200 })], {}).rows;
-  const t = Y.ytdTiles({ items: rows, taranis: TARANIS, centre: 'taranis', colourBy: 'aum' });
+  const t = Y.ytdTiles({ items: rows, taranis: TARANIS, centre: 'taranis' });
   assert.match(t.svg, /class="py-tile py-taranis" data-peer="taranis"/);
   assert.match(t.svg, /class="py-t-outline"[^>]*stroke="var\(--pc-taranis, #C48500\)" stroke-width="3.5"/);
   assert.match(t.svg, /Manager: Mgr a/); assert.match(t.svg, /TMS bucket: High/);
-  assert.match(t.svg, /YTD: \+10\.00% \(R, reported\) to Nov 2026/); assert.match(t.svg, /AUM: \$1\.2bn as of 2026-11-30/);
+  assert.match(t.svg, /YTD: \+10\.0% \(R, reported\) to Nov 2026/);              // 20 Dec 2026: one decimal
+  assert.match(t.svg, /Above Taranis by 16\.2% points/); assert.doesNotMatch(t.svg, /AUM/i);
   assert.match(t.svg, /Source: Factsheet/);
-  assert.match(t.svg, /\$21\.4m as of 2024-06-30 \(older than the YTD month\)/);
-  assert.match(t.svg, />\*</);                                          // the dated mark on Taranis's tile
   assert.match(t.svg, /viewBox="0 0 720 \d+"/);
   noNaN(t.svg);
 });
@@ -131,25 +110,17 @@ test('generic tiles: groups, filterGroup, highlight, custom colour / value / tip
   const items = [{ id: 'a', label: 'A', size: 50 }, { id: 'b', label: 'B', size: 700 }, { id: 'c', label: 'C', size: 2000, dated: true }];
   const band = (it) => (it.size < 100 ? 'u100' : it.size < 1000 ? '100-1bn' : 'big');
   const o = { items, title: 'AUM', groups: [{ key: 'u100', label: 'Under 100m', colour: '#ccc' }, { key: '100-1bn', label: '100m–1bn' }, { key: 'big', label: '1bn and more' }],
-    groupOf: band, colourOf: () => '#123456', valueText: (it) => Y.fmtAum(it.size), tipOf: (it) => 'tip ' + it.id, highlight: ['b'], sizeBy: 'size', legend: [{ fill: '#123456', label: 'x' }] };
+    groupOf: band, colourOf: () => '#123456', valueText: (it) => Y.fmtAum(it.size), tipOf: (it) => 'tip ' + it.id, highlight: ['b'], datedLabel: 'AUM older than 12 months', legend: [{ fill: '#123456', label: 'x' }] };
   const t = Y.tiles(o);
   assert.equal(t.plotted, 3);
   assert.match(t.svg, />2\.0bn</); assert.match(t.svg, />700m</); assert.match(t.svg, /<title>tip a<\/title>/);
   assert.match(t.svg, /class="py-tile py-dim" data-peer="a" tabindex="0" opacity="0.3"/);
   assert.match(t.svg, /class="py-tile" data-peer="b"/);
-  assert.match(t.svg, /AUM older than the YTD month/);
+  assert.match(t.svg, /AUM older than 12 months/); assert.match(t.svg, />\*</);   // the dated mark and its legend line
   const one = Y.tiles(Object.assign({}, o, { filterGroup: 'big' }));
   assert.equal(one.plotted, 1); assert.ok(!one.svg.includes('Under 100m'));
   noNaN(t.svg); noNaN(one.svg);
   assert.deepEqual([Y.fmtAum(21.4), Y.fmtAum(507), Y.fmtAum(1234), Y.fmtAum(12000), Y.fmtAum(null)], ['21.4m', '507m', '1.2bn', '12bn', 'n/a']);
-});
-
-test('aumScale: log, ticks in $m / $bn, no AUM -> null', () => {
-  const s = Y.aumScale([5, 50, 500, 5000, null, 0]);
-  assert.equal(s.colour(null), null); assert.equal(s.colour(0), null);
-  assert.ok(s.colour(5000).intensity === 1 && s.colour(5).intensity === 0);
-  assert.ok(Math.abs(s.colour(158.1).intensity - 0.5) < 0.01);       // geometric middle
-  assert.ok(s.ticks.length >= 2 && s.ticks.every(t => /^\$[\d.]+(m|bn)$/.test(t.label)), JSON.stringify(s.ticks.map(t => t.label)));
 });
 
 test('CSV: hover columns, escaping, no formula, missing stays empty', () => {

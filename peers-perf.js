@@ -569,7 +569,7 @@
     const tTot = isNum(cm.taranisTotal) ? el('span', { title: 'Compounded from Taranis\'s ' + cm.required.length + ' monthly returns, ' + span }, pct(cm.taranisTotal, 1), tag('c')) : naEl(cm.totalWhy);
     tb.appendChild(el('tr', { class: 'pf-row-t', 'data-row': 'taranis' }, el('th', { scope: 'row', class: 'pf-fund' }, 'Taranis'), el('td', { class: 'pf-basis' }, tag('r', 'Reported monthly returns')),
       cols.map(p => cellOf(cm.taranis.get(p), 'Taranis, ' + mLabel(p) + ': ' + (cm.taranis.has(p) ? pct(cm.taranis.get(p), 2) + ' (reported)' : 'no return stored'), 'r')),
-      el('td', { class: 'pf-tot' }, el('div', { class: 'pf-two' }, tTot, officialFits ? el('span', { class: 'pf-off', title: 'Official YTD to ' + mLabel(refM) + ' (' + ytdBasis + '), as stated' }, pct(Number(ofYtd), 2), ' official', tag('r', 'Reported: official YTD')) : null))));
+      el('td', { class: 'pf-tot' }, el('div', { class: 'pf-two' }, tTot, officialFits ? el('span', { class: 'pf-off', title: 'Official YTD to ' + mLabel(refM) + ' (' + ytdBasis + '), as stated' }, pct(Number(ofYtd), 1), ' official', tag('r', 'Reported: official YTD')) : null))));
     // peer median
     const medAt = new Map(cm.median.map(m => [m.period, m]));
     tb.appendChild(el('tr', { class: 'pf-row-med', 'data-row': 'median' }, el('th', { scope: 'row', class: 'pf-fund' }, el('span', { class: 'pf-medkey', 'aria-hidden': 'true' }), 'Peer median', el('small', null, cm.median.length ? ' n = ' + cm.rows.length : '')),

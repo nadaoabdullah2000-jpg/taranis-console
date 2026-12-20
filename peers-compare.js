@@ -165,7 +165,7 @@
       // the official YTD is Taranis's figure for YTD to its own month; the compounded months are shown beside it
       if (what === 'total' && win.key === 'ytd' && win.to === ref && isNum(t.ytd) && !/^compounded/i.test(String(t.ytdBasis || '')))
         return { v: Number(t.ytd), kind: 'r', st, calc: isNum(cv) ? cv : null,
-          title: 'Official YTD to ' + monthLabel(ref) + ' (R)' + (isNum(cv) ? '; compounded from the ' + st.months + ' stored months: ' + fmtPct(cv, 2) + ' (C)' : '') };
+          title: 'Official YTD to ' + monthLabel(ref) + ' (R)' + (isNum(cv) ? '; compounded from the ' + st.months + ' stored months: ' + fmtPct(cv, 1) + ' (C)' : '') };
     }
     if (isNum(cv)) return { v: cv, kind: 'c', st, title: 'Calculated from ' + st.months + ' months, ' + spanOf(win) + ' (C)' };
     const why0 = st.why.all || (what === 'ann' ? st.why.annReturn : null) || 'Not enough months.';
@@ -825,7 +825,7 @@
     const bp = base.slice(1), nC = bp.filter(r => r.pkind.ptot === 'c').length, nR = bp.filter(r => r.pkind.ptot === 'r').length, t0 = base[0];
     const pnotes = win ? ['Measurement period: ' + spanOf(win) + ' (' + nOf(win.months, 'month') + '), the same choice as Analytics. Return over it for ' + (nC + nR) + ' of ' + bp.length + ' peers: '
       + nC + ' calculated (C) from every stored month, ' + nR + ' reported for exactly this period (R), ' + (bp.length - nC - nR) + ' N/A (a missing month, or no reported figure for exactly this period; the reason is on the cell).',
-    'Taranis over ' + spanOf(win) + ': ' + (isNum(t0.ptot) ? fmtPct(t0.ptot, 2) + (t0.ptitle.ptot ? ', ' + t0.ptitle.ptot.charAt(0).toLowerCase() + t0.ptitle.ptot.slice(1) : '') : 'N/A (' + (t0.why.ptot || 'no figure') + ')') + '.',
+    'Taranis over ' + spanOf(win) + ': ' + (isNum(t0.ptot) ? fmtPct(t0.ptot, /^Official YTD/.test(t0.ptitle.ptot || '') ? 1 : 2) + (t0.ptitle.ptot ? ', ' + t0.ptitle.ptot.charAt(0).toLowerCase() + t0.ptitle.ptot.slice(1) : '') : 'N/A (' + (t0.why.ptot || 'no figure') + ')') + '.',
     'Annualised from 12 months, volatility from 6; volatility and max drawdown over the period are calculated only. Differences and counts only compare figures for this same window.'] : [];
     const notes = pnotes.concat(['Columns marked (R) are reported figures for fixed periods, as stored: each fund\'s own source and date; nothing is estimated and a missing figure is never 0.',
       'YTD is compared only when it runs to the same month as Taranis\'s' + (tMonth ? ' (' + monthLabel(tMonth) + ')' : '') + '.',

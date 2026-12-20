@@ -145,18 +145,11 @@ test('size columns: band order and rule from PeersAum, No AUM hatched, Taranis m
   }
 });
 
-test('AUM dot plot: log scale, top N + Taranis + median, dots carry data-peer, nulls dropped', () => {
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: 'p' + i, name: 'Peer fund number ' + i, aum: (i + 1) * 150 })).concat([{ id: 'z', name: 'No AUM', aum: null }, { id: 'neg', name: 'Zero', aum: 0 }]);
-  const r = U.aumDots({ rows, taranis: { aum: 90 }, median: 1500, limit: 12, title: 'AUM: Taranis and the 12 largest funds', subtitle: 'All peers' });
-  noNaN(r.svg);
-  assert.equal(r.dropped, 2);
-  const marks = (r.svg.match(/data-peer="([^"]+)"/g) || []).map(s => s.slice(11, -1));
-  assert.equal(marks.length, 13); assert.equal(marks[0], 'p19'); assert.equal(marks[12], 'taranis');
-  assert.match(r.svg, /⋯ 8 more funds/);
-  assert.match(r.svg, /Median 1\.5bn/);
-  assert.match(r.svg, /log scale/);
-  noNaN(U.aumDots({ rows: [{ id: 'a', name: 'A', aum: 500 }], narrow: true, title: 'one' }).svg);
-  noNaN(U.aumDots({ rows: [], title: 'none' }).svg);
+// 20 Dec 2026: "AUM against performance" is removed; its AUM dot plot builder went with it
+test('no AUM chart builder is left; AUM stays a field of Data stored', () => {
+  assert.ok(!('aumDots' in U));
+  const r = U.coverageBars({ rows: [{ _aum: 5 }, { _aum: null }], fields: [{ key: '_aum', label: 'AUM' }], title: 't' });
+  assert.deepEqual(r.fields.map(x => [x.label, x.has]), [['AUM', 1]]);
 });
 
 test('data stored: one 100% bar per field, sorted by coverage; has + missing = 100%', () => {
