@@ -61,13 +61,13 @@ test('Allocators list with filters, white iConnections cards with purple ticks, 
     // Allocators: every allocator, read only; filters narrow it, Tech = Yes + long/short in two clicks.
     await p.evaluate(() => go('allocators'));
     await p.waitForFunction(() => current === 'allocators' && document.querySelector('#pg-body .alst-card'));
-    assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .alst-card').length), 4, 'all allocators by default');
+    assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .alst-card').length), 5, 'all allocators by default');
     assert.equal(await p.evaluate(() => document.querySelectorAll('#pg-body .alst-card .btn').length), 0, 'no action buttons: read only');
     await p.click('#pg-body [data-f="tech:yes"]');
     await p.click('#pg-body [data-f="ls:yes"]');
     const picked = await p.evaluate(() => [...document.querySelectorAll('#pg-body .alst-card .alc-name')].map(h => h.textContent));
-    assert.deepEqual(picked, ['Sample Endowment Fund'], 'Tech = Yes and long/short in scope');
-    assert.match(await p.evaluate(() => document.querySelector('#pg-body .alst-count').textContent), /Showing 1 of 4/);
+    assert.deepEqual(picked.slice().sort(), ['Eastbrook University', 'Sample Endowment Fund'], 'Tech = Yes and long/short in scope');
+    assert.match(await p.evaluate(() => document.querySelector('#pg-body .alst-count').textContent), /Showing 2 of 5/);
     await p.evaluate(() => { for (const [k, , o] of ALIST_GROUPS) ALIST[k] = o[0][0]; });
 
     // iConnections: white cards, black text, purple edge and ticks (30 Nov 2026).
