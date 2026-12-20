@@ -77,10 +77,10 @@ for (const [w, h] of [[1280, 900], [390, 844]]) {
       await p.fill('#pg-body .srch input', 'Rive');
       await p.waitForSelector('#srch-list .srch-opt');
       await p.locator('#srch-list .srch-opt').first().dispatchEvent('mousedown');
-      await p.waitForFunction(() => [...document.querySelectorAll('#pg-body .srch-card')].some(e => /Sample Family Office/.test(e.textContent)));
+      await p.waitForFunction(() => [...document.querySelectorAll('#pg-body .srch-grid .mcard')].some(e => /Sample Family Office/.test(e.textContent)));
 
-      // 16 Dec 2026: Search results are cards (searchCard), the same shape for a mandate and an allocator: the name and
-      // where the record sits (a pill with its tone), the place line, the quotes, the source with each link once, Open.
+      // 17 Dec 2026: Search results are Opportunities cards (matchCard), the same shape for a mandate and an allocator: the
+      // name, where the record sits (a pill with its tone), the card's own sections, the source with each link once, Open.
       const entries = await p.evaluate(() => {
         const secOf = (title) => {
           const s = [...document.querySelectorAll('#pg-body .srch-sec')].find(x => x.textContent.startsWith(title));
@@ -88,26 +88,26 @@ for (const [w, h] of [[1280, 900], [390, 844]]) {
           if (n && n.classList.contains('srch-sum')) n = n.nextElementSibling;
           return n ? [...n.children] : [];
         };
-        const info = (e) => ({ cls: e.className, pill: (e.querySelector('.srch-card-top .srch-pill') || {}).className || '',
-          head: [...e.querySelector('.srch-card-top').children].map(c => c.tagName),
-          keys: [...e.querySelectorAll('.srch-card-quote .k')].map(k => k.textContent),
-          links: [...e.querySelectorAll('.srch-card-src a')].map(a => a.href),
-          buttons: [...e.querySelectorAll('.srch-card-foot .btn')].map(b => b.textContent) });
+        const info = (e) => ({ cls: e.className, pill: (e.querySelector('.srch-card-status .srch-pill') || {}).className || '',
+          head: [...e.children].slice(0, 3).map(c => c.tagName + '.' + c.className),
+          text: e.textContent,
+          links: [...e.querySelectorAll('.srch-card-src a, .alst-links a')].map(a => a.href),
+          buttons: [...e.querySelectorAll(':scope > .acts .btn')].map(b => b.textContent) });
         return { mand: secOf('Mandates').map(info), alloc: secOf('Allocator file').map(info) };
       });
       assert.equal(entries.alloc.length, 1, 'one allocator from the file');
       const a = entries.alloc[0], m = entries.mand[0];
-      assert.match(m.cls, /^alc-card srch-card( (good|signal|bad))?$/, 'a mandate card: ' + m.cls);
-      assert.match(a.cls, /^alc-card srch-card (good|signal|bad)$/, 'the allocator card carries its tone like a mandate card: ' + a.cls);
-      assert.deepEqual(a.head, ['H4', 'SPAN'], 'the name, then where it sits');
+      assert.match(m.cls, /^mcard (good|signal|bad|quiet) alc-look$/, 'a mandate card: ' + m.cls);
+      assert.match(a.cls, /^mcard (good|signal|bad) alc-look$/, 'the allocator card carries its tone like a mandate card: ' + a.cls);
+      assert.deepEqual(a.head, ['H4.mcard-h', 'DIV.srch-card-status', 'DIV.mcard-sub'], 'the name, where it sits, the type and place line');
       assert.deepEqual(m.head, a.head, 'the same head on both');
       assert.match(a.pill, /^srch-pill (good|signal|bad)$/, 'where it sits, with its tone: ' + a.pill);
-      assert.deepEqual(a.keys, ['With Intelligence (Nov 2026)', 'File summary (AI-written)'],
-        'the With Intelligence intention with its date, then the file summary labelled as AI-written (never "Said")');
+      const wiPos = a.text.indexOf('With Intelligence intention, Nov 2026'), filePos = a.text.indexOf('Summary from the enriched file (AI-written)');
+      assert.ok(wiPos >= 0 && filePos > wiPos, 'the With Intelligence intention with its date, then the file summary labelled as AI-written (never "Said")');
       assert.equal(new Set(a.links).size, a.links.length, 'each link once: ' + a.links.join(', '));
       assert.deepEqual(a.buttons, ['Open'], 'Open is offered once');
 
-      await p.locator('#pg-body .srch-card', { hasText: 'Sample Family Office' }).getByRole('button', { name: 'Open' }).click();
+      await p.locator('#pg-body .srch-grid .mcard', { hasText: 'Sample Family Office' }).getByRole('button', { name: 'Open' }).click();
       await p.waitForFunction(() => current === 'mandate' && document.querySelector('#pg-body .md-head'));
       const fromSearch = await p.evaluate(shape);
 
@@ -123,7 +123,7 @@ for (const [w, h] of [[1280, 900], [390, 844]]) {
 
       // Back returns to Search with the result.
       await p.getByRole('button', { name: '← Back' }).click();
-      await p.waitForFunction(() => current === 'search' && [...document.querySelectorAll('#pg-body .srch-card')].some(e => /Sample Family Office/.test(e.textContent)));
+      await p.waitForFunction(() => current === 'search' && [...document.querySelectorAll('#pg-body .srch-grid .mcard')].some(e => /Sample Family Office/.test(e.textContent)));
       assert.deepEqual(errs, [], 'no page errors');
     } finally {
       await browser.close();

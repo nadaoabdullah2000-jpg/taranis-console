@@ -50,7 +50,9 @@ const ROWS = [
   { id: 2, investor_name: 'Teachers’ Pension Fund of Westland (TPFW)', organization_name: "Teachers' Pension Fund of Westland", wi: '100' },
   { id: 3, investor_name: 'Teachers’ Pension Fund of Westland (TPFW)', organization_name: null, wi: '100' },
   { id: 4, investor_name: 'Teachers’ Pension Fund of Westland (TPFW)', organization_name: null, wi: '100', validation_status: 'merged' },
-  { id: 10, investor_name: 'Harbor Investments (HIM)', organization_name: null, wi: '200' },
+  // one alert stored twice (rows 10 and 13), and another alert (row 11): two mandates, not three
+  { id: 10, investor_name: 'Harbor Investments (HIM)', organization_name: null, wi: '200', alert_date: '2026-09-01', alert_type: 'Intention', intention_summary: 'Looking for long/short equity' },
+  { id: 13, investor_name: 'Harbor Investments (HIM)', organization_name: null, wi: '200', alert_date: '2026-09-01', alert_type: 'Intention', intention_summary: 'Looking for  long/short equity ' },
   { id: 11, investor_name: 'Harbor Investments (HIM)', organization_name: null, wi: '200' },
   { id: 12, investor_name: 'Harbor Holdings Inc.', organization_name: 'Harbor Investments', wi: '300' },
   { id: 20, investor_name: 'Oak Group (OG)', organization_name: null, wi: '400' },
@@ -93,7 +95,7 @@ test('Search: one result per investor, different investors kept apart', { skip: 
     assert.ok(by['Harbor Investments (HIM)'] && by['Harbor Holdings Inc.'], 'two different investors stay apart');
     assert.deepEqual(by['Harbor Investments (HIM)'].names, ['Harbor Investments (HIM)'], 'another investor’s organisation name is not folded into a look-alike');
     assert.ok(by['Harbor Holdings Inc.'].names.includes('Harbor Investments'), 'it goes with the investor whose rows carry it');
-    assert.equal(by['Harbor Investments (HIM)'].mandates, 2);
+    assert.equal(by['Harbor Investments (HIM)'].mandates, 2, 'distinct alerts are counted, not stored copies');
 
     assert.ok(by['Oak Group (OG)'] && by['Oak Group'], 'Oak Group (an organisation name on Pine Partners’ row) stays apart from Oak Group (OG)');
     assert.equal(by['Oak Group'].on, 'Pine Partners', 'and says whose records it is on');

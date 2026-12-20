@@ -3239,7 +3239,10 @@ function matchCard(m, opts) {
   // opts.variant: 'v-iconn' (purple) or 'v-preqin' (green) for the source tabs; none = the Opportunities colours.
   const card = el('div', { class: 'mcard ' + tone + (opts.variant ? ' ' + opts.variant : '') + (opts.look === 'alc' ? ' alc-look' : ''), 'data-mid': m && m.id !== undefined && m.id !== null ? String(m.id) : '' });
   if (opts.badge) card.appendChild(el('span', { class: 'mcard-src' }, opts.badge));
-  card.appendChild(el('h4', { class: 'mcard-h' }, investorLabel(m)));
+  // 17 Dec 2026 (Search): opts.place / opts.status say where the record sits (a pill under the name); opts.title names it.
+  if (opts.place) card.setAttribute('data-place', opts.place);
+  card.appendChild(el('h4', { class: 'mcard-h' }, opts.title || investorLabel(m)));
+  if (opts.status) card.appendChild(opts.status);
   card.appendChild(el('div', { class: 'mcard-sub' },
     [typeLabel(m.investor_type) || (opts.look === 'alc' ? 'Type not stated' : ''),
      m.investor_country ? countryName(m.investor_country) : (opts.look === 'alc' ? 'Country not stated' : ''),
@@ -3254,17 +3257,23 @@ function matchCard(m, opts) {
     let fails = (Array.isArray(opts.reject) && opts.reject.length) ? opts.reject : rejectFails(m);
     if (!fails.length) fails = [isNotMandate(m) ? 'Not an investor mandate' : 'Rejected'];
     const n = fails.length;
+    // opts.rejectHead [label, line] (17 Dec 2026, Search): an alert set aside as news, not an investor mandate, says so
+    // in a neutral colour; its stored automatic reason is listed as what it was set aside for, not as a fail.
+    const head = Array.isArray(opts.rejectHead) ? opts.rejectHead : null;
+    const col = head ? 'var(--ink-2)' : 'var(--bad)';
     card.appendChild(el('div', { class: 'mcard-score' },
-      el('span', { style: 'color:var(--bad)' }, 'Rejected'),
-      el('b', { style: 'color:var(--bad);font-family:var(--font-body);font-weight:600;font-size:12.5px;letter-spacing:.01em;text-transform:none' },
-        isNotMandate(m) ? 'Not an investor mandate'
+      el('span', { style: 'color:' + col }, head ? head[0] : 'Rejected'),
+      el('b', { style: 'color:' + col + ';font-family:var(--font-body);font-weight:600;font-size:12.5px;letter-spacing:.01em;text-transform:none' },
+        head ? head[1] : isNotMandate(m) ? 'Not an investor mandate'
           : (n === 1 ? 'Fails one Taranis criterion' : 'Fails ' + n + ' Taranis criteria'))));
-    const seg = el('div', { class: 'mcard-seg' });
-    for (let i = 0; i < n; i++) seg.appendChild(el('div', { class: 'seg miss' }));
-    card.appendChild(seg);
+    if (!head) {
+      const seg = el('div', { class: 'mcard-seg' });
+      for (let i = 0; i < n; i++) seg.appendChild(el('div', { class: 'seg miss' }));
+      card.appendChild(seg);
+    }
     const cr = el('div', { class: 'mcard-crit' });
     fails.map(humanReason).filter(Boolean).forEach((name) => cr.appendChild(el('div', { class: 'mcard-c' },
-      el('span', { class: 'mk no' }, '\u2717'), el('span', null, name))));
+      el('span', { class: 'mk ' + (head ? 'unk' : 'no') }, head ? '\u2013' : '\u2717'), el('span', null, name))));
     contextRows(cr, m);
     card.appendChild(cr);
   } else {
@@ -9985,6 +9994,15 @@ function searchKey(name) {
   for (let i = 0; i < 2; i++) s = s.replace(SEARCH_SUFFIX, '');
   return s.trim();
 }
+// 17 Dec 2026: one With Intelligence alert stored several times (one row per email it came in) is one mandate in the
+// counts, as Search shows it as one card: the same investor, alert date, alert type and text. A row with no text counts
+// on its own.
+function searchAlertKey(m, wi) {
+  const txt = String((m && m.intention_summary) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!txt) return 'id:' + (m && m.id);
+  const who = wi || String((m && (m.organization_name || m.investor_name)) || '').trim().toLowerCase();
+  return [who, String((m && m.alert_date) || '').slice(0, 10), String((m && m.alert_type) || '').toLowerCase(), txt].join('|');
+}
 // The mandate rows behind each suggested name (read-only; the rows Search counts: pending and merged rows are left out).
 // Per name: the rows carrying it as investor name, and the rows carrying it only as organisation name (whose investor
 // name, and WI id, are another's).
@@ -9992,7 +10010,7 @@ async function searchIdentities(names) {
   const uniq = [...new Set(names.filter(Boolean))].slice(0, 60);
   if (!uniq.length) return null;
   const list = uniq.map(n => '"' + n.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join(',');
-  const rows = (await supaSelect('wi_mandates', 'select=id,investor_name,organization_name,validation_status,wi:evidence->>wi_investor_id'
+  const rows = (await supaSelect('wi_mandates', 'select=id,investor_name,organization_name,validation_status,alert_date,alert_type,intention_summary,wi:evidence->>wi_investor_id'
     + '&or=' + encodeURIComponent('(investor_name.in.(' + list + '),organization_name.in.(' + list + '))') + '&limit=3000'))
     .filter(x => !['pending', 'merged'].includes(x.validation_status));
   const byName = new Map();   // lowercase name -> { own:[{id,wi}], viaOrg:[{id,wi,owner}] }
@@ -10001,8 +10019,9 @@ async function searchIdentities(names) {
   for (const m of rows) {
     if (seen.has(m.id)) continue; seen.add(m.id);
     const inv = String(m.investor_name || '').trim(), org = String(m.organization_name || '').trim(), wi = m.wi ? String(m.wi) : '';
-    if (inv) slot(inv.toLowerCase()).own.push({ id: m.id, wi });
-    if (org && org.toLowerCase() !== inv.toLowerCase()) slot(org.toLowerCase()).viaOrg.push({ id: m.id, wi, owner: inv });
+    const k = searchAlertKey(m, wi);
+    if (inv) slot(inv.toLowerCase()).own.push({ id: m.id, wi, k });
+    if (org && org.toLowerCase() !== inv.toLowerCase()) slot(org.toLowerCase()).viaOrg.push({ id: m.id, wi, owner: inv, k });
   }
   for (const s of byName.values()) {
     s.wi = new Set(s.own.map(r => r.wi).filter(Boolean));
@@ -10060,7 +10079,7 @@ function searchMerge(members, info) {
     String(s.kind || '').split(',').filter(Boolean).forEach(k => kinds.add(k));
     const i = info(s);
     if (i) {
-      for (const r of i.own.concat(i.viaOrg)) { wiById[r.id] = r.wi; if (mine(r)) mandates.add(r.id); }
+      for (const r of i.own.concat(i.viaOrg)) { wiById[r.id] = r.wi; if (mine(r)) mandates.add(r.k || r.id); }
       // The database counts one per source name: investor names, other organisation names, then contacts.
       if (String(s.kind || '').includes('contact')) contacts += Math.max(0, (Number(s.count) || 0) - i.own.length - i.viaOrg.length);
     } else if (String(s.kind || '').split(',').includes('contact') && !String(s.kind || '').includes('mandate')) contacts += Number(s.count) || 1;
@@ -10079,7 +10098,7 @@ function searchMerge(members, info) {
 }
 
 async function searchCompany(name) {
-  if (DEMO) return demoResponse('search.company');
+  if (DEMO) return demoResponse(/eastbrook/i.test(String(name || '')) ? 'search.company.eastbrook' : 'search.company');
   try { return await supaRpc('console_search_company', { p_name: name }); }
   catch (e) {
     if (e.message !== 'NO_SUPABASE') throw e;
@@ -10107,34 +10126,21 @@ function ensureSearchCss() {
   + ".srch-h{font-family:var(--font-display);font-size:22px;font-weight:400;margin:22px 0 4px;color:var(--ink)}"
   + ".srch-sec{font-size:12px;letter-spacing:.01em;text-transform:none;--lbl:1;color:var(--ink-3);margin:22px 0 8px}"
   + ".srch-none{font-size:13px;color:var(--ink-3);margin:0}"
-  // 16 Dec 2026: the Search result card (searchCard), in the Opportunities card design: name and where it sits first,
-  // then organisation, type and place, the key facts, the quote, the source with its links and Open.
-  + ".srch-stack{display:flex;flex-direction:column;gap:12px}"
+  // 17 Dec 2026: the Search results are Opportunities cards (matchCard) in the same grid; Search adds the status under the
+  // name, the tags and the source line. The line under the investor name says where the investor sits.
   + ".srch-sum{font-size:12.5px;color:var(--ink-3);margin:-4px 0 10px}"
-  + ".srch-card{border-left:4px solid var(--rule);padding:16px 18px}"
-  + ".srch-card.good{border-left-color:var(--good)}.srch-card.signal{border-left-color:var(--signal)}.srch-card.bad{border-left-color:var(--bad)}"
-  + ".srch-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}"
-  + ".srch-card-name{font-family:var(--font-display);font-size:18px;font-weight:400;line-height:1.3;margin:0;color:var(--ink);overflow-wrap:anywhere;min-width:0;flex:1 1 260px}"
-  + ".srch-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.2;padding:4px 10px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-2);background:var(--card);white-space:nowrap}"
-  + ".srch-pill::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}"
+  + ".srch-lead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--ink-2);margin:6px 0 4px}"
+  + ".srch-card-status{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:6px 0 8px}"
+  + ".srch-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.2;padding:4px 10px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-2);background:var(--card);white-space:normal}"
+  + ".srch-pill::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}"
   + ".srch-pill.good{color:var(--good);background:var(--good-soft);border-color:transparent}"
   + ".srch-pill.signal{color:var(--signal);background:var(--signal-soft);border-color:transparent}"
   + ".srch-pill.bad{color:var(--bad);background:var(--bad-soft);border-color:transparent}"
-  + ".srch-card-meta{font-size:13px;color:var(--ink-2);margin:6px 0 0;overflow-wrap:anywhere}"
-  + ".srch-card-where{font-size:12.5px;color:var(--ink-3);margin:3px 0 0}"
-  + ".srch-card-tags{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}"
+  + ".srch-card-where{font-size:12.5px;color:var(--ink-3)}"
+  + ".srch-card-quote{margin:12px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink)}.srch-card-quote .k{display:block;font-size:11.5px;color:var(--ink-3)}.srch-card-quote p{margin:2px 0 0;overflow-wrap:anywhere}"
+  + ".srch-card-tags{display:flex;gap:6px;flex-wrap:wrap}"
   + ".srch-card-tags .tag{margin:0}"
-  + ".srch-card-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 16px;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--rule)}"
-  + ".srch-card-facts>div{min-width:0}"
-  + ".srch-card-facts dt{font-size:11.5px;color:var(--ink-3);margin:0}"
-  + ".srch-card-facts dd{font-size:13.5px;color:var(--ink);margin:2px 0 0;overflow-wrap:anywhere}"
-  + ".srch-card-quote{margin:12px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink)}"
-  + ".srch-card-quote .k{display:block;font-size:11.5px;color:var(--ink-3);margin:0 0 2px}"
-  + ".srch-card-quote p{margin:0;overflow-wrap:anywhere}"
-  + ".srch-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:14px 0 0}"
-  + ".srch-card-src{font-size:12.5px;color:var(--ink-3);display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;min-width:0}"
-  + ".srch-card-foot .acts{margin:0}"
-  + "@media (max-width:640px){.srch-card{padding:14px}.srch-card-name{font-size:16.5px;flex-basis:100%}.srch-card-foot{align-items:flex-start;flex-direction:column}}";
+  + ".srch-card-src{font-size:12.5px;color:var(--ink-3);display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;min-width:0;margin-top:12px;padding-top:10px;border-top:1px solid var(--rule)}";
   document.head.appendChild(s);
 }
 
@@ -10143,16 +10149,58 @@ function ensureSearchCss() {
    short row: on 16 Dec 2026, 65 of 358 mandate results showed another category than Opportunities (Matched cards as
    "Uncertain" or "Needs data"). Search now reads the same list columns as Opportunities for those ids (read-only) and
    says where each record sits: its Opportunities card's category when it is on one (the same oppsModeOf, so a record
-   folded into another card shows that card's category), otherwise Rejected, To validate, Low fit or No data. */
+   folded into another card shows that card's category), otherwise its own verdict.
+   17 Dec 2026 (user: a university's two staff-news alerts showed "Rejected" while the university is Matched): a record
+   on no Opportunities card was called Rejected whatever it was. Now (recordStatus):
+   - Rejected only for a record with a rejection verdict: stored (new_qualification / qualification, as the Rejected
+     page reads it) or the current rule's (oppsModeOf, as Opportunities leaves it out). A person's reject is Rejected.
+   - An alert rejected automatically that is news, not a mandate (WI's "not a mandate" tags as on the Rejected page's
+     "Not a mandate" chip, manager news, or a people move: hires, departures, appointments) is "Not a mandate (news
+     alert)": the same item-level reject that lets the investor's allocator have its own Opportunities card
+     (allocAlertRejected). It is never counted as rejected. A reject of the investor itself (entityRejected, hedge funds
+     checked as not bought) stays Rejected.
+   - A record with no rejection of its own that is on no card (usually another record rejects the investor as a whole) is
+     "Not listed in Opportunities", not "Rejected". */
 const SEARCH_PLACE = {
   matched:  ['Opportunities · Matched', 'good'],
   review:   ['Opportunities · Under review', 'signal'],
   low:      ['Low fit', 'signal'],
   nodata:   ['No data available on the platform', ''],
+  news:     ['Not a mandate (news alert)', ''],
+  unlisted: ['Not listed in Opportunities', ''],
   rejected: ['Rejected', 'bad'],
   validate: ['To validate', 'signal']
 };
-const SEARCH_PLACE_ORDER = ['matched', 'review', 'low', 'nodata', 'validate', 'rejected'];
+const SEARCH_PLACE_ORDER = ['matched', 'review', 'low', 'nodata', 'validate', 'news', 'unlisted', 'rejected'];
+// Staff news about an allocator (hires, departures, appointments). With Intelligence files these under "People": such an
+// item is staff news unless it speaks of placing money (RE_PEOPLE_PLACES, as isManagerNews reads it) or of the portfolio.
+// Without a tag the headline itself must name a move and a person's role; "hires first OCIO" or "hires three managers"
+// is a mandate, not a person, and stays what its verdict says.
+const RE_PEOPLE_PLAN = /\bplans? to\b|\bintends? to\b|\broster\b|\bmandates?\b|\brfps?\b|\btickets?\b/i;
+const RE_STAFF_MOVE = /\b(re)?hir(es|ed|ing)\b|\bappoint(s|ed|ment)?\b|\bnam(es|ed)\b|\bjoin(s|ed)\b|\bpromot(es|ed|ion)\b|\bdepart(s|ed|ing|ure)?\b|\bleav(es|ing)\b|\bstep(s|ped|ping)? down\b|\bretir(es?|ed|ing|ement)\b|\bresign(s|ed|ation)?\b|\bexits?\b|\btaps\b|\badds\b|\brecruits\b|\bsucce(eds?|ssor)\b/i;
+const RE_STAFF_ROLE = /\b(d?cio|ceo|coo|cfo|chief|chair(man|woman)?|president|head|director|officer|partner|associates?|analysts?|portfolio manager|veteran|vet|executive|trustee)\b/i;
+const RE_STAFF_NOT = /allocat|\bcommit(s|ted|ting|ments?)?\b|\bsearch(es|ing)?\b|\bseed(s|ed|ing|ers?)?\b|\bseeks?\b|\blook(s|ing)? (for|to)\b|\binvests? in\b|\bo?cio (mandate|provider|search)\b|\bocio\b|\boutsourc/i;
+function alertHeadline(m) {
+  const labels = jsonArr(m && m.source_links).map(l => String((l && l.label) || '').replace(/\s+/g, ' ').trim()).filter(l => l && !/^view /i.test(l));
+  return [labels.join(' | '), String((m && m.intention_summary) || '')].join(' | ');
+}
+function isNewsAlert(m) {
+  if (!m || m._alloc) return false;
+  if (isNotMandate(m)) return true;
+  try { if (isManagerNews(m, sigText(m))) return true; } catch (_) { /* judged on the headline below */ }
+  const tag = String(m.investor_tag || '').trim().toLowerCase();
+  const h = [alertHeadline(m), m.requirements_raw, m.appetite_raw].map(x => String(x || '')).join(' | ').replace(RE_NEGATED, ' ');
+  if (RE_PEOPLE_PLAN.test(h)) return false;
+  if (tag === 'people') return !RE_PEOPLE_PLACES.test(h.toLowerCase());
+  return !tag && RE_STAFF_MOVE.test(h) && RE_STAFF_ROLE.test(h) && !RE_STAFF_NOT.test(h);
+}
+// Rejected as an item (a news alert), not as the investor: the condition allocAlertRejected applies to a rejected row.
+function newsReject(m) {
+  if (!m || String(m.verdict_source || '') === 'manual') return false;
+  if (isNotMandate(m)) return true;   // the Rejected page's own "Not a mandate" chip
+  if (['no', 'not_allocator'].includes(String(m.hf_evidence || ''))) return false;
+  return isNewsAlert(m) && !entityRejected(m);
+}
 // The Opportunities card a record is on: its own card, or the card its row is folded into (_intentions), or for an
 // allocator from the file its own card or the pipeline card it is shown on (_allocs).
 function searchCardOf(cards, rec) {
@@ -10165,6 +10213,20 @@ function searchCardOf(cards, rec) {
   const id = String(rec.id);
   return cards.find(c => c && !c._alloc && rowsOf(c).some(x => x && String(x.id) === id)) || null;
 }
+// A record's own status, from the functions Opportunities (oppsModeOf) and Rejected (effectivelyRejected, isNotMandate)
+// use. { key, manual? }.
+function recordStatus(m) {
+  if (!m) return { key: 'nodata' };
+  if (String(m.validation_status || '') === 'pending') return { key: 'validate' };
+  const mode = oppsModeOf(m);
+  const stored = String(m.new_qualification || m.qualification || '').trim().toLowerCase() === 'rejected';
+  if (mode === 'rejected' || (stored && effectivelyRejected(m))) {
+    if (String(m.verdict_source || '') === 'manual') return { key: 'rejected', manual: true };
+    if (newsReject(m)) return { key: 'news' };
+    return { key: 'rejected' };
+  }
+  return { key: mode };
+}
 // Where a record sits. cards: the Opportunities rows when loaded (OPPS_ROWS), else null (decided from the row itself).
 function searchPlacement(rec, cards) {
   if (!rec) return { key: 'nodata' };
@@ -10175,14 +10237,22 @@ function searchPlacement(rec, cards) {
     const own = rec._allocId != null ? !!(card._alloc && String(card._alloc.id) === String(rec._allocId)) : String(card.id) === String(rec.id);
     return { key: k, card, folded: !own };
   }
-  // Not on any Opportunities card while that list is loaded: the record (or its whole investor) is rejected.
-  // (Sample rows without a database id are placed from the row itself.)
-  if (Array.isArray(cards) && rec._allocId == null && Number(rec.id) > 0) return { key: 'rejected' };
-  // An allocator from the file that is on no card while the file is merged in: its pipeline row's verdict (rejected) stands.
-  if (Array.isArray(cards) && rec._allocId != null && cards.some(c => c && c._alloc)) return { key: 'rejected' };
-  if (rec._allocId != null && rec._row) { const k = oppsModeOf(rec._row); return { key: k }; }
-  if (effectivelyRejected(rec)) return { key: 'rejected' };
-  return { key: oppsModeOf(rec) };
+  if (rec._allocId != null) {
+    // An allocator from the file on no card while the file is merged in: its pipeline record's verdict stands (the record
+    // is placed as any record); else its own row.
+    const a = rec._alloc || (rec._row && rec._row._alloc) || null;
+    if (Array.isArray(cards) && cards.some(c => c && c._alloc)) {
+      const pipe = a && a.mandate_id != null ? ALLOC_PIPE.get(String(a.mandate_id)) : null;
+      const s = pipe ? recordStatus(pipe) : { key: a && String(a.verdict || '').toLowerCase() === 'rejected' ? 'rejected' : 'unlisted' };
+      return ['rejected', 'validate'].includes(s.key) ? s : { key: 'unlisted' };
+    }
+    return rec._row ? recordStatus(rec._row) : { key: 'nodata' };
+  }
+  const own = recordStatus(rec);
+  // On no card while the list is loaded, with no verdict that keeps it out: usually another record rejects the investor
+  // as a whole (openOpportunities' rejectedKeys). (Sample rows without a database id are placed from the row.)
+  if (Array.isArray(cards) && Number(rec.id) > 0 && ['matched', 'review', 'low', 'nodata'].includes(own.key)) return { key: 'unlisted' };
+  return own;
 }
 // The list columns of the mandates a search returned, merged onto its rows (the search's own match / source_count kept).
 async function searchFullRows(mandates) {
@@ -10199,58 +10269,91 @@ async function searchFullRows(mandates) {
     return full ? Object.assign({}, full, { match: m.match, source_count: m.source_count }) : m;
   });
 }
-// The facts a card lists: score, alert date, AUM, ticket, strategy. Missing ones are left out, never shown as zero.
-function searchFacts(m) {
-  const fit = m && !m._noScore ? sortFit(m) : null;
-  const tick = numOrNull(m.ticket_min_usd) > 0 || numOrNull(m.ticket_max_usd) > 0
-    ? [money(m.ticket_min_usd), money(m.ticket_max_usd)].filter(Boolean).join(' – ') : '';
-  const strat = tagList(m.strategies);
-  return [
-    ['Taranis score', fit === null || fit === undefined || !isFinite(Number(fit)) ? '' : Math.round(Number(fit) * 100) + '%'],
-    ['Alert', m.alert_date ? fmtDate(m.alert_date) : ''],
-    ['AUM', aumText(m) || (m.aum_band ? cleanText(m.aum_band) : '')],
-    ['Ticket', tick],
-    ['Strategy', strat ? cutWords(strat, 60) : '']
-  ].filter(x => x[1]);
+// A suggestion's status (17 Dec 2026): the category of the investor's Opportunities card when it has one (matched by its
+// With Intelligence id, or by name for an allocator from the file), from the loaded Opportunities list; else nothing is
+// claimed (the records' own statuses show once it is opened).
+function searchSuggestStatus(s, cards) {
+  if (!s || !Array.isArray(cards)) return null;
+  const wi = new Set((s.wi || []).map(String));
+  const keys = new Set((s.names || [s.name]).map(n => searchKey(n)).filter(Boolean));
+  const card = cards.find(c => c && (rowsOf(c).some(x => { const w = x && (x._alloc ? x._alloc.wi_id : evidenceObj(x).wi_investor_id); return w && wi.has(String(w)); })
+    || (c._alloc && keys.has(searchKey(c._alloc.name)))
+    || (!wi.size && keys.has(searchKey(investorLabel(c))))));
+  return card ? { key: oppsModeOf(card), card } : null;
 }
-let SEARCH_CARD_N = 0;
-/* One Search result card. o: name, place ({key, card, folded}), org, type, country, city, tags [[label, tone]],
-   facts [[k, v]], quotes [[label, text]], source (text), links [anchor], actions [{label, run, primary}]. */
-function searchCard(o) {
-  ensureAllocCss();
-  const [label, tone] = SEARCH_PLACE[o.place && o.place.key] || SEARCH_PLACE.nodata;
-  const nid = 'srch-card-' + (++SEARCH_CARD_N);
-  const card = el('article', { class: 'alc-card srch-card' + (tone ? ' ' + tone : ''), 'aria-labelledby': nid,
-    'data-place': (o.place && o.place.key) || 'nodata' });
-  card.appendChild(el('div', { class: 'srch-card-top' },
-    el('h4', { class: 'srch-card-name', id: nid }, o.name || 'Unnamed'),
-    el('span', { class: 'srch-pill' + (tone ? ' ' + tone : ''), title: 'Where this record sits in the console' }, label)));
-  const where = [o.org, o.type ? typeLabel(o.type) : '', [o.city, o.country ? countryName(o.country) : ''].filter(Boolean).join(', ')].filter(Boolean);
-  card.appendChild(el('p', { class: 'srch-card-meta' }, where.length ? where.join('  ·  ')
-    : el('span', { class: 'alc-muted' }, 'Type and place not stated')));
-  if (o.place && o.place.folded && o.place.card) {
-    card.appendChild(el('p', { class: 'srch-card-where' }, 'Shown in Opportunities on the card of ' + investorLabel(o.place.card) + '.'));
-  }
+function searchStatusPill(place) {
+  const key = (place && place.key) || 'nodata';
+  const [label, tone] = SEARCH_PLACE[key] || SEARCH_PLACE.nodata;
+  return el('span', { class: 'srch-pill' + (tone ? ' ' + tone : ''), title: 'Where this record sits in the console' },
+    label + (key === 'rejected' && place.manual ? ' by a person' : ''));
+}
+/* The Search result card (17 Dec 2026, user: "the cards' shape didn't change"): the Opportunities card itself (matchCard,
+   in its allocator look, in the same grid), so a result has the same layout, sections and size as on Opportunities.
+   Search adds only where the record sits (a pill under the name), the tags it had (sources, similar name, another
+   investor's record) and its source line: "With Intelligence alert #…", the profile / intention / article links, Open. */
+function searchResultCard(m, place, o) {
+  o = o || {};
+  const key = (place && place.key) || 'nodata';
+  const tone = (SEARCH_PLACE[key] || SEARCH_PLACE.nodata)[1];
+  const head = el('div', { class: 'srch-card-status' }, searchStatusPill(place));
+  if (place && place.folded && place.card) head.appendChild(el('span', { class: 'srch-card-where' }, 'Shown in Opportunities on the card of ' + investorLabel(place.card) + '.'));
+  if (key === 'unlisted') head.appendChild(el('span', { class: 'srch-card-where' }, 'It has no rejection of its own. Usually another record rejects the investor as a whole.'));
   if (o.tags && o.tags.length) {
     const t = el('div', { class: 'srch-card-tags' });
     for (const [l, c] of o.tags) t.appendChild(el('span', { class: 'tag ' + (c || '') }, l));
-    card.appendChild(t);
+    head.appendChild(t);
   }
-  if (o.facts && o.facts.length) {
-    const dl = el('dl', { class: 'srch-card-facts' });
-    for (const [k, v] of o.facts) dl.appendChild(el('div', null, el('dt', null, k), el('dd', null, String(v))));
-    card.appendChild(dl);
+  // The contacts block of the Opportunities card; its links go to the Search source line, so each link shows once.
+  const people = contactsLinks(m);
+  const links = (o.links || []).concat([...people.querySelectorAll('.alst-links a')]).filter(uniqHref());
+  people.querySelectorAll('.alst-links').forEach(n => n.remove());
+  const src = el('div', { class: 'srch-card-src' }, o.source ? el('span', null, o.source) : null, ...links);
+  const quote = o.quote ? el('div', { class: 'srch-card-quote' }, el('span', { class: 'k' }, 'What the alert said'), el('p', null, cutWords(String(o.quote), 320))) : null;
+  const why = key === 'news' ? rejectFails(m).map(r => 'Automatic check on this alert: ' + (humanReason(r) || r)) : null;
+  return matchCard(m, {
+    tone: tone || 'quiet', look: 'alc', place: key, title: o.title, status: head,
+    reject: key === 'news' ? (why.length ? why : ['Set aside automatically']) : key === 'rejected',
+    rejectHead: key === 'news' ? ['Not a mandate', 'News alert, not an investor mandate'] : null,
+    noIntel: key === 'news', extra: [quote, people, src], actions: o.actions || []
+  });
+}
+// One With Intelligence alert is one card: copies the search returned apart (the RPC also splits by email subject) are
+// folded when they say the same and sit in the same place; the sources add up. The first one (newest) is kept.
+function searchFoldCopies(placed) {
+  const by = new Map();
+  for (const p of placed) {
+    const k = Number(p.m.id) > 0 ? searchAlertKey(p.m, String(evidenceObj(p.m).wi_investor_id || '')) + '|' + p.place.key + '|' + !!p.place.manual : Symbol();
+    const had = by.get(k);
+    if (!had) by.set(k, p);
+    else had.m = Object.assign({}, had.m, { source_count: (Number(had.m.source_count) || 1) + (Number(p.m.source_count) || 1) });
   }
-  for (const [k, v] of (o.quotes || [])) {
-    if (!v) continue;
-    card.appendChild(el('div', { class: 'srch-card-quote' }, el('span', { class: 'k' }, k), el('p', null, cutWords(String(v), 320))));
-  }
-  const src = el('div', { class: 'srch-card-src' }, o.source ? el('span', null, o.source) : null);
-  for (const a of (o.links || []).filter(uniqHref())) src.appendChild(a);
-  const acts = el('div', { class: 'acts' });
-  for (const a of (o.actions || [])) acts.appendChild(el('button', { class: 'btn btn-sm ' + (a.primary ? '' : 'btn-quiet'), type: 'button', onclick: a.run }, a.label));
-  card.appendChild(el('div', { class: 'srch-card-foot' }, src, acts.children.length ? acts : null));
-  return card;
+  return [...by.values()];
+}
+// The summary line of a result section: where the results sit, each kind counted once (news alerts never as rejected).
+function searchPlaceSummary(list) {
+  const n = {}; let byPerson = 0;
+  for (const p of list) { n[p.place.key] = (n[p.place.key] || 0) + 1; if (p.place.key === 'rejected' && p.place.manual) byPerson++; }
+  const inOpps = (n.matched || 0) + (n.review || 0);
+  return [inOpps ? inOpps + ' in Opportunities' : '', n.low ? n.low + ' low fit' : '', n.nodata ? n.nodata + ' with no data' : '',
+    n.validate ? n.validate + ' to validate' : '', n.news ? n.news + ' not a mandate (news alert' + (n.news > 1 ? 's' : '') + ')' : '',
+    n.unlisted ? n.unlisted + ' not listed in Opportunities' : '',
+    n.rejected ? n.rejected + ' rejected' + (byPerson ? ' (' + (byPerson === n.rejected ? 'by a person' : byPerson + ' by a person') + ')' : '') : '']
+    .filter(Boolean).join('  ·  ');
+}
+// The line under the investor's name: where the investor sits, the allocator file first when it is in Opportunities
+// through it; its news alerts are related alerts, not its status.
+function searchLeadLine(placed, placedA) {
+  const inOpps = (p) => ['matched', 'review'].includes(p.place.key);
+  const best = (list) => list.filter(inOpps).sort((a, b) => SEARCH_PLACE_ORDER.indexOf(a.place.key) - SEARCH_PLACE_ORDER.indexOf(b.place.key))[0];
+  const a = best(placedA), m = best(placed);
+  const lead = a && (!m || SEARCH_PLACE_ORDER.indexOf(a.place.key) <= SEARCH_PLACE_ORDER.indexOf(m.place.key)) ? a : m;
+  const news = placed.filter(p => p.place.key === 'news').length;
+  if (!lead && !news) return null;
+  const bits = [];
+  if (lead) bits.push(lead === a ? 'through the allocator file' : 'through a With Intelligence alert');
+  if (news) bits.push(news + (news === 1 ? ' related news alert' : ' related news alerts') + ', not mandates');
+  return { via: lead ? (lead === a ? 'allocator' : 'mandate') : null, key: lead ? lead.place.key : null,
+    node: el('p', { class: 'srch-lead' }, lead ? searchStatusPill(lead.place) : null, el('span', null, bits.join('  ·  '))) };
 }
 
 RENDER.search = function (body) {
@@ -10315,6 +10418,8 @@ RENDER.search = function (body) {
         if (s.contacts) parts.push(s.contacts + (s.contacts === 1 ? ' contact' : ' contacts'));
       } else if (n > 1) parts.push(n + ' records');
       const others = (s.names || []).filter(x => x !== s.name);
+      const st = searchSuggestStatus(s, OPPS_ROWS);
+      if (st) parts.unshift((SEARCH_PLACE[st.key] || SEARCH_PLACE.nodata)[0]);
       const opt = el('li', { class: 'srch-opt', role: 'option', id: LIST_ID + '-' + i, 'aria-selected': 'false' },
         el('span', { class: 'nm' }, String(s.name || ''),
           others.length ? el('span', { class: 'aka' }, 'also listed as ' + others.join('; ')) : null,
@@ -10355,6 +10460,8 @@ RENDER.search = function (body) {
       if (my !== seq) return;              // a newer keystroke has taken over
       items = rows.slice(0, SEARCH_LIMIT);
       drawList(q);
+      // The statuses come from the Opportunities list (the shared load): drawn again once it is in.
+      if (!OPPS_ROWS) (OPPS_LOADING || loadOpportunities()).then(() => { if (my === seq && !list.hidden) drawList(q); }, () => {});
     } catch (e) {
       if (my !== seq) return;
       items = []; closeList();
@@ -10407,7 +10514,7 @@ RENDER.search = function (body) {
     detail.appendChild(el('p', { class: 'srch-sec' }, title + '  ' + rows.length));
     if (!rows.length) { detail.appendChild(el('p', { class: 'srch-none' }, 'None on file.')); return; }
     if (summary) detail.appendChild(el('p', { class: 'srch-sum' }, summary));
-    const stack = el('div', summary !== undefined ? { class: 'srch-stack' } : null);
+    const stack = el('div', summary !== undefined ? { class: 'matchgrid srch-grid' } : null);
     for (const r of rows) stack.appendChild(draw(r));
     detail.appendChild(stack);
   }
@@ -10467,22 +10574,16 @@ RENDER.search = function (body) {
       }
       // 16 Dec 2026: each result says where it sits in the console (the same category as Opportunities, Rejected and
       // To validate), from its full list row; results are listed Opportunities first, then Low fit / No data, then
-      // Rejected, newest first within each. A summary line counts them.
+      // Rejected. A summary line counts them. 17 Dec 2026: news alerts (not mandates) are their own section, "Related
+      // news alerts", never counted as rejected; when the investor is in Opportunities through the allocator file, the
+      // line under its name and the Allocator file section come first.
       const cards = Array.isArray(d._cards) ? d._cards : null;
-      const placed = mand.map(m => ({ m, place: searchPlacement(m, cards) }));
+      const placed = searchFoldCopies(mand.map(m => ({ m, place: searchPlacement(m, cards) })));
       const rank = (p) => { const i = SEARCH_PLACE_ORDER.indexOf(p.place.key); return i < 0 ? 99 : i; };
       placed.sort((a, b) => rank(a) - rank(b));
-      const placeSummary = (list) => {
-        const n = {}; for (const p of list) n[p.place.key] = (n[p.place.key] || 0) + 1;
-        const inOpps = (n.matched || 0) + (n.review || 0);
-        return [inOpps ? inOpps + ' in Opportunities' : '', n.low ? n.low + ' low fit' : '', n.nodata ? n.nodata + ' with no data' : '',
-          n.validate ? n.validate + ' to validate' : '', n.rejected ? n.rejected + ' rejected' : ''].filter(Boolean).join('  ·  ');
-      };
-      section('Mandates', placed, (p) => {
+      const mandCard = (p) => {
         const m = p.m;
         const tags = similar(m);
-        if (m.is_tech_investor === true) tags.push(['Tech investor', 'good']);
-        if (m.open_to_emerging_managers === true) tags.push(['Emerging managers', 'good']);
         if (isApproved(m)) tags.push(['Approved', 'good']);
         // schema-14 folds copies of one WI alert (same alert in several emails)
         // into one card; source_count says how many. Absent on older data.
@@ -10492,46 +10593,31 @@ RENDER.search = function (body) {
         // name is shown, but marked as another investor's.
         const rowWi = t.wiById && t.wiById[m.id];
         if (rowWi && t.wi && t.wi.length && !t.wi.includes(rowWi)) tags.push(['Another investor’s record', 'warn']);
-        const org = orgLabel(m);
-        return searchCard({
-          name: investorLabel(m), place: p.place, org, type: m.investor_type, country: m.investor_country, city: m.investor_city,
-          tags, facts: p.place.key === 'rejected' ? searchFacts(Object.assign({ _noScore: true }, m)) : searchFacts(m),
-          quotes: [['What the alert said', m.intention_summary]],
-          source: m.id ? 'With Intelligence alert #' + m.id : 'With Intelligence alert',
+        return searchResultCard(m, p.place, {
+          tags, quote: m.intention_summary,
+          source: (m.id ? 'With Intelligence alert #' + m.id : 'With Intelligence alert') + (m.alert_date ? ', ' + fmtDate(m.alert_date) : ''),
           links: [m.view_investor_url ? extLink(m.view_investor_url, 'With Intelligence profile') : null,
             m.view_intention_url ? extLink(m.view_intention_url, 'Intention') : null,
             m.view_article_url ? extLink(m.view_article_url, 'Article') : null],
-          actions: (DEMO || !m.id) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(m.id, 'search') }]
+          actions: (DEMO || !(Number(m.id) > 0)) ? [] : [{ label: 'Open', primary: true, run: () => openMandateById(m.id, 'search') }]
         });
-      }, placeSummary(placed));
-      // 10 Dec 2026 (schema-45): the enriched allocator file, its own section apart from the alert records. Shows the
-      // file's tier and Tech / Emerging columns as stored; opening it shows the allocator page (scored as in its tab).
-      // 16 Dec 2026: the same card as a mandate; where it sits comes from its Opportunities card (its own, or the pipeline
-      // card it is shown on).
+      };
+      // 10 Dec 2026 (schema-45): the enriched allocator file, its own section apart from the alert records. Opening it
+      // shows the allocator page (scored as in its tab). Where it sits comes from its Opportunities card (its own, or the
+      // pipeline card it is shown on); the card is that Opportunities card's row.
       const placedA = allocs.map(a => {
         const full = (ALLOC.rows || []).find(x => x && String(x.id) === String(a.id)) || null;
         const row = full ? allocSearchRow(full) : null;
-        return { a, full, row, place: searchPlacement({ id: 'alloc-' + a.id, _allocId: a.id, _row: row }, cards) };
+        return { a, full, row, place: searchPlacement({ id: 'alloc-' + a.id, _allocId: a.id, _alloc: full || a, _row: row }, cards) };
       });
       placedA.sort((x, y) => rank(x) - rank(y));
-      section('Allocator file', placedA, (p) => {
-        // 10 Dec 2026 (user: "fix the shape of the card"): the same card as a mandate, from the allocator's full row when
-        // it is loaded; each link once; the With Intelligence intention (dated) apart from the file's AI-written summary,
-        // never labelled as what the investor "said".
-        const a = p.a, full = p.full, row = p.row;
+      const allocCard = (p) => {
+        const a = p.a;
+        const own = p.place.card && p.place.card._alloc && String(p.place.card._alloc.id) === String(a.id) ? p.place.card : null;
+        const row = own || p.row || allocToRow(Object.assign({}, a));
         const tags = [[a.tier_label ? 'File tier: ' + a.tier_label : ('Tier ' + (a.tier || '?')), '']].concat(similar(a));
-        if (/^y/i.test(String(a.tech || ''))) tags.push(['Tech', 'good']);
-        if (/^y/i.test(String(a.emerging || ''))) tags.push(['Emerging managers', 'good']);
-        const wi = allocWiIntent(full || a);
-        const fileHead = String(a.intention || '').split(/\r?\n\s*\r?\n/)[0];
-        const wiDate = wi ? wiIntentDateText(wi.date) : '';
-        const facts = row ? searchFacts(Object.assign({}, row, { alert_date: null })) : [];
-        return searchCard({
-          name: a.name || 'Allocator', place: p.place,
-          type: row && row.investor_type, country: row && row.investor_country, city: row && row.investor_city,
-          tags, facts,
-          quotes: [wi ? ['With Intelligence' + (wiDate ? ' (' + wiDate + ')' : ''), wi.text] : null,
-                   ['File summary (AI-written)', fileHead]].filter(Boolean),
+        return searchResultCard(row, p.place, {
+          title: a.name || 'Allocator', tags,
           source: 'Enriched allocator file' + (a.wi_id ? ' · With Intelligence id ' + a.wi_id : ''),
           links: [a.wi_url, a.iconn_url, a.preqin_url].filter(u => https(u)).map(u => extLink(https(u), platformLabel(u) || 'Link')),
           actions: [{ label: 'Open', primary: true, run: async () => {
@@ -10540,7 +10626,14 @@ RENDER.search = function (body) {
             if (f) openAllocator(allocSearchRow(f)); else toast('This allocator is not in the loaded file.', true);
           } }]
         });
-      }, placeSummary(placedA));
+      };
+      const lead = searchLeadLine(placed, placedA);
+      if (lead) detail.appendChild(lead.node);
+      const own = placed.filter(p => p.place.key !== 'news'), news = placed.filter(p => p.place.key === 'news');
+      const mandSec = () => { if (own.length || !news.length) section('Mandates', own, mandCard, searchPlaceSummary(own)); };
+      const newsSec = () => { if (news.length) section('Related news alerts', news, mandCard, searchPlaceSummary(news)); };
+      const allocSec = () => section('Allocator file', placedA, allocCard, searchPlaceSummary(placedA));
+      if (lead && lead.via === 'allocator') { allocSec(); mandSec(); newsSec(); } else { mandSec(); newsSec(); allocSec(); }
       section('Contacts', cont, (c) => entry({
         action: c.name || 'Unnamed contact',
         who: [c.title || c.role, c.company].filter(Boolean).join(' · '),
@@ -14733,7 +14826,14 @@ function demoAllocators() {
       wi_url: 'https://platform.withintelligence.com/explore/investors/3', intention: null, needs_review: true, review_reasons: ['Preqin not confirmed'] },
     { ...base, id: 4, name: 'Sample Wealth Manager', tier: 4, tier_label: 'Opportunities', tech: 'No', emerging: 'Not stated', fit_status: null, source_row: 5,
       wi_url: 'https://platform.withintelligence.com/explore/investors/4', intention: 'Sample Wealth Manager: Equity / long-short in scope.',
-      needs_review: true, review_reasons: ['Not in Opportunities: With Intelligence match not checked', 'Preqin not confirmed'] }
+      needs_review: true, review_reasons: ['Not in Opportunities: With Intelligence match not checked', 'Preqin not confirmed'] },
+    // 17 Dec 2026: an invented university that is Matched through the file while its only With Intelligence alerts are
+    // staff news rejected automatically (the sample of Search's "Not a mandate (news alert)"; search "eastbrook").
+    { ...base, id: 5, name: 'Eastbrook University', tier: 1, tier_label: 'Strong', tech: 'Yes', emerging: 'Yes', fit_status: 'Strong', source_row: 6,
+      wi_id: '9005', wi_url: 'https://platform.withintelligence.com/explore/investors/5', investor_type: 'endowment', investor_country: 'US',
+      investor_city: 'Springfield', aum_usd: 6200000000, strategies: ['Equity Long/Short'], hf_evidence: 'confirmed', is_tech_investor: true,
+      tech_signal: 'Industries of interest include technology (sample)', intention: 'Eastbrook University: Equity / long-short in scope; Tech / AI angle present; Open to emerging managers.',
+      needs_review: false, review_reasons: [] }
   ];
 }
 
@@ -15960,7 +16060,7 @@ function demoResponse(action) {
       { name: 'Rivelle & Cie', kind: 'mandate,contact', count: 3 },
       { name: 'Summit Ridge Asset Management', kind: 'mandate', count: 1 },
       { name: 'Lakeview Wealth Management', kind: 'contact', count: 2 },
-      { name: 'Eastbrook University (EBU)', kind: 'mandate', count: 3 }
+      { name: 'Eastbrook University (EBU)', kind: 'mandate,allocator', count: 3 }
     ] },
     'search.company': { name: 'Rivelle & Cie',
       mandates: [
@@ -15988,6 +16088,27 @@ function demoResponse(action) {
         { full_name: 'Sophie Ravel', profile_url: 'https://www.linkedin.com/in/example', via: 'contact',
           mutual_to: ['Console Admin'], mutual_count: 1 }
       ] },
+    // 17 Dec 2026: an investor Matched through the allocator file whose With Intelligence alerts are staff news, rejected
+    // automatically as items (one alert stored four times, one twice: the RPC returns one row each, source_count copies).
+    'search.company.eastbrook': { name: 'Eastbrook University (EBU)',
+      mandates: [
+        { id: 90627, investor_name: 'Eastbrook University (EBU)', organization_name: 'Eastbrook University (EBU)', investor_type: 'Endowment',
+          investor_country: 'US', investor_tag: null, alert_type: 'Intention', alert_date: '2026-09-23', qualification: 'rejected',
+          new_qualification: 'rejected', new_fit_score: 0, verdict_source: null, validation_status: null, hf_evidence: 'unconfirmed',
+          hard_fail_reasons: ['Asset class excludes hedge funds'], evidence: { wi_investor_id: '9005' }, match: 'exact', source_count: 2,
+          intention_summary: 'Eastbrook CIO to depart for nonprofit foundation', view_investor_url: 'https://platform.withintelligence.com/explore/investors/5' },
+        { id: 90912, investor_name: 'Eastbrook University (EBU)', organization_name: 'Eastbrook University (EBU)', investor_type: 'Endowment',
+          investor_country: 'US', investor_tag: 'People', alert_type: 'Intention', alert_date: '2026-08-26', qualification: 'rejected',
+          new_qualification: 'rejected', new_fit_score: 0, verdict_source: null, validation_status: null, hf_evidence: 'unconfirmed',
+          hard_fail_reasons: ['Asset class excludes hedge funds'], evidence: { wi_investor_id: '9005' }, match: 'exact', source_count: 4,
+          intention_summary: 'Eastbrook University adds two investment associates', view_investor_url: 'https://platform.withintelligence.com/explore/investors/5' }
+      ],
+      allocators: [
+        { id: 5, name: 'Eastbrook University', wi_id: '9005', wi_url: 'https://platform.withintelligence.com/explore/investors/5', tier: 1,
+          tier_label: 'Strong', fit_status: 'Strong', tech: 'Yes', emerging: 'Yes', match: 'partial',
+          intention: 'Eastbrook University: Equity / long-short in scope; Tech / AI angle present; Open to emerging managers.' }
+      ],
+      contacts: [], documents: [], network: [] },
     'zoom.upcoming': { rows: [] },
     'crm.email.draft': { draft_id: 'drf-9931', contact_name: 'Morgan Kerr', to_addr: 'm.kerr@example.ch',
       subject: 'July TMS, and twenty minutes if you have them',

@@ -5,10 +5,11 @@
      showed Matched cards as "Uncertain" or "Needs data". searchFullRows reads the list columns for those ids and keeps
      the search's own match / source_count; the category is then the one Opportunities shows;
    - searchPlacement: a record on its own Opportunities card has that card's category; a record folded into another
-     card has that card's category and says so; a record on no card while the list is loaded is Rejected; a record
+     card has that card's category and says so; a record on no card is Rejected only with a rejection verdict; a record
      waiting in To validate says so; an allocator from the file is placed by its own card or the card it is shown on;
-   - the result card (searchCard): name and where it sits first, organisation / type / place, the facts that exist
-     (never a zero for a missing one), the quote, the source with each link once, Open; no page errors at 1280 and 390.
+   - 17 Dec 2026: no verdict is never Rejected; a person's reject is; staff news rejected automatically is "Not a mandate
+     (news alert)" and never counted as rejected; copies of one alert are one card; an investor in Opportunities through
+     the allocator file is introduced by that; the result card is the Opportunities card (matchCard), same width.
    Skipped when Playwright's browser is not available. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,7 +87,7 @@ test('Search reads the full list row: the category is the one Opportunities show
   });
 });
 
-test('searchPlacement: own card, folded card, no card (rejected), To validate, allocator cards', { skip }, async () => {
+test('searchPlacement: own card, folded card, no card, To validate, allocator cards', { skip }, async () => {
   await withConsole(1280, async (p) => {
     const r = await p.evaluate(() => {
       const a = { id: 990010, investor_name: 'Synthetic A', new_qualification: 'matched', qualification: 'matched' };
@@ -105,68 +106,105 @@ test('searchPlacement: own card, folded card, no card (rejected), To validate, a
         allocOwn: P({ id: 'alloc-77', _allocId: 77 }, cards),
         allocOnCard: P({ id: 'alloc-88', _allocId: 88 }, cards),
         allocNone: P({ id: 'alloc-99', _allocId: 99 }, cards),
+        allocRejected: P({ id: 'alloc-98', _allocId: 98, _alloc: { id: 98, mandate_id: 5, verdict: 'rejected' } }, cards),
         storedRejectNoList: P({ id: 990101, new_qualification: 'rejected', qualification: 'rejected' }, null),
         modes: { card: oppsModeOf(card), alloc: oppsModeOf(alloc), host: oppsModeOf(hostOf88) }
       };
     });
     assert.deepEqual(r.own, [r.modes.card, false, '990010'], 'its own card');
     assert.deepEqual(r.folded, [r.modes.card, true, '990010'], 'folded into the investor’s card: that card’s category');
-    assert.deepEqual(r.none, ['rejected', false, null], 'on no Opportunities card: Rejected');
+    assert.deepEqual(r.none, ['unlisted', false, null], 'on no Opportunities card, without a rejection verdict: never Rejected');
     assert.deepEqual(r.pending, ['validate', false, null], 'waiting in To validate');
     assert.deepEqual(r.allocOwn, [r.modes.alloc, false, 'alloc-77']);
     assert.deepEqual(r.allocOnCard, [r.modes.host, true, '990012'], 'an allocator shown on a pipeline card');
-    assert.deepEqual(r.allocNone, ['rejected', false, null], 'an allocator on no card: its pipeline row is rejected');
+    assert.deepEqual(r.allocNone, ['unlisted', false, null], 'an allocator on no card, no rejection known');
+    assert.deepEqual(r.allocRejected, ['rejected', false, null], 'an allocator whose pipeline record is rejected');
     assert.deepEqual(r.storedRejectNoList, ['rejected', false, null]);
   });
 });
 
-for (const w of [1280, 390]) {
-  test('The Search result card (' + w + 'px): name and place first, facts that exist, source and links once, Open', { skip }, async () => {
+test('Status: no verdict is never Rejected, a person’s reject is, staff news is not a mandate', { skip }, async () => {
+  await withConsole(1280, async (p) => {
+    const r = await p.evaluate(() => {
+      const base = { investor_name: 'Synthetic College', investor_type: 'Endowment', qualification: 'rejected', new_qualification: 'rejected',
+        new_fit_score: 0, hf_evidence: 'unconfirmed', hard_fail_reasons: ['Asset class excludes hedge funds'] };
+      let id = 991000;
+      const cards = [{ id: 1, investor_name: 'Someone Else', new_qualification: 'matched' }];
+      const K = (o) => { const x = searchPlacement(Object.assign({ id: ++id }, base, o), cards); return x.key + (x.manual ? ':manual' : ''); };
+      const open = { qualification: 'uncertain', new_qualification: 'uncertain', new_fit_score: 0.45, hard_fail_reasons: [] };
+      return {
+        people: K({ investor_tag: 'People', intention_summary: 'Synthetic College adds two investment associates' }),
+        untagged: K({ intention_summary: 'Synthetic CIO to depart for nonprofit foundation' }),
+        tagged: K({ investor_tag: 'Market trends', intention_summary: 'A review of the year' }),
+        stored: K({ hard_fail_reasons: ['Not an investor mandate - filed under People'], intention_summary: 'x' }),
+        manualNews: K({ investor_tag: 'People', verdict_source: 'manual', intention_summary: 'Synthetic College hires CIO' }),
+        manual: K({ verdict_source: 'manual', intention_summary: 'Looking for private equity' }),
+        realIntention: K({ intention_summary: 'Looking for private equity managers' }),
+        ocio: K({ intention_summary: 'Synthetic Foundation hires first OCIO' }),
+        roster: K({ investor_tag: 'People', intention_summary: 'CIO plans to maintain a roster of 10-15 funds' }),
+        entity: K({ investor_tag: 'People', investor_type: 'Hedge Fund', intention_summary: 'Synthetic Capital names new CIO' }),
+        noHf: K({ investor_tag: 'People', hf_evidence: 'no', intention_summary: 'Synthetic College names new CIO' }),
+        noVerdict: K(Object.assign({ intention_summary: 'Reviewing managers' }, open)),
+        blank: K({ qualification: null, new_qualification: null, new_fit_score: null, hard_fail_reasons: null, intention_summary: 'Reviewing managers' }),
+        noVerdictPeople: K(Object.assign({ investor_tag: 'People', intention_summary: 'Synthetic College names new CIO' }, open)),
+        label: searchStatusPill({ key: 'news' }).textContent, manualLabel: searchStatusPill({ key: 'rejected', manual: true }).textContent
+      };
+    });
+    assert.deepEqual(r, { people: 'news', untagged: 'news', tagged: 'news', stored: 'news', manualNews: 'rejected:manual', manual: 'rejected:manual',
+      realIntention: 'rejected', ocio: 'rejected', roster: 'rejected', entity: 'rejected', noHf: 'rejected', noVerdict: 'unlisted', blank: 'unlisted',
+      noVerdictPeople: 'unlisted', label: 'Not a mandate (news alert)', manualLabel: 'Rejected by a person' });
+  });
+});
+
+test('Summary counts and folding: distinct alerts, news never counted as rejected', { skip }, async () => {
+  await withConsole(1280, async (p) => {
+    const r = await p.evaluate(() => {
+      const P = (key, x) => ({ m: {}, place: Object.assign({ key }, x) });
+      const copy = (id, text, key, x) => ({ m: { id, investor_name: 'Synthetic College', alert_date: '2026-09-01', alert_type: 'Intention', intention_summary: text, source_count: 2 }, place: Object.assign({ key }, x) });
+      const folded = searchFoldCopies([copy(5, 'Names new CIO', 'news'), copy(4, 'Names  new CIO ', 'news'), copy(3, 'Names new CIO', 'rejected', { manual: true }), copy(2, 'Another alert', 'news')]);
+      return { news: searchPlaceSummary([P('news'), P('news')]), mix: searchPlaceSummary([P('matched'), P('news'), P('rejected', { manual: true }), P('rejected'), P('unlisted')]),
+        folded: folded.map(x => [x.m.id, x.m.source_count, x.place.key]),
+        lead: searchLeadLine([P('news'), P('news')], [P('matched')]).node.textContent, none: searchLeadLine([P('rejected')], []) };
+    });
+    assert.equal(r.news, '2 not a mandate (news alerts)');
+    assert.equal(r.mix, '1 in Opportunities  ·  1 not a mandate (news alert)  ·  1 not listed in Opportunities  ·  2 rejected (1 by a person)');
+    assert.deepEqual(r.folded, [[5, 4, 'news'], [3, 2, 'rejected'], [2, 2, 'news']], 'copies that say the same and sit in the same place are one card');
+    assert.equal(r.lead, 'Opportunities · Matched' + 'through the allocator file  ·  2 related news alerts, not mandates');
+    assert.equal(r.none, null);
+  });
+});
+
+for (const w of [1366, 390]) {
+  test('Search shows Opportunities cards (' + w + 'px): the investor’s status first, its news alerts apart', { skip }, async () => {
     await withConsole(w, async (p) => {
-      const r = await p.evaluate(() => {
-        const host = document.getElementById('pg-body');
-        const card = searchCard({
-          name: 'Synthetic Endowment', place: { key: 'matched' }, org: 'Synthetic Endowment Trust', type: 'endowment',
-          country: 'CH', city: 'Geneva', tags: [['Tech investor', 'good']],
-          // (_alloc: an allocator-file row keeps its own stored score; a pipeline row would be recalculated.)
-          facts: searchFacts({ _alloc: { id: 1 }, new_qualification: 'matched', new_fit_score: 0.85, alert_date: '2026-12-01',
-            aum_usd: 2500000000, ticket_min_usd: null, ticket_max_usd: null, strategies: ['equity_long_short'] }),
-          quotes: [['What the alert said', 'Looking for long/short equity managers with a technology focus.'], ['Empty', '']],
-          source: 'With Intelligence alert #990020',
-          links: [extLink('https://platform.withintelligence.com/investors/1', 'With Intelligence profile'),
-                  extLink('https://platform.withintelligence.com/investors/1', 'With Intelligence profile'), null],
-          actions: [{ label: 'Open', primary: true, run: () => {} }]
-        });
-        host.prepend(card);
-        const box = card.getBoundingClientRect();
-        const name = card.querySelector('.srch-card-name');
-        return {
-          cls: card.className, labelled: card.getAttribute('aria-labelledby') === name.id,
-          top: [...card.querySelector('.srch-card-top').children].map(c => c.className),
-          pill: card.querySelector('.srch-pill').textContent,
-          meta: card.querySelector('.srch-card-meta').textContent,
-          facts: [...card.querySelectorAll('.srch-card-facts dt')].map(x => x.textContent),
-          vals: [...card.querySelectorAll('.srch-card-facts dd')].map(x => x.textContent),
-          quotes: [...card.querySelectorAll('.srch-card-quote .k')].map(x => x.textContent),
-          links: card.querySelectorAll('.srch-card-src a').length,
-          buttons: [...card.querySelectorAll('.srch-card-foot button')].map(b => b.textContent),
-          overflow: card.scrollWidth > card.clientWidth + 1, fits: box.width <= innerWidth,
-          rejected: (() => { const c = searchCard({ name: 'X', place: { key: 'rejected' } }); return [c.className, c.querySelector('.srch-pill').textContent, c.querySelector('.srch-card-meta').textContent]; })()
-        };
-      });
-      assert.equal(r.cls, 'alc-card srch-card good', 'the Opportunities card base, the Matched tone');
-      assert.ok(r.labelled, 'the card is labelled by its name');
-      assert.deepEqual(r.top, ['srch-card-name', 'srch-pill good'], 'the name, then where it sits');
-      assert.equal(r.pill, 'Opportunities · Matched');
-      assert.equal(r.meta, 'Synthetic Endowment Trust  ·  Endowment  ·  Geneva, Switzerland');
-      assert.deepEqual(r.facts, ['Taranis score', 'Alert', 'AUM', 'Strategy'], 'no Ticket row when there is no ticket');
-      assert.equal(r.vals[0], '85%');
-      assert.equal(r.vals[2], '$2.5bn');
-      assert.deepEqual(r.quotes, ['What the alert said'], 'an empty quote is left out');
-      assert.equal(r.links, 1, 'each link once');
-      assert.deepEqual(r.buttons, ['Open']);
-      assert.ok(!r.overflow && r.fits, 'nothing runs out of the card at ' + w + 'px');
-      assert.deepEqual(r.rejected, ['alc-card srch-card bad', 'Rejected', 'Type and place not stated']);
+      await p.evaluate(() => go('search'));
+      await p.fill('#pg-body .srch input', 'eastb');
+      await p.waitForFunction(() => /Opportunities · Matched/.test((document.querySelector('.srch-opt') || {}).textContent || ''));
+      await p.press('#pg-body .srch input', 'Enter');
+      await p.waitForSelector('#pg-body .srch-grid .mcard');
+      const s = await p.evaluate(() => ({
+        lead: document.querySelector('.srch-lead').textContent,
+        secs: [...document.querySelectorAll('.srch-sec')].map(x => x.textContent).slice(0, 2),
+        cards: [...document.querySelectorAll('.srch-grid .mcard')].map(c => ({ place: c.dataset.place, cls: c.className, pill: c.querySelector('.srch-pill').textContent,
+          w: Math.round(c.getBoundingClientRect().width), over: c.scrollWidth > c.clientWidth + 1, src: c.querySelector('.srch-card-src').textContent,
+          text: c.innerText, hrefs: [...c.querySelectorAll('a')].map(a => a.href) })),
+        sideways: document.documentElement.scrollWidth > innerWidth }));
+      assert.match(s.lead, /^Opportunities · Matched/);
+      assert.deepEqual(s.secs, ['Allocator file  1', 'Related news alerts  2']);
+      assert.deepEqual(s.cards.map(c => c.place), ['matched', 'news', 'news']);
+      for (const c of s.cards.slice(1)) {
+        assert.equal(c.pill, 'Not a mandate (news alert)');
+        assert.doesNotMatch(c.text, /rejected/i, 'a news alert never reads Rejected');
+        assert.match(c.text, /What the alert said/);
+        assert.match(c.src, /^With Intelligence alert #\d+/);
+      }
+      for (const c of s.cards) { assert.ok(!c.over, 'nothing runs out of the card'); assert.equal(new Set(c.hrefs).size, c.hrefs.length, 'each link once'); }
+      assert.ok(!s.sideways);
+      await p.evaluate(() => go('opps'));
+      await p.waitForFunction(() => [...document.querySelectorAll('#pg-body .mcard')].some(c => /Eastbrook/.test(c.textContent)));
+      const o = await p.evaluate(() => { const c = [...document.querySelectorAll('#pg-body .mcard')].find(x => /Eastbrook/.test(x.textContent)); return { cls: c.className, w: Math.round(c.getBoundingClientRect().width) }; });
+      assert.equal(s.cards[0].cls, o.cls, 'the same card as on Opportunities');
+      assert.ok(s.cards.every(c => Math.abs(c.w - o.w) <= 1), 'the same size: ' + s.cards.map(c => c.w) + ' / ' + o.w);
     });
   });
 }
