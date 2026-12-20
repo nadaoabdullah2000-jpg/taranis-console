@@ -1,4 +1,4 @@
-/* Taranis's Peers: AuM bands card and AuM heatmap (17 Dec 2026). Replaces the Overview "AuM" card.
+/* Taranis's Peers: AuM bands card and AuM heatmap (17 Dec 2026), and the YTD bands card that replaces it on the Overview (below).
    Pure functions (bands, rows, counts, Taranis's standing, tiles) run in node for the tests; renderAumCard draws the card in
    the browser with the page API (window.PeersPage.api).
    Rules: the bands are the Overview card's rule, [lo, hi) with Under 100m starting at 0, one source of truth (BANDS / bandOf);
@@ -22,11 +22,11 @@
   // ---- bands: the Overview card's rule (peers-admin.js "AuM": a >= lo && a < hi, the first band from 0) ---------------------
   // One hue, light -> dark by band; the colours are theme variables (pa2-css), with light-theme fallbacks for export.
   const BANDS = [
-    { key: 'u100', label: 'Under 100m', lo: 0, hi: 100, colour: 'var(--pa2-b1, #E9E6F7)', text: 'var(--pa2-t1, #10233A)' },
-    { key: '100-500', label: '100m to 500m', lo: 100, hi: 500, colour: 'var(--pa2-b2, #C9C2EC)', text: 'var(--pa2-t2, #10233A)' },
-    { key: '500-1000', label: '500m to 1bn', lo: 500, hi: 1000, colour: 'var(--pa2-b3, #9D90D8)', text: 'var(--pa2-t3, #10233A)' },
-    { key: '1000-5000', label: '1bn to 5bn', lo: 1000, hi: 5000, colour: 'var(--pa2-b4, #6F5FC2)', text: 'var(--pa2-t4, #ffffff)' },
-    { key: '5000+', label: '5bn and more', lo: 5000, hi: Infinity, colour: 'var(--pa2-b5, #45379A)', text: 'var(--pa2-t5, #ffffff)' }];
+    { key: 'u100', label: 'Under 100m', lo: 0, hi: 100, colour: 'var(--pa2-b1, rgba(159,220,233,.45))', text: 'var(--pa2-t1, #14131B)' },
+    { key: '100-500', label: '100m to 500m', lo: 100, hi: 500, colour: 'var(--pa2-b2, #9FDCE9)', text: 'var(--pa2-t2, #14131B)' },
+    { key: '500-1000', label: '500m to 1bn', lo: 500, hi: 1000, colour: 'var(--pa2-b3, #00A1C4)', text: 'var(--pa2-t3, #14131B)' },
+    { key: '1000-5000', label: '1bn to 5bn', lo: 1000, hi: 5000, colour: 'var(--pa2-b4, #00657B)', text: 'var(--pa2-t4, #F6FBFC)' },
+    { key: '5000+', label: '5bn and more', lo: 5000, hi: Infinity, colour: 'var(--pa2-b5, #14131B)', text: 'var(--pa2-t5, #F6FBFC)' }];
   const BAND = Object.fromEntries(BANDS.map(b => [b.key, b]));
   // AUM in USD m -> band key, or null (no figure, or a figure below 0 that no band holds: the card's rule)
   function bandOf(aumM) {
@@ -148,29 +148,29 @@
   // ---- browser: the Overview card -----------------------------------------------------------------------------------------------
   const ST = { buckets: [], source: 'all', band: null, hover: null, q: '', noAumOpen: false, focus: null };
   const CSS = '.pa2-card{grid-column:1/-1;display:flex;flex-direction:column;gap:10px;min-width:0;'
-    + '--pa2-b1:#E9E6F7;--pa2-b2:#C9C2EC;--pa2-b3:#9D90D8;--pa2-b4:#6F5FC2;--pa2-b5:#45379A;--pa2-t1:#10233A;--pa2-t2:#10233A;--pa2-t3:#10233A;--pa2-t4:#ffffff;--pa2-t5:#ffffff}'
-    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pa2-card{--pa2-b1:#2B2752;--pa2-b2:#3F387C;--pa2-b3:#5C50AC;--pa2-b4:#8778D8;--pa2-b5:#B9AEF2;--pa2-t1:#E6F2F4;--pa2-t2:#E6F2F4;--pa2-t3:#ffffff;--pa2-t4:#0B1A2C;--pa2-t5:#0B1A2C}}'
-    + '[data-theme="dark"] .pa2-card{--pa2-b1:#2B2752;--pa2-b2:#3F387C;--pa2-b3:#5C50AC;--pa2-b4:#8778D8;--pa2-b5:#B9AEF2;--pa2-t1:#E6F2F4;--pa2-t2:#E6F2F4;--pa2-t3:#ffffff;--pa2-t4:#0B1A2C;--pa2-t5:#0B1A2C}'
-    + '.pa2-card h3,.pa2-card h4{margin:0}.pa2-h4{font-size:13.5px;font-weight:650;color:var(--ink)}'
-    + '.pa2-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:12.5px;color:var(--ink-2)}.pa2-ctl-l{font-weight:600;color:var(--ink-3);margin-right:4px}'
-    + '.pa2-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--card)}.pa2-seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:12.5px;padding:4px 10px;cursor:pointer;min-height:28px}'
+    + '--pa2-b1:rgba(159,220,233,.45);--pa2-b2:#9FDCE9;--pa2-b3:#00A1C4;--pa2-b4:#00657B;--pa2-b5:#14131B;--pa2-t1:#14131B;--pa2-t2:#14131B;--pa2-t3:#14131B;--pa2-t4:#F6FBFC;--pa2-t5:#F6FBFC}'
+    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pa2-card{--pa2-b1:rgba(159,220,233,.25);--pa2-b2:#9FDCE9;--pa2-b3:#00A1C4;--pa2-b4:#00657B;--pa2-b5:#F6FBFC;--pa2-t1:#F6FBFC;--pa2-t2:#14131B;--pa2-t3:#14131B;--pa2-t4:#F6FBFC;--pa2-t5:#14131B}}'
+    + '[data-theme="dark"] .pa2-card{--pa2-b1:rgba(159,220,233,.25);--pa2-b2:#9FDCE9;--pa2-b3:#00A1C4;--pa2-b4:#00657B;--pa2-b5:#F6FBFC;--pa2-t1:#F6FBFC;--pa2-t2:#14131B;--pa2-t3:#14131B;--pa2-t4:#F6FBFC;--pa2-t5:#14131B}'
+    + '.pa2-card h3,.pa2-card h4{margin:0}.pa2-h4{font-size:12px;font-weight:650;color:var(--ink)}'
+    + '.pa2-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:11px;color:var(--ink-2)}.pa2-ctl-l{font-weight:600;color:var(--ink-3);margin-right:4px}'
+    + '.pa2-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--card)}.pa2-seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:11px;padding:4px 10px;cursor:pointer;min-height:28px}'
     + '.pa2-seg button+button{border-left:1px solid var(--rule)}.pa2-seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--ink-2) 15%,var(--card));color:var(--ink);font-weight:650}'
-    + '.pa2-chips{display:inline-flex;flex-wrap:wrap;gap:4px}.pa2-chip{border:1px solid transparent;background:none;padding:2px;border-radius:999px;cursor:pointer;opacity:.5}.pa2-chip[aria-pressed="true"]{opacity:1;border-color:var(--ink-2)}'
+    + '.pa2-chips{display:inline-flex;flex-wrap:wrap;gap:4px}.pa2-chip{border:1px solid transparent;background:none;padding:2px;border-radius:999px;cursor:pointer}.pa2-chip[aria-pressed="false"]>*{background:none!important;color:var(--ink-3)!important;box-shadow:inset 0 0 0 1px var(--rule)}.pa2-chip[aria-pressed="true"]{border-color:var(--ink-2)}'
     + '.pa2-card button:focus-visible,.pa2-card input:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}'
     + '.pa2-two{display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr);gap:16px;align-items:start}'
     + '.pa2-bands{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}'
-    + '.pa2-band{display:grid;grid-template-columns:14px minmax(0,1fr) auto 3.2em;gap:8px;align-items:center;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 4%,var(--card));color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;min-height:34px}'
+    + '.pa2-band{display:grid;grid-template-columns:14px minmax(0,1fr) auto 3.2em;gap:8px;align-items:center;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 4%,var(--card));color:var(--ink);font:inherit;font-size:11.5px;text-align:left;cursor:pointer;min-height:34px}'
     + '.pa2-band:hover{border-color:var(--rule)}.pa2-band[aria-pressed="true"]{border-color:var(--ink-2);font-weight:650;background:color-mix(in srgb,var(--ink-2) 12%,var(--card))}.pa2-band:disabled{cursor:default;opacity:.6}'
     + '.pa2-sw{width:14px;height:14px;border-radius:3px;border:1px solid var(--rule)}.pa2-sw.na{background:repeating-linear-gradient(45deg,var(--paper) 0 3px,var(--rule) 3px 4px)}'
-    + '.pa2-n{font-weight:700;font-variant-numeric:tabular-nums}.pa2-sh{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;text-align:right}'
-    + '.pa2-t{margin-left:6px;font-size:10.5px;font-weight:700;color:var(--pc-taranis,#D97706)}'
-    + '.pa2-note{font-size:12px;color:var(--ink-3);margin:0;line-height:1.45}.pa2-sum{font-size:13px;color:var(--ink);margin:4px 0 0}'
-    + '.pa2-taranis{border-left:3px solid var(--pc-taranis,#D97706);padding:6px 10px;border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--pc-taranis,#D97706) 8%,var(--card));color:var(--ink);font-size:13px;margin:0}'
+    + '.pa2-n{font-weight:700;font-variant-numeric:tabular-nums}.pa2-sh{font-size:10.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;text-align:right}'
+    + '.pa2-t{margin-left:6px;font-size:9.5px;font-weight:700;color:var(--pc-taranis-text, #936400)}'
+    + '.pa2-note{font-size:10.5px;color:var(--ink-3);margin:0;line-height:1.45}.pa2-sum{font-size:11.5px;color:var(--ink);margin:4px 0 0}'
+    + '.pa2-taranis{border-left:3px solid var(--pc-taranis, #C48500);padding:6px 10px;border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--pc-taranis, #C48500) 8%,var(--card));color:var(--ink);font-size:11.5px;margin:0}'
     + '.pa2-heat{display:flex;flex-direction:column;gap:8px;min-width:0}.pa2-heat .pz-chart{margin:0}.pa2-heat .pz-svg-holder{max-height:720px;overflow:auto}'
-    + '.pa2-search{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2)}.pa2-search input{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink);min-width:0;width:min(100%,240px);min-height:30px}'
-    + '.pa2-noaum{border:1px dashed var(--rule);border-radius:8px;padding:6px 10px;background:var(--paper);color:var(--ink-3)}.pa2-noaum summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-2)}'
-    + '.pa2-noaum ul{margin:6px 0;padding-left:18px;font-size:12.5px;columns:2 220px;color:var(--ink-2)}.pa2-noaum li{margin:2px 0;break-inside:avoid}'
-    + '.pa2-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12.5px;color:var(--ink-2)}'
+    + '.pa2-search{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--ink-2)}.pa2-search input{font:inherit;font-size:11.5px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink);min-width:0;width:min(100%,240px);min-height:30px}'
+    + '.pa2-noaum{border:1px dashed var(--rule);border-radius:8px;padding:6px 10px;background:var(--paper);color:var(--ink-3)}.pa2-noaum summary{cursor:pointer;font-size:11px;font-weight:600;color:var(--ink-2)}'
+    + '.pa2-noaum ul{margin:6px 0;padding-left:18px;font-size:11px;columns:2 220px;color:var(--ink-2)}.pa2-noaum li{margin:2px 0;break-inside:avoid}'
+    + '.pa2-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:11px;color:var(--ink-2)}'
     + '@media (max-width:900px){.pa2-two{grid-template-columns:1fr}}@media (max-width:420px){.pa2-ctl{gap:6px 10px}.pa2-seg button{padding:4px 8px}.pa2-noaum ul{columns:1}}';
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('pa2-css')) return;
@@ -216,7 +216,7 @@
         title: ST.band === b.key ? 'Show every band again' : 'Show only ' + b.label + ' in the heatmap',
         onclick: () => { ST.band = ST.band === b.key ? null : b.key; ST.hover = null; ST.focus = 'band-' + b.key; redraw(); } }, focusKey('band-' + b.key)),
       el('span', { class: 'pa2-sw', style: 'background:' + b.colour, 'aria-hidden': 'true' }),
-      el('span', null, b.label, b.key === tBand ? el('span', { class: 'pa2-t', title: 'Taranis sits in this band (amber outline in the heatmap)' }, '+ Taranis') : null),
+      el('span', null, b.label, b.key === tBand ? el('span', { class: 'pa2-t', title: 'Taranis sits in this band (gold outline in the heatmap)' }, '+ Taranis') : null),
       el('span', { class: 'pa2-n' }, String(b.n)), el('span', { class: 'pa2-sh' }, bc.n ? Math.round(b.share * 100) + '%' : '–'));
       const on = () => { if (!ST.band && ST.hover !== b.key) { ST.hover = b.key; drawChart(); } };
       const off = () => { if (ST.hover === b.key) { ST.hover = null; drawChart(); } };
@@ -279,5 +279,136 @@
     return host;
   }
 
-  return { BANDS, bandOf, aumSource, isDated, aumRows, bandCounts, median, taranisLine, taranisText, aumTiles, aumTip, CSV_COLUMNS, renderAumCard, state: ST, CSS };
+  // ================================================================================================================================
+  // 17 Dec 2026 (AUM -> YTD): the YTD bands card replaces the AuM card on the Overview. Same layout (the bands are the legend, a
+  // tile per fund grouped by band, a list of funds without the figure), on the fund's YTD instead of its AUM. The AUM functions
+  // above stay (Universe and the tests use them); renderAumCard is no longer drawn.
+  // Rules: a fund's YTD as the page shows it elsewhere (PeersYtd.ytdRows: reported, R, with its month); like for like, only YTDs
+  // to Taranis's month are placed in a band, the others are listed with their month; a missing YTD is never 0% and never drawn.
+  // Bands include the lower boundary and exclude the upper one (exactly 0% is in "0% to +10%"). Colours: gold below 0, teal above.
+  const YTD_BANDS = [
+    { key: 'y1', label: 'Below −10%', lo: -Infinity, hi: -0.10, colour: 'var(--pa2-y1, #936400)', text: 'var(--pa2-yt1, #F6FBFC)' },
+    { key: 'y2', label: '−10% to 0%', lo: -0.10, hi: 0, colour: 'var(--pa2-y2, #DAB360)', text: 'var(--pa2-yt2, #14131B)' },
+    { key: 'y3', label: '0% to +10%', lo: 0, hi: 0.10, colour: 'var(--pa2-y3, #9FDCE9)', text: 'var(--pa2-yt3, #14131B)' },
+    { key: 'y4', label: '+10% to +25%', lo: 0.10, hi: 0.25, colour: 'var(--pa2-y4, #00A1C4)', text: 'var(--pa2-yt4, #14131B)' },
+    { key: 'y5', label: '+25% and more', lo: 0.25, hi: Infinity, colour: 'var(--pa2-y5, #00657B)', text: 'var(--pa2-yt5, #F6FBFC)' }];
+  const YBAND = Object.fromEntries(YTD_BANDS.map(b => [b.key, b]));
+  function ytdBandOf(ytd) {
+    if (!isNum(ytd)) return null;
+    const v = Number(ytd), b = YTD_BANDS.find(x => v >= x.lo - 1e-12 && v < x.hi - 1e-12);
+    return b ? b.key : null;
+  }
+  function ytdBandCounts(rows) {
+    const list = (rows || []).filter(r => r && ytdBandOf(r.ytd));
+    const counts = Object.fromEntries(YTD_BANDS.map(b => [b.key, 0]));
+    for (const r of list) counts[ytdBandOf(r.ytd)]++;
+    const n = list.length;
+    return { bands: YTD_BANDS.map(b => ({ key: b.key, label: b.label, colour: b.colour, n: counts[b.key], share: n ? counts[b.key] / n : 0 })), counts, median: median(list.map(r => r.ytd)), n };
+  }
+  const fmtYtd = (v) => (Y().fmtPct ? Y().fmtPct(v, 1) : String(v));
+  function ytdBandTiles(o) {
+    o = o || {};
+    const items = (o.rows || []).filter(r => r && ytdBandOf(r.ytd)).map(r => Object.assign({}, r, { label: Y().shortName ? Y().shortName(r.name) : r.name, band: ytdBandOf(r.ytd) }));
+    const t = o.taranis, tBand = t ? ytdBandOf(t.ytd) : null;
+    if (tBand) items.push({ id: 'taranis', taranis: true, name: 'Taranis', label: 'Taranis', manager: null, bucket: null, ytd: Number(t.ytd), month: t.month || null, source: t.source || 'Taranis (stated)', band: tBand });
+    const groups = YTD_BANDS.map(b => ({ key: b.key, label: b.label + (b.key === tBand ? ', incl. Taranis' : ''), colour: b.colour }));
+    return Y().tiles({
+      items, title: o.title || 'YTD by fund', asOf: o.asOf, dropped: o.dropped,
+      order: (a, b) => b.ytd - a.ytd || String(a.name).localeCompare(String(b.name)),
+      groups, groupOf: (it) => it.band, filterGroup: o.band || null, sizeBy: 'equal', tileW: o.tileW || 62, tileH: o.tileH || 32,
+      colourOf: (it) => ({ fill: YBAND[it.band].colour, text: YBAND[it.band].text }),
+      valueText: (it) => fmtYtd(it.ytd), tipOf: (it) => (Y().ytdTip ? Y().ytdTip(it, {}) : it.name), highlight: o.highlight,
+      legend: [], legendNote: 'Colour: YTD band (the card is the legend). Equal tiles, best YTD first. Printed: YTD (R, reported).',
+      emptyText: 'No fund with a YTD in this selection'
+    });
+  }
+  const YTD_CSV = [['Fund', r => r.name], ['Manager', r => r.manager], ['TMS bucket', r => (r.taranis ? null : bucketLabel(r.bucket))],
+    ['YTD (%)', r => (isNum(r.ytd) ? Number((r.ytd * 100).toFixed(2)) : null)], ['YTD month', r => r.month], ['Source', r => r.source], ['Band', r => (r.band ? YBAND[r.band].label : null)]];
+  const STY = { buckets: [], band: null, hover: null, q: '', noOpen: false, focus: null };
+  const YTD_NOTE = 'Each fund\'s YTD as reported (R), to Taranis\'s month only, so the bands compare like with like; YTDs to another month and funds '
+    + 'without a YTD are listed apart, never counted as 0%. Bands include the lower boundary and exclude the upper boundary.';
+  function renderYtdBandsCard(host, A, list) {
+    injectCss();
+    const redraw = () => renderYtdBandsCard(host, A, list);
+    clear(host); host.classList.add('pa2-card');
+    const D = A.data() || {}, peers = list || D.peers || [], T = A.taranis() || {}, tv = T.values || {}, tb = T.b || {};
+    const tMonth = (S().toMonth ? S().toMonth(D.bench && D.bench.period) : null) || null;
+    const res = Y().ytdRows(peers, { buckets: STY.buckets, sameMonth: tMonth || undefined });
+    const rows = res.rows.map(r => Object.assign(r, { band: ytdBandOf(r.ytd) })).filter(r => r.band), bc = ytdBandCounts(rows);
+    const apart = res.leftOut.map(r => Object.assign({}, r, { why: r.why })).concat(res.noYtd);
+    if (STY.band && !YBAND[STY.band]) STY.band = null;
+    const tYtd = isNum(tv.ytd) ? Number(tv.ytd) : null, tBand = ytdBandOf(tYtd);
+    const taranisT = tBand ? { ytd: tYtd, month: tMonth, source: tb.ytd_basis ? 'Taranis, ' + tb.ytd_basis : 'Taranis (stated)' } : null;
+    const st = Y().taranisStanding ? Y().taranisStanding(tYtd, rows) : null;
+    const tText = st ? 'Taranis: YTD ' + fmtYtd(tYtd) + (tMonth ? ' to ' + (S().monthLabel ? S().monthLabel(tMonth) : tMonth) : '') + ', in ' + YBAND[tBand].label + '; ' + st.rank + ' of ' + st.of + ' (' + plural(st.n, 'fund') + ' with a YTD, and Taranis), ' + ordinal(st.percentile) + ' percentile (100th = best).'
+      : 'Taranis: not placed. ' + (Y().standingWhy ? Y().standingWhy(tYtd, rows) || '' : '');
+    const viewRows = () => (STY.band ? rows.filter(r => r.band === STY.band) : rows);
+    const focusKey = (k) => ({ 'data-pa2-focus': k });
+    const chips = el('span', { class: 'pa2-chips', role: 'group', 'aria-label': 'TMS bucket' }, [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['n/a', 'Not classified']].map(([k, l]) =>
+      el('button', Object.assign({ type: 'button', class: 'pa2-chip', 'aria-pressed': String(STY.buckets.includes(k)),
+        title: (STY.buckets.includes(k) ? 'Remove ' : 'Show only ') + l + (STY.buckets.length ? '' : ' (none chosen: all buckets shown)'),
+        onclick: () => { STY.buckets = STY.buckets.includes(k) ? STY.buckets.filter(x => x !== k) : STY.buckets.concat(k); STY.focus = 'bk-' + k; redraw(); } }, focusKey('bk-' + k)),
+      A.bucketChip(k === 'n/a' ? null : k))));
+    const filters = el('div', { class: 'pa2-ctl' }, el('span', null, el('span', { class: 'pa2-ctl-l' }, 'TMS bucket'), chips));
+    const bandBtn = (b) => {
+      const btn = el('button', Object.assign({ type: 'button', class: 'pa2-band', 'aria-pressed': String(STY.band === b.key),
+        title: STY.band === b.key ? 'Show every band again' : 'Show only ' + b.label + ' in the heatmap',
+        onclick: () => { STY.band = STY.band === b.key ? null : b.key; STY.hover = null; STY.focus = 'band-' + b.key; redraw(); } }, focusKey('band-' + b.key)),
+      el('span', { class: 'pa2-sw', style: 'background:' + b.colour, 'aria-hidden': 'true' }),
+      el('span', null, b.label, b.key === tBand ? el('span', { class: 'pa2-t', title: 'Taranis sits in this band (outlined in the heatmap)' }, '+ Taranis') : null),
+      el('span', { class: 'pa2-n' }, String(b.n)), el('span', { class: 'pa2-sh' }, bc.n ? Math.round(b.share * 100) + '%' : '–'));
+      const on = () => { if (!STY.band && STY.hover !== b.key) { STY.hover = b.key; drawChart(); } };
+      const off = () => { if (STY.hover === b.key) { STY.hover = null; drawChart(); } };
+      btn.addEventListener('mouseenter', on); btn.addEventListener('mouseleave', off); btn.addEventListener('focus', on); btn.addEventListener('blur', off);
+      return el('li', null, btn);
+    };
+    const card = el('div', null,
+      el('ul', { class: 'pa2-bands', 'aria-label': 'YTD bands: click one to show only it in the heatmap' }, bc.bands.map(bandBtn),
+        el('li', null, el('button', { type: 'button', class: 'pa2-band', title: 'No YTD, or a YTD to another month: listed under the heatmap, never counted as 0%',
+          onclick: () => { noBox.open = true; STY.noOpen = true; noBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } },
+          el('span', { class: 'pa2-sw na', 'aria-hidden': 'true' }), el('span', null, 'Not in a band'), el('span', { class: 'pa2-n' }, String(apart.length)), el('span', { class: 'pa2-sh' }, '')))),
+      el('p', { class: 'pa2-sum' }, 'Median YTD ', el('b', null, bc.median === null ? 'n/a' : fmtYtd(bc.median)), ', n = ', el('b', null, String(bc.n)), ' fund' + (bc.n === 1 ? '' : 's') + ' with a YTD' + (tMonth && S().monthLabel ? ' to ' + S().monthLabel(tMonth) : '') + '.'),
+      el('p', { class: 'pa2-note' }, YTD_NOTE));
+    const status = el('span', { class: 'pa2-note', 'aria-live': 'polite' });
+    const search = el('input', { type: 'search', placeholder: 'Find a fund or manager', 'aria-label': 'Find a fund in the heatmap', value: STY.q });
+    const chartHost = el('div');
+    function drawChart() {
+      const q = STY.q.trim();
+      let hl = null, msg = '';
+      if (q) {
+        const hit = viewRows().filter(r => matches(r, q)).map(r => r.id);
+        if (taranisT && matches({ name: 'Taranis' }, q) && (!STY.band || STY.band === tBand)) hit.push('taranis');
+        const inNo = apart.filter(r => matches(r, q)).length;
+        hl = hit; msg = hit.length ? plural(hit.length, 'match', 'matches') + ' highlighted.' : 'No tile matches "' + q + '".';
+        if (inNo) msg += ' ' + plural(inNo, 'match', 'matches') + ' under Not in a band.';
+      } else if (STY.hover && !STY.band) hl = rows.filter(r => r.band === STY.hover).map(r => r.id).concat(tBand === STY.hover ? ['taranis'] : []);
+      status.textContent = msg;
+      const chart = ytdBandTiles({ rows: viewRows(), taranis: taranisT, band: STY.band, highlight: hl,
+        title: 'YTD by fund' + (STY.band ? ', ' + YBAND[STY.band].label : ''), asOf: tMonth && S().monthLabel ? S().monthLabel(tMonth) : null, dropped: apart.length });
+      clear(chartHost); chartHost.appendChild(A.chartBox('YTD bands heatmap', chart, 'Click a tile to open the fund.'));
+    }
+    search.addEventListener('input', () => { STY.q = search.value; drawChart(); });
+    const noBox = el('details', { class: 'pa2-noaum' }, el('summary', null, 'Not in a band (' + apart.length + ')'),
+      apart.length ? el('ul', null, apart.map(p => el('li', null, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(p.id) }, p.name), ' ', A.bucketChip(p.bucket), ' ',
+        isNum(p.ytd) ? fmtYtd(p.ytd) + ' (' + p.why + ')' : p.why || 'No YTD reported'))) : el('p', { class: 'pa2-note' }, 'Every fund in this selection has a YTD to Taranis\'s month.'),
+      el('p', { class: 'pa2-note' }, 'Not drawn and not counted as 0%.'));
+    if (STY.noOpen) noBox.setAttribute('open', '');
+    noBox.addEventListener('toggle', () => { STY.noOpen = noBox.open; });
+    const exportBtn = el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+      const tIn = taranisT && (!STY.band || STY.band === tBand);
+      const out = (tIn ? [{ name: 'Taranis', taranis: true, manager: null, ytd: tYtd, month: tMonth, source: taranisT.source, band: tBand }] : []).concat(viewRows());
+      const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + Y().toCsv(out, YTD_CSV)], { type: 'text/csv;charset=utf-8' })), download: 'peers-ytd-bands' + (STY.band ? '-' + STY.band : '') + '.csv' });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } }, 'Export CSV');
+    const heat = el('div', { class: 'pa2-heat' }, el('h4', { class: 'pa2-h4' }, 'YTD bands heatmap'),
+      el('label', { class: 'pa2-search' }, 'Find', search, status), chartHost, noBox,
+      el('div', { class: 'pa2-foot' }, exportBtn, el('span', { class: 'pa2-note' }, 'The funds in this view' + (taranisT ? ' and Taranis' : '') + ': fund, manager, TMS bucket, YTD, month, source, band.')));
+    host.append(el('h3', { class: 'pz-h3 pz-h3-0' }, 'YTD bands'), filters, el('p', { class: 'pa2-taranis' }, tText), el('div', { class: 'pa2-two' }, card, heat));
+    drawChart();
+    if (STY.focus) { const f = host.querySelector('[data-pa2-focus="' + STY.focus + '"]'); if (f) f.focus(); STY.focus = null; }
+    return host;
+  }
+
+  return { BANDS, bandOf, aumSource, isDated, aumRows, bandCounts, median, taranisLine, taranisText, aumTiles, aumTip, CSV_COLUMNS, renderAumCard, state: ST, CSS,
+    YTD_BANDS, ytdBandOf, ytdBandCounts, ytdBandTiles, renderYtdBandsCard, ytdState: STY };
 });

@@ -27,16 +27,18 @@ test('PNG export source: title added when missing, every footnote line present, 
   assert.match(out, /As at Nov 2026/); assert.match(out, /Source: With Intelligence; TMS/);
   assert.ok((out.match(/class="pc-foot"/g) || []).length >= 4, 'the long caveat wraps onto more than one line');
   assert.doesNotMatch(out, /var\(--/, 'no CSS variable left');
-  assert.match(out, /#D97706/, 'Taranis keeps its orange');
+  assert.match(out, /#C48500/, 'Taranis keeps its gold (Secondary, Taranis palette)');
   const bare = C.exportSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect/></svg>', { title: 'A table chart', lines: ['As at Nov 2026'] });
   assert.match(bare, />A table chart</, 'a drawing without its own title gets the card title');
 });
 
-test('one reserved orange: no bucket or series colour is orange', () => {
+// 17 Dec 2026 (Taranis palette): gold is the palette's contrast colour, so "no orange-like hue" no longer holds; the rule is now
+// that every bucket and series colour is a palette colour and none is the Taranis gold, and the export colours are palette colours.
+test('one reserved gold: every bucket and series colour is from the Taranis palette and none is the Taranis gold', () => {
+  const PAL8 = ['#00A1C4', '#C48500', '#F6FBFC', '#14131B', '#9FDCE9', '#00657B', '#DAB360', '#936400'];   // 17 Dec 2026: the Taranis palette
   const hexes = Object.values(C.BUCKET_COLOURS).concat(C.SERIES).map(c => (c.match(/#[0-9A-Fa-f]{6}/) || [''])[0]);
-  const hue = (h) => { const r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-    if (!d) return null; const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (x * 60 + 360) % 360; };
-  for (const h of hexes) { const x = hue(h); assert.ok(x === null || x < 10 || x > 60, h + ' is too close to the Taranis orange (hue ' + x + ')'); }
+  for (const h of hexes) { assert.ok(PAL8.includes(h.toUpperCase()), h + ' is not a palette colour'); assert.notEqual(h.toUpperCase(), '#C48500', 'the Taranis gold is reserved for Taranis'); }
+  for (const v of Object.values(C.LIGHT)) assert.ok(PAL8.includes(v.toUpperCase()), 'export colour ' + v + ' is not a palette colour');
   assert.ok(!hexes.includes('#C2620E'));
 });
 
@@ -66,7 +68,7 @@ test('drawdown axis: negative values, 0 at the right end; quadrants, medians and
   const r = C.scatter({ rows, xKey: 'x', yKey: 'y', idKey: 'id', labelKey: 'name', colorKey: 'b', refX: -0.17, refY: 0.15, better: 'Better ↗', labels: 'auto',
     quadrants: { tr: 'Higher return, smaller drawdown', tl: 'Higher return, deeper drawdown', br: 'Lower return, smaller drawdown', bl: 'Lower return, deeper drawdown' },
     taranis: { x: -0.2752, y: -0.0542 }, title: 'YTD vs max drawdown' });
-  const xt = [...r.svg.matchAll(/class="pc-tick" x="([\d.]+)" y="[\d.]+" font-size="10" text-anchor="middle"[^>]*>([^<]+)</g)].map(m => [Number(m[1]), m[2]]);
+  const xt = [...r.svg.matchAll(/class="pc-tick" x="([\d.]+)" y="[\d.]+" font-size="9.5" text-anchor="middle"[^>]*>([^<]+)</g)].map(m => [Number(m[1]), m[2]]);
   const last = xt.reduce((a, b) => (b[0] > a[0] ? b : a));
   assert.equal(last[1], '0%', '0 is the right end of the drawdown axis');
   assert.ok(xt.filter(t => t[1] !== '0%').every(t => t[1].startsWith('-')), 'every other tick is negative');

@@ -144,3 +144,15 @@ test('CSV of the view: the columns asked for', async () => {
   assert.equal(csv[0], 'Fund,Manager,TMS bucket,AUM (USD m),AUM date,Source,Band');
   assert.equal(csv[1], '"\'=Evil, Fund",Mgr a,High,507,2026-10-31,TMS,500m to 1bn');
 });
+
+// 17 Dec 2026 (AUM -> YTD): the Overview card shows YTD bands; each band includes its lower boundary and excludes its upper one
+test('YTD bands: boundaries, labels in order, palette colours, counts and median', () => {
+  assert.deepEqual(PA.YTD_BANDS.map(b => b.label), ['Below −10%', '−10% to 0%', '0% to +10%', '+10% to +25%', '+25% and more']);
+  const cases = [[-0.5, 'y1'], [-0.1, 'y2'], [-0.0001, 'y2'], [0, 'y3'], [0.0999, 'y3'], [0.1, 'y4'], [0.2499, 'y4'], [0.25, 'y5'], [3, 'y5'], [null, null], [undefined, null], ['x', null]];
+  for (const [v, k] of cases) assert.equal(PA.ytdBandOf(v), k, String(v));
+  const PAL8 = ['#00A1C4', '#C48500', '#F6FBFC', '#14131B', '#9FDCE9', '#00657B', '#DAB360', '#936400'];
+  for (const b of PA.YTD_BANDS) { const hex = (String(b.colour).match(/#[0-9A-Fa-f]{6}/) || [''])[0].toUpperCase(); assert.ok(PAL8.includes(hex), b.key + ' ' + b.colour); assert.notEqual(hex, '#C48500', 'the Taranis gold is not a band colour'); }
+  const c = PA.ytdBandCounts([{ ytd: -0.2 }, { ytd: 0.05 }, { ytd: 0.05 }, { ytd: 0.3 }, { ytd: null }]);
+  assert.equal(c.n, 4); assert.deepEqual(c.bands.map(b => b.n), [1, 0, 2, 0, 1]);
+  assert.ok(Math.abs(c.median - 0.05) < 1e-12); assert.ok(Math.abs(c.bands.reduce((a, b) => a + b.share, 0) - 1) < 1e-12);
+});

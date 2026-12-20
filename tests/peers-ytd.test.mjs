@@ -84,7 +84,7 @@ test('an extreme +80% outlier: colour capped at the 95th percentile, printed val
   assert.equal(top.capped, true); assert.equal(top.intensity, 1);
   assert.equal(top.fill, p95.fill);                                    // the same strongest shade
   assert.ok(cs.colour(0.10).intensity > 0.3, 'the rest is not washed out');
-  assert.ok(cs.colour(-0.05).fill.includes('#B91C1C') && cs.colour(0.05).fill.includes('#1E8A4C'));
+  assert.ok(cs.colour(-0.05).fill.includes('#936400') && cs.colour(0.05).fill.includes('#00657B'));   // 17 Dec 2026: gains Accent 2, losses Accent 4 (Taranis palette)
   const t = Y.ytdTiles({ items: rows, taranis: TARANIS });
   assert.match(t.svg, />\+80\.0%</);
   noNaN(t.svg);
@@ -97,7 +97,7 @@ test('Taranis is outlined, its tile carries data-peer, tooltips carry the detail
   const rows = Y.ytdRows([fund('a', 0.1, { name: 'Alpha Tech Fund LP', aum_tms: 1200 })], {}).rows;
   const t = Y.ytdTiles({ items: rows, taranis: TARANIS, centre: 'taranis', colourBy: 'aum' });
   assert.match(t.svg, /class="py-tile py-taranis" data-peer="taranis"/);
-  assert.match(t.svg, /class="py-t-outline"[^>]*stroke="var\(--pc-taranis, #D97706\)" stroke-width="3.5"/);
+  assert.match(t.svg, /class="py-t-outline"[^>]*stroke="var\(--pc-taranis, #C48500\)" stroke-width="3.5"/);
   assert.match(t.svg, /Manager: Mgr a/); assert.match(t.svg, /TMS bucket: High/);
   assert.match(t.svg, /YTD: \+10\.00% \(R, reported\) to Nov 2026/); assert.match(t.svg, /AUM: \$1\.2bn as of 2026-11-30/);
   assert.match(t.svg, /Source: Factsheet/);
@@ -156,8 +156,8 @@ test('CSV: hover columns, escaping, no formula, missing stays empty', () => {
   const rows = [{ name: 'Fund "A", Ltd', manager: '=HYPERLINK("x")', bucket: null, ytd: -0.0618, month: '2026-11', aum: null, aumAsOf: null, source: 'Line1\nLine2' }];
   const csv = Y.toCsv(rows);
   const [head, line] = csv.split('\r\n');
-  assert.equal(head, 'Fund,Manager,TMS bucket,YTD (%),YTD month,AUM (USD m),AUM date,Source');
-  assert.ok(line.startsWith('"Fund ""A"", Ltd","\'=HYPERLINK(""x"")",Not classified,-6.18,2026-11,,,"Line1'));
+  assert.equal(head, 'Fund,Manager,TMS bucket,YTD (%),YTD month,Source');   // 17 Dec 2026 (AUM -> YTD): no AUM columns
+  assert.ok(line.startsWith('"Fund ""A"", Ltd","\'=HYPERLINK(""x"")",Not classified,-6.18,2026-11,"Line1'));
   assert.ok(csv.includes('Line1\nLine2"'));
   assert.equal(Y.toCsv([{ k: 'a;b' }], [['K', 'k'], ['Twice', r => r.k + r.k]]), 'K,Twice\r\n"a;b","a;ba;b"\r\n');
 });

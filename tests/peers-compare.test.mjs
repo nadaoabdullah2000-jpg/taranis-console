@@ -137,6 +137,6 @@ test('Taranis is always in a ranking, whatever its position, and marked in amber
   for (const tv of [0.5, 0.0, -0.5]) {
     const r = C.rankedBars({ rows, valueKey: 'ytd', labelKey: 'name', idKey: 'id', taranis: { value: tv }, limit: 5, title: 'x' });
     assert.ok(/class="pc-mark pc-taranis" data-peer="taranis"/.test(r.svg), 'Taranis at ' + tv);
-    assert.ok(r.svg.includes('var(--pc-taranis, #D97706)'));
+    assert.ok(r.svg.includes('var(--pc-taranis, #C48500)'));   // 17 Dec 2026: Taranis gold (Secondary)
   }
 });

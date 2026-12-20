@@ -123,11 +123,12 @@ test('legend: a long label wraps to two lines with an ellipsis; the full name is
   assert.deepEqual(U.wrap('Supercalifragilisticexpialidocious', 10, 2), ['Supercalif', 'ragilisti…']);
 });
 
-test('no orange: the palette and bucket colours avoid Taranis\'s hue; only Taranis marks use --pc-taranis', () => {
-  const hue = (hex) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-    if (!d) return null; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
+// 17 Dec 2026 (Taranis palette): was "no orange-like hue"; gold is now the palette's contrast colour. Now every colour in the
+// Universe palette and CSS must be one of the eight palette colours, and the donuts still never use the Taranis variable.
+test('palette: every Universe colour is a Taranis palette colour; only Taranis marks use --pc-taranis', () => {
+  const PAL8 = ['#00A1C4', '#C48500', '#F6FBFC', '#14131B', '#9FDCE9', '#00657B', '#DAB360', '#936400'];   // 17 Dec 2026: the Taranis palette
   const hexes = (U.PALETTE.join(' ') + ' ' + U.CSS).match(/#[0-9A-Fa-f]{6}\b/g);
-  for (const h of hexes) { const v = hue(h); if (v !== null && h.toUpperCase() !== '#D97706') assert.ok(v < 15 || v > 60, h + ' is orange-like (' + v + ')'); }
+  for (const h of hexes) assert.ok(PAL8.includes(h.toUpperCase()), h + ' is not a palette colour');
   const rows = [fund('a', { bucket: 'High', geo: 'US', veh: 'UCITS', strategy_primary: 'Tech' })];
   for (const svg of [U.donut({ slices: U.bucketSlices(rows), title: 'x' }).svg, U.donut({ slices: U.geography(rows).slices, title: 'x' }).svg]) assert.ok(!/pc-taranis/.test(svg));
 });

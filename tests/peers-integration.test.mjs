@@ -73,6 +73,25 @@ test('Analytics and Compare: the Geography group narrows the universe, with coun
   await cmp.close();
 });
 
+// 17 Dec 2026 (AUM -> YTD): the old "Fund AUM" select is a YTD range; the same choice narrows both tabs and Reset-able "Any YTD" clears it
+test('Analytics and Compare: the YTD range (was Fund AUM) keeps only the funds with a YTD in the range', { skip }, async () => {
+  const want = fixturePeers().filter(p => p.ytd !== null && p.ytd !== undefined && p.ytd >= 0.25).length;
+  assert.ok(want > 0 && want < 30, 'the fixture has funds on both sides: ' + want);
+  const page = await open('tab=charts&an=main&per=ytd');
+  assert.ok(!(await page.evaluate(() => [...document.querySelectorAll('.pa-root .find-lab, .pa-root label')].some(l => /AUM/.test(l.textContent)))), 'no AUM filter label');
+  await page.selectOption('#pa-ytd', '25..');
+  await page.waitForFunction((n) => new RegExp('\\b' + n + ' funds?\\b').test(document.querySelector('.pa-count').textContent), want);
+  await page.selectOption('#pa-ytd', '');
+  await page.waitForFunction(() => /30 funds/.test(document.querySelector('.pa-count').textContent));
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+  const cmp = await open('tab=compare&cview=all&per=ytd');
+  await cmp.selectOption('#pcm-ytdr', '25..');
+  await cmp.waitForFunction((n) => document.querySelector('.pcm-meta') && [...document.querySelectorAll('.pcm-meta')].some(m => m.textContent.includes('Showing ' + n + ' of ')), want);
+  assert.deepEqual(cmp.__errors, []);
+  await cmp.close();
+});
+
 test('Compare with Taranis: the chart of every peer follows a bucket click', { skip }, async () => {
   const page = await open('tab=compare&cview=all&per=ytd');
   assert.equal(await greyLines(page, '.pcm-lines'), 16);

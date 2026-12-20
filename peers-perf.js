@@ -277,21 +277,21 @@
 
   // ---- SVG -------------------------------------------------------------------------------------------------------------
   const W = 720, PAD = { l: 64, r: 16, t: 40, b: 48 };
-  const TARANIS = 'var(--pc-taranis, #D97706)';
+  const TARANIS = 'var(--pc-taranis, #C48500)';
   // Stage 4: the same colour roles as peers-charts.js (Taranis orange; chosen funds violet, magenta, teal, plum, indigo-violet,
   // rose; the peer median a dashed neutral; never a bucket colour or the index blue for a single fund)
-  const SERIES = ['var(--pc-s1, #7C3AED)', 'var(--pc-s2, #BE185D)', 'var(--pc-s3, #0E7490)', 'var(--pc-s4, #A21CAF)', 'var(--pc-s5, #5B21B6)', 'var(--pc-s6, #9F1239)'];
-  const MEDIAN = 'var(--pc-median, #1F2937)';
-  const BUCKET = { High: 'var(--bk-high, #047857)', Medium: 'var(--bk-medium, #0369A1)', Low: 'var(--bk-low, #64748B)' };
-  const INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)';
-  const GOOD = 'var(--good, #1E8A4C)', BAD = 'var(--pc-neg, #B42318)';
+  const SERIES = ['var(--pc-s1, #00A1C4)', 'var(--pc-s2, #00657B)', 'var(--pc-s3, #DAB360)', 'var(--pc-s4, #9FDCE9)', 'var(--pc-s5, #936400)', 'var(--pc-s6, #14131B)'];
+  const MEDIAN = 'var(--pc-median, #14131B)';
+  const BUCKET = { High: 'var(--bk-high, #00657B)', Medium: 'var(--bk-medium, #00A1C4)', Low: 'var(--bk-low, #DAB360)' };
+  const INK = 'var(--ink, #14131B)', INK2 = 'var(--ink-2, #14131B)', INK3 = 'var(--ink-3, #00657B)', RULE = 'var(--rule, #9FDCE9)';
+  const GOOD = 'var(--good, #00657B)', BAD = 'var(--pc-neg, #936400)';
   function frame(h, title, asOf, body, yLabel) {
     return '<svg xmlns="http://www.w3.org/2000/svg" class="pc-svg pf-svg" viewBox="0 0 ' + W + ' ' + h + '" width="100%" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' + esc(title) + '">'
       + '<title>' + esc(title) + '</title>'
-      + '<text x="' + PAD.l + '" y="20" font-size="14" font-weight="600" fill="' + INK + '">' + esc(title) + '</text>'
-      + (asOf ? '<text x="' + (W - PAD.r) + '" y="20" font-size="11" text-anchor="end" fill="' + INK3 + '">As of ' + esc(asOf) + '</text>' : '')
+      + '<text x="' + PAD.l + '" y="20" font-size="13" font-weight="600" fill="' + INK + '">' + esc(title) + '</text>'
+      + (asOf ? '<text x="' + (W - PAD.r) + '" y="20" font-size="10" text-anchor="end" fill="' + INK3 + '">As of ' + esc(asOf) + '</text>' : '')
       + body
-      + (yLabel ? '<text transform="rotate(-90)" x="' + (-(PAD.t + (h - PAD.t) / 2)) + '" y="14" font-size="11" text-anchor="middle" fill="' + INK3 + '">' + esc(yLabel) + '</text>' : '')
+      + (yLabel ? '<text transform="rotate(-90)" x="' + (-(PAD.t + (h - PAD.t) / 2)) + '" y="14" font-size="10" text-anchor="middle" fill="' + INK3 + '">' + esc(yLabel) + '</text>' : '')
       + '</svg>';
   }
   function niceTicks(lo, hi, n) {
@@ -309,7 +309,7 @@
     const ser = all.filter(s => s && s.points && s.points.some(p => isNum(p.value)));
     const dropped = all.length - ser.length;
     if (!periods.length || !ser.length) {
-      return { svg: frame(110, title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="12.5" fill="' + INK2 + '">' + esc(o.emptyText || 'Nothing to draw: no fund has every month of this window.') + '</text>'), plotted: 0, dropped };
+      return { svg: frame(110, title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="11" fill="' + INK2 + '">' + esc(o.emptyText || 'Nothing to draw: no fund has every month of this window.') + '</text>'), plotted: 0, dropped };
     }
     let fi = 0;
     const lines = ser.map(s => ({ s, colour: s.taranis ? TARANIS : s.median ? MEDIAN : (s.colour || SERIES[fi++ % SERIES.length]), at: new Map(s.points.filter(p => isNum(p.value)).map(p => [p.period, p])) }));
@@ -326,9 +326,9 @@
     const X = (i) => (n === 1 ? (L + R) / 2 : L + i * (R - L) / (n - 1)), Y = (v) => bottom - ((v - y0) / (y1 - y0 || 1)) * plotH;
     let body = '';
     for (const t of tk) body += '<line x1="' + L + '" x2="' + R + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '" stroke="' + RULE + '" stroke-width="' + (t === 0 ? 1.4 : 0.6) + '"' + (t === 0 ? '' : ' stroke-dasharray="2 3"') + '/>'
-      + '<text x="' + (L - 6) + '" y="' + (Y(t) + 3).toFixed(1) + '" font-size="10" text-anchor="end" fill="' + INK3 + '">' + (t === 0 ? '0%' : pct(t, Math.abs(t) < 0.1 && t !== Math.round(t * 100) / 100 ? 1 : 0)) + '</text>';
+      + '<text x="' + (L - 6) + '" y="' + (Y(t) + 3).toFixed(1) + '" font-size="9.5" text-anchor="end" fill="' + INK3 + '">' + (t === 0 ? '0%' : pct(t, Math.abs(t) < 0.1 && t !== Math.round(t * 100) / 100 ? 1 : 0)) + '</text>';
     const step = Math.max(1, Math.ceil(n / 8));
-    periods.forEach((p, i) => { if (i % step === 0 || i === n - 1) body += '<text x="' + X(i).toFixed(1) + '" y="' + (bottom + 16) + '" font-size="10" text-anchor="middle" fill="' + INK3 + '">' + esc(shortMonth(p)) + '</text>'; });
+    periods.forEach((p, i) => { if (i % step === 0 || i === n - 1) body += '<text x="' + X(i).toFixed(1) + '" y="' + (bottom + 16) + '" font-size="9.5" text-anchor="middle" fill="' + INK3 + '">' + esc(shortMonth(p)) + '</text>'; });
     // lines
     for (const l of lines) {
       let d = '', pen = false;
@@ -352,7 +352,7 @@
     for (const l of lines) periods.forEach((p, i) => { const pt = l.at.get(p); if (!pt) return; if (!hiP || pt.value > hiP.v) hiP = { v: pt.value, i, l }; if (!loP || pt.value < loP.v) loP = { v: pt.value, i, l }; });
     const mark = (m, above) => {
       const x = X(m.i), anchor = x > R - 120 ? 'end' : x < L + 120 ? 'start' : 'middle';
-      return '<text class="pf-ext" x="' + x.toFixed(1) + '" y="' + (Y(m.v) + (above ? -8 : 15)).toFixed(1) + '" font-size="10" font-weight="600" text-anchor="' + anchor + '" fill="' + INK + '" pointer-events="none">' + esc(String(m.l.s.label).slice(0, 28) + ' ' + pct(m.v)) + '</text>';
+      return '<text class="pf-ext" x="' + x.toFixed(1) + '" y="' + (Y(m.v) + (above ? -8 : 15)).toFixed(1) + '" font-size="9.5" font-weight="600" text-anchor="' + anchor + '" fill="' + INK + '" pointer-events="none">' + esc(String(m.l.s.label).slice(0, 28) + ' ' + pct(m.v)) + '</text>';
     };
     if (hiP) body += mark(hiP, true);
     if (loP && (loP.v !== hiP.v || loP.l !== hiP.l)) body += mark(loP, false);
@@ -361,7 +361,7 @@
       let x = L; const y = bottom + 34 + ri * 18;
       for (const it of r) {
         body += '<g class="pc-mark' + (it.l.s.taranis ? ' pc-taranis' : '') + '" data-peer="' + esc(it.l.s.id) + '"><line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y - 4) + '" y2="' + (y - 4) + '" stroke="' + it.l.colour + '" stroke-width="' + (it.l.s.taranis ? 3 : 2) + '"' + (it.l.s.dashed || it.l.s.median ? ' stroke-dasharray="6 4"' : '') + '/>'
-          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="10.5" fill="' + INK2 + '"' + (it.l.s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(it.l.s.label).slice(0, 40)) + '</text><title>' + esc(it.l.s.label) + '</title></g>';
+          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="9.5" fill="' + INK2 + '"' + (it.l.s.taranis ? ' font-weight="700"' : '') + '>' + esc(String(it.l.s.label).slice(0, 40)) + '</text><title>' + esc(it.l.s.label) + '</title></g>';
         x += it.w + 10;
       }
     });
@@ -372,81 +372,81 @@
   // o: { rows: [{ year, total, totalLabel, cells, why }], mode: 'M' | 'Q', title, asOf, diff }
   function perfHeatmap(o) {
     const rows = o.rows || [], Q = o.mode === 'Q', n = Q ? 4 : 12, title = o.title || 'Monthly returns', diff = !!o.diff;
-    if (!rows.length) return { svg: frame(110, title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="12.5" fill="' + INK2 + '">' + esc(o.emptyText || 'No monthly returns stored for this series.') + '</text>'), plotted: 0, dropped: 0 };
+    if (!rows.length) return { svg: frame(110, title, o.asOf, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="11" fill="' + INK2 + '">' + esc(o.emptyText || 'No monthly returns stored for this series.') + '</text>'), plotted: 0, dropped: 0 };
     const unit = diff ? ' pts' : '%';
     const yearX = 8, yearW = 44, totX = 56, totW = 66, x0 = 128, cw = (W - 8 - x0) / n, rowH = 24, top = PAD.t + 22;
     const legendH = 46, h = top + rows.length * rowH + legendH;
     const p90 = (xs) => { const s = xs.map(Math.abs).sort((a, b) => a - b); return s.length ? S.percentile(s, 0.9) : 0; };
     const cellVals = rows.flatMap(r => r.cells.filter(isNum)), totVals = rows.map(r => r.total).filter(isNum);
     const cap = Math.max(0.005, p90(cellVals)), capT = Math.max(0.005, p90(totVals));
-    const fill = (v, c) => { const a = Math.min(1, Math.abs(v) / c); return { c: v < 0 ? BAD : GOOD, o: (0.1 + 0.75 * a).toFixed(2), dark: a > 0.6 }; };
+    const fill = (v, c) => { const s = S.heatShade(v < 0, 0.1 + 0.88 * Math.min(1, Math.abs(v) / c)); return { c: s.hex, o: s.o.toFixed(3), dark: s.dark }; };
     const txt = (v) => signed(v, 1);
     let body = '<defs><pattern id="pf-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="' + RULE + '" stroke-width="1.2"/></pattern></defs>';
-    body += '<text x="' + (yearX + yearW / 2) + '" y="' + (top - 7) + '" font-size="10" font-weight="600" text-anchor="middle" fill="' + INK2 + '">Year</text>'
-      + '<text x="' + (totX + totW / 2) + '" y="' + (top - 7) + '" font-size="10" font-weight="700" text-anchor="middle" fill="' + INK + '">Total</text>';
-    for (let i = 0; i < n; i++) body += '<text x="' + (x0 + i * cw + cw / 2).toFixed(1) + '" y="' + (top - 7) + '" font-size="10" text-anchor="middle" fill="' + INK3 + '">' + (Q ? 'Q' + (i + 1) : MON[i]) + '</text>';
+    body += '<text x="' + (yearX + yearW / 2) + '" y="' + (top - 7) + '" font-size="9.5" font-weight="600" text-anchor="middle" fill="' + INK2 + '">Year</text>'
+      + '<text x="' + (totX + totW / 2) + '" y="' + (top - 7) + '" font-size="9.5" font-weight="700" text-anchor="middle" fill="' + INK + '">Total</text>';
+    for (let i = 0; i < n; i++) body += '<text x="' + (x0 + i * cw + cw / 2).toFixed(1) + '" y="' + (top - 7) + '" font-size="9.5" text-anchor="middle" fill="' + INK3 + '">' + (Q ? 'Q' + (i + 1) : MON[i]) + '</text>';
     const cell = (x, y, w, v, c, tip, bold) => {
-      if (v && v.invalid) return '<g class="pf-inv"><rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (w - 2).toFixed(1) + '" height="' + (rowH - 3) + '" rx="2" fill="none" stroke="' + BAD + '" stroke-width="1.6"/><text x="' + (x + (w - 2) / 2).toFixed(1) + '" y="' + (y + 15) + '" font-size="9" text-anchor="middle" fill="' + BAD + '">invalid</text><title>' + esc(tip + ': invalid. ' + (v.why || '')) + '</title></g>';
+      if (v && v.invalid) return '<g class="pf-inv"><rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (w - 2).toFixed(1) + '" height="' + (rowH - 3) + '" rx="2" fill="none" stroke="' + BAD + '" stroke-width="1.6"/><text x="' + (x + (w - 2) / 2).toFixed(1) + '" y="' + (y + 15) + '" font-size="8.5" text-anchor="middle" fill="' + BAD + '">invalid</text><title>' + esc(tip + ': invalid. ' + (v.why || '')) + '</title></g>';
       if (!isNum(v)) return '<rect class="pf-miss" x="' + x.toFixed(1) + '" y="' + y + '" width="' + (w - 2).toFixed(1) + '" height="' + (rowH - 3) + '" rx="2" fill="url(#pf-hatch)" stroke="' + RULE + '" stroke-width="0.6"><title>' + esc(tip + ': N/A. ' + (c || 'No figure.')) + '</title></rect>';
       const f = fill(v, c);
       return '<g class="pf-cell"><rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (w - 2).toFixed(1) + '" height="' + (rowH - 3) + '" rx="2" fill="' + f.c + '" fill-opacity="' + f.o + '"/>'
-        + '<text x="' + (x + (w - 2) / 2).toFixed(1) + '" y="' + (y + 15) + '" font-size="10"' + (bold ? ' font-weight="700"' : '') + ' text-anchor="middle" fill="' + (f.dark ? '#fff' : INK) + '">' + txt(v) + '</text>'
+        + '<text x="' + (x + (w - 2) / 2).toFixed(1) + '" y="' + (y + 15) + '" font-size="9.5"' + (bold ? ' font-weight="700"' : '') + ' text-anchor="middle" fill="' + (f.dark ? '#F6FBFC' : INK) + '">' + txt(v) + '</text>'
         + '<title>' + esc(tip + ': ' + txt(v) + unit) + '</title></g>';
     };
     rows.forEach((r, ri) => {
       const y = top + ri * rowH, why = r.why || {};
-      body += '<text x="' + (yearX + yearW / 2) + '" y="' + (y + 15) + '" font-size="11" font-weight="600" text-anchor="middle" fill="' + INK + '">' + esc(r.year) + '</text>';
+      body += '<text x="' + (yearX + yearW / 2) + '" y="' + (y + 15) + '" font-size="10" font-weight="600" text-anchor="middle" fill="' + INK + '">' + esc(r.year) + '</text>';
       const tl = r.totalLabel && r.totalLabel !== r.year ? r.totalLabel + ' ' + r.year : r.year + ' total';
       body += isNum(r.total) ? cell(totX, y, totW, r.total, capT, (diff ? 'Difference, ' : '') + tl + ' (compounded)', true) : cell(totX, y, totW, null, why.total || 'Not available.', tl);
       for (let i = 0; i < n; i++) {
         const v = r.cells[i], lab = Q ? 'Q' + (i + 1) + ' ' + r.year : MON[i] + ' ' + r.year;
         body += isNum(v) ? cell(x0 + i * cw, y, cw, v, cap, (diff ? 'Difference, ' : '') + lab) : v && v.invalid ? cell(x0 + i * cw, y, cw, v, null, lab) : cell(x0 + i * cw, y, cw, null, why[i] || 'No figure stored.', lab);
       }
-      if (r.totalLabel && r.totalLabel !== r.year) body += '<text x="' + (totX + totW - 3) + '" y="' + (y + 7) + '" font-size="7" text-anchor="end" fill="' + INK3 + '" pointer-events="none">YTD</text>';
+      if (r.totalLabel && r.totalLabel !== r.year) body += '<text x="' + (totX + totW - 3) + '" y="' + (y + 7) + '" font-size="8" text-anchor="end" fill="' + INK3 + '" pointer-events="none">YTD</text>';
     });
     // legend
     const ly = top + rows.length * rowH + 22;
     let lx = 8;
-    const sw = (c, op, label) => { const s = '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="' + c + '" fill-opacity="' + op + '"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="10" fill="' + INK2 + '">' + esc(label) + '</text>'; lx += 24 + label.length * 5.6; return s; };
-    body += '<g class="pc-legend">' + sw(BAD, 0.85, '−' + (cap * 100).toFixed(1) + unit.trim() + ' or less') + sw(BAD, 0.3, 'down') + sw(GOOD, 0.3, 'up') + sw(GOOD, 0.85, '+' + (cap * 100).toFixed(1) + unit.trim() + ' or more')
-      + '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="url(#pf-hatch)" stroke="' + RULE + '"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="10" fill="' + INK2 + '">Not stored</text>';
+    const sw = (c, op, label) => { const s = '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="' + c + '" fill-opacity="' + op + '"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="9.5" fill="' + INK2 + '">' + esc(label) + '</text>'; lx += 24 + label.length * 5.6; return s; };
+    body += '<g class="pc-legend">' + sw('#936400', 0.98, '−' + (cap * 100).toFixed(1) + unit.trim() + ' or less') + sw('#936400', 0.3, 'down') + sw('#00657B', 0.3, 'up') + sw('#00657B', 0.98, '+' + (cap * 100).toFixed(1) + unit.trim() + ' or more')
+      + '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="url(#pf-hatch)" stroke="' + RULE + '"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="9.5" fill="' + INK2 + '">Not stored</text>';
     lx += 84;
-    body += '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="none" stroke="' + BAD + '" stroke-width="1.6"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="10" fill="' + INK2 + '">Invalid</text>'
-      + '<text x="8" y="' + (ly + 18) + '" font-size="10" fill="' + INK3 + '">' + esc((diff ? 'Percentage points. ' : 'Returns in %. ') + 'Colour capped at the 90th percentile of the ' + (Q ? 'quarters' : 'months') + ' (' + (cap * 100).toFixed(1) + unit.trim() + '); totals compounded, scaled on their own.') + '</text></g>';
+    body += '<rect x="' + lx + '" y="' + (ly - 10) + '" width="14" height="12" rx="2" fill="none" stroke="' + BAD + '" stroke-width="1.6"/><text x="' + (lx + 18) + '" y="' + ly + '" font-size="9.5" fill="' + INK2 + '">Invalid</text>'
+      + '<text x="8" y="' + (ly + 18) + '" font-size="9.5" fill="' + INK3 + '">' + esc((diff ? 'Percentage points. ' : 'Returns in %. ') + 'Colour capped at the 90th percentile of the ' + (Q ? 'quarters' : 'months') + ' (' + (cap * 100).toFixed(1) + unit.trim() + '); totals compounded, scaled on their own.') + '</text></g>';
     return { svg: frame(h, title, o.asOf, body), plotted: rows.length, dropped: 0 };
   }
 
   // ---- browser: render functions -----------------------------------------------------------------------------------------
   const ST = { growth: {}, table: {}, heat: {} };
-  const CSS = '.pf-ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 10px;font-size:13px;color:var(--ink)}'
-    + '.pf-ctl label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}.pf-ctl select{font:inherit;font-size:13px;max-width:100%;padding:4px 6px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink)}'
-    + '.pf-ctl select:disabled{opacity:.55}.pf-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}.pf-seg button{border:0;background:var(--card);color:var(--ink-2);padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}'
+  const CSS = '.pf-ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 10px;font-size:11.5px;color:var(--ink)}'
+    + '.pf-ctl label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}.pf-ctl select{font:inherit;font-size:11.5px;max-width:100%;padding:4px 6px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink)}'
+    + '.pf-ctl select:disabled{opacity:.55}.pf-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}.pf-seg button{border:0;background:var(--card);color:var(--ink-2);padding:5px 12px;font:inherit;font-size:11.5px;cursor:pointer}'
     + '.pf-seg button.on{background:color-mix(in srgb,var(--ink-2) 16%,var(--card));color:var(--ink);font-weight:650}.pf-seg button:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:-2px}'
-    + '.pf-note{font-size:12.5px;line-height:1.5;color:var(--ink-2);margin:6px 0 10px}.pf-note ul{margin:4px 0 0;padding-left:18px}'
-    + '.pf-warn{border:1px solid var(--rule);border-left:3px solid var(--ink-3);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 12px;margin:0 0 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}'
+    + '.pf-note{font-size:11px;line-height:1.5;color:var(--ink-2);margin:6px 0 10px}.pf-note ul{margin:4px 0 0;padding-left:18px}'
+    + '.pf-warn{border:1px solid var(--rule);border-left:3px solid var(--ink-3);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 12px;margin:0 0 12px;font-size:11.5px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}'
     + '.pf-mt .pz-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}.pf-svg{display:block;max-width:100%;height:auto}'
-    + '.pf-sub{font-size:14px;font-weight:650;margin:16px 0 8px;color:var(--ink)}'
-    + '.pf-table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}.pf-table th,.pf-table td{padding:6px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card))}'
-    + '.pf-table th:first-child,.pf-table td:first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1}.pf-table th{font-weight:650;font-size:11.5px;color:var(--ink);background:color-mix(in srgb,var(--ink-2) 10%,var(--card))}'
-    + '.pf-table td.pos{color:var(--good,#1E8A4C)}.pf-table td.neg{color:var(--bad,#B91C1C)}.pf-table td.pf-tot{font-weight:650;border-left:1px solid var(--rule)}'
+    + '.pf-sub{font-size:13px;font-weight:650;margin:16px 0 8px;color:var(--ink)}'
+    + '.pf-table{border-collapse:collapse;width:100%;font-size:11px;font-variant-numeric:tabular-nums}.pf-table th,.pf-table td{padding:6px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card))}'
+    + '.pf-table th:first-child,.pf-table td:first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1}.pf-table th{font-weight:650;font-size:10.5px;color:var(--ink);background:color-mix(in srgb,var(--ink-2) 10%,var(--card))}'
+    + '.pf-table td.pos{color:var(--good,#00657B)}.pf-table td.neg{color:var(--bad,#936400)}.pf-table td.pf-tot{font-weight:650;border-left:1px solid var(--rule)}'
     + '.pf-table td.pf-miss{background:repeating-linear-gradient(45deg,transparent 0 4px,color-mix(in srgb,var(--rule) 85%,transparent) 4px 5px);cursor:help}'
-    + '.pf-table td.pf-inv{outline:1.5px solid var(--bad,#B91C1C);outline-offset:-2px;color:var(--bad,#B91C1C);font-size:11px;cursor:help}'
+    + '.pf-table td.pf-inv{outline:1.5px solid var(--bad,#936400);outline-offset:-2px;color:var(--bad,#936400);font-size:10px;cursor:help}'
     + '.pf-table tr.pf-cum td{border-top:2px solid var(--rule);font-weight:650}.pf-na{color:var(--ink-3);font-style:italic;cursor:help}'
-    + '.pf-tag{display:inline-block;font-size:9.5px;font-weight:700;line-height:13px;padding:0 3px;margin-left:4px;border-radius:3px;border:1px solid currentColor;text-decoration:none;color:var(--ink-3);cursor:help;vertical-align:1px}'
+    + '.pf-tag{display:inline-block;font-size:9px;font-weight:700;line-height:13px;padding:0 3px;margin-left:4px;border-radius:3px;border:1px solid currentColor;text-decoration:none;color:var(--ink-3);cursor:help;vertical-align:1px}'
     + '.pf-tag.pf-r{color:var(--ink-2)}.pf-two{display:flex;flex-direction:column;align-items:flex-end;gap:2px}'
     // Stage 4 (17 Dec 2026): the comparable-peers table, compact; the method behind an "i"; flat (no shadows)
-    + '.pf-mt-head{display:flex;align-items:center;gap:8px;margin:16px 0 4px}.pf-mt-head .pf-sub{margin:0}.pf-mt-count{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;line-height:1.45}'
+    + '.pf-mt-head{display:flex;align-items:center;gap:8px;margin:16px 0 4px}.pf-mt-head .pf-sub{margin:0}.pf-mt-count{font-size:11px;color:var(--ink-2);margin:0 0 8px;line-height:1.45}'
     + '.pf-i{position:relative;display:inline-block}.pf-i>summary{list-style:none;cursor:help;width:18px;height:18px;border-radius:50%;border:1px solid var(--ink-3);color:var(--ink-2);font:italic 600 11px/16px Georgia,serif;text-align:center}.pf-i>summary::-webkit-details-marker{display:none}'
-    + '.pf-i>summary:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pf-i-pop{position:absolute;z-index:20;left:0;top:24px;width:min(420px,calc(100vw - 40px));background:var(--card);color:var(--ink);border:1px solid var(--ink-3);border-radius:8px;padding:8px 12px;font-size:12px;line-height:1.45;box-shadow:none}'
+    + '.pf-i>summary:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.pf-i-pop{position:absolute;z-index:20;left:0;top:24px;width:min(420px,calc(100vw - 40px));background:var(--card);color:var(--ink);border:1px solid var(--ink-3);border-radius:8px;padding:8px 12px;font-size:10.5px;line-height:1.45;box-shadow:none}'
     + '.pf-i-pop ul{margin:4px 0 0;padding-left:16px}.pf-i-pop li{margin:2px 0}'
-    + '.pf-cmp{width:auto;min-width:100%;font-size:12px}.pf-cmp th,.pf-cmp td{padding:4px 6px}.pf-cmp .pf-fund{max-width:240px;min-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}.pf-cmp td.pf-basis,.pf-cmp th.pf-basis{text-align:center;padding:4px 2px;width:22px}'
-    + '.pf-cmp .pf-fund .pz-open{font-weight:500;color:var(--ink);max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;display:inline-block}.pf-cmp .pf-fund .pz-badge,.pf-cmp .pf-fund .chip{margin-left:6px;font-size:10px}'
-    + '.pf-cmp tr.pf-row-t th,.pf-cmp tr.pf-row-t td{font-weight:650;border-bottom:1px solid var(--rule)}.pf-cmp tr.pf-row-t th.pf-fund{color:var(--pc-taranis,#D97706);box-shadow:inset 3px 0 0 var(--pc-taranis,#D97706)}'
-    + '.pf-cmp tr.pf-row-med th,.pf-cmp tr.pf-row-med td{border-bottom:2px solid var(--rule)}.pf-medkey{display:inline-block;width:16px;height:0;border-top:2px dashed var(--pc-median,#1F2937);vertical-align:middle;margin-right:6px}'
-    + '.pf-cmp tr.pf-band th{text-align:left;font-size:11px;font-weight:600;color:var(--ink-3);background:var(--card);text-transform:uppercase;letter-spacing:.04em}.pf-off{font-size:11px;font-weight:500;color:var(--ink-2)}.pf-none{text-align:left!important;color:var(--ink-3);font-style:italic}'
-    + '.pf-cmp td.pf-miss{color:var(--ink-3);text-align:center}.pf-mt-foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start;margin:6px 0 0;font-size:12.5px}.pf-left summary{cursor:pointer;color:var(--ink-2);font-weight:600}.pf-left ul{margin:4px 0;padding-left:18px;max-height:220px;overflow:auto}.pf-left li{overflow-wrap:anywhere}'
-    + '.pf-bk{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}.pf-bk-none{border:1px dashed var(--ink-3);width:6px;height:6px}.pf-cmp .pf-tag{font-size:8.5px;line-height:11px;margin-left:3px}.pf-mt-scroll{max-width:100%}'
-    + '@media (max-width:640px){.pf-cmp .pf-fund{min-width:110px;max-width:130px}.pf-cmp .pf-fund .pz-open{max-width:96px}.pf-cmp .pf-fund .pz-badge{display:none}.pf-i-pop{position:fixed;left:16px;right:16px;top:auto;width:auto}.pf-ctl{gap:8px 12px}.pf-ctl label{flex-wrap:wrap}.pf-ctl select{max-width:calc(100vw - 60px)}.pf-table{font-size:12px}.pf-table th,.pf-table td{padding:5px 5px}}';
+    + '.pf-cmp{width:auto;min-width:100%;font-size:10.5px}.pf-cmp th,.pf-cmp td{padding:4px 6px}.pf-cmp .pf-fund{max-width:240px;min-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}.pf-cmp td.pf-basis,.pf-cmp th.pf-basis{text-align:center;padding:4px 2px;width:22px}'
+    + '.pf-cmp .pf-fund .pz-open{font-weight:500;color:var(--ink);max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;display:inline-block}.pf-cmp .pf-fund .pz-badge,.pf-cmp .pf-fund .chip{margin-left:6px;font-size:9.5px}'
+    + '.pf-cmp tr.pf-row-t th,.pf-cmp tr.pf-row-t td{font-weight:650;border-bottom:1px solid var(--rule)}.pf-cmp tr.pf-row-t th.pf-fund{color:var(--pc-taranis-text, #936400);box-shadow:inset 3px 0 0 var(--pc-taranis, #C48500)}'
+    + '.pf-cmp tr.pf-row-med th,.pf-cmp tr.pf-row-med td{border-bottom:2px solid var(--rule)}.pf-medkey{display:inline-block;width:16px;height:0;border-top:2px dashed var(--pc-median, #14131B);vertical-align:middle;margin-right:6px}'
+    + '.pf-cmp tr.pf-band th{text-align:left;font-size:10px;font-weight:600;color:var(--ink-3);background:var(--card);text-transform:uppercase;letter-spacing:.04em}.pf-off{font-size:10px;font-weight:500;color:var(--ink-2)}.pf-none{text-align:left!important;color:var(--ink-3);font-style:italic}'
+    + '.pf-cmp td.pf-miss{color:var(--ink-3);text-align:center}.pf-mt-foot{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start;margin:6px 0 0;font-size:11px}.pf-left summary{cursor:pointer;color:var(--ink-2);font-weight:600}.pf-left ul{margin:4px 0;padding-left:18px;max-height:220px;overflow:auto}.pf-left li{overflow-wrap:anywhere}'
+    + '.pf-bk{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}.pf-bk-none{border:1px dashed var(--ink-3);width:6px;height:6px}.pf-cmp .pf-tag{font-size:8px;line-height:11px;margin-left:3px}.pf-mt-scroll{max-width:100%}'
+    + '@media (max-width:640px){.pf-cmp .pf-fund{min-width:110px;max-width:130px}.pf-cmp .pf-fund .pz-open{max-width:96px}.pf-cmp .pf-fund .pz-badge{display:none}.pf-i-pop{position:fixed;left:16px;right:16px;top:auto;width:auto}.pf-ctl{gap:8px 12px}.pf-ctl label{flex-wrap:wrap}.pf-ctl select{max-width:calc(100vw - 60px)}.pf-table{font-size:10.5px}.pf-table th,.pf-table td{padding:5px 5px}}';
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('pf-css')) return;
     const s = document.createElement('style'); s.id = 'pf-css'; s.textContent = CSS; document.head.appendChild(s);

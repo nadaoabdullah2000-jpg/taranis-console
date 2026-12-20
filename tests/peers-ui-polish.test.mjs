@@ -104,7 +104,7 @@ test('browser: Compare detailed view with a chosen fund, the chart counts, the i
     const ws = await p.evaluate(() => ({ name: document.querySelector('.pws-name').textContent, kpis: document.querySelectorAll('.pws-k').length,
       rows: document.querySelectorAll('.pws-full tbody tr').length, months: document.querySelectorAll('.pws-tbl tbody tr').length,
       opts: [...document.querySelectorAll('#pws-fund option')].map(o => o.value), zero: [...document.querySelectorAll('.pws-k')].filter(k => /Fund 0\.0%/.test(k.textContent)).length }));
-    assert.equal(ws.name, 'High Test Fund 2'); assert.equal(ws.kpis, 8);
+    assert.equal(ws.name, 'High Test Fund 2'); assert.equal(ws.kpis, 7);   // 17 Dec 2026 (AUM -> YTD): the 'Fund AUM' figure left; YTD is already one of the figures
     assert.ok(!ws.opts.includes('tst-99'), 'a merged record is not a fund to choose');
     assert.ok(ws.rows > 10, 'the detailed comparison table is filled from the data');
     await p.selectOption('#pws-fund', 'tst-15');

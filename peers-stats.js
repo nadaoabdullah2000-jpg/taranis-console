@@ -277,7 +277,16 @@
     return toMonth(p.as_of) || null;
   }
 
-  return { MIN_ANN, MIN_VOL, isNum, monthIndex, addMonths, monthsBetween, series, window, latestRun, commonWindow, presets, compound, cumulative, stdev,
+  /* 17 Dec 2026 (Taranis palette): the shade of a heatmap cell. Gains are Accent 2, losses Accent 4, at opacity o over the card; the
+     text is Dark on the light shades and Light on the strong ones. The shades on which neither text reaches 4.5:1 are skipped
+     (teal 0.76 to 0.84, gold 0.87 to 0.95), so every printed value passes WCAG AA. In dark mode Light passes on every shade. */
+  const HEAT = { up: { hex: '#00657B', ink: 0.76, light: 0.84 }, down: { hex: '#936400', ink: 0.87, light: 0.955 } };
+  function heatShade(down, opacity) {
+    const h = down ? HEAT.down : HEAT.up, a = Math.max(0, Math.min(1, Number(opacity) || 0)), dark = a > (h.ink + h.light) / 2;
+    return { hex: h.hex, o: dark ? Math.max(a, h.light) : Math.min(a, h.ink), dark, text: dark ? '#F6FBFC' : 'var(--ink, #14131B)' };
+  }
+
+  return { heatShade, MIN_ANN, MIN_VOL, isNum, monthIndex, addMonths, monthsBetween, series, window, latestRun, commonWindow, presets, compound, cumulative, stdev,
     drawdowns, stats, calendarYears, percentile, medianPath, summary, standing, toMonth, figurePeriod,
     monthLabel, resolvePeriod, customPeriod, periodCoverage, periodStats, periodAvailability, coverageDetail, reportedFor, reportedValue };
 });

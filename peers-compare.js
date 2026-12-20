@@ -41,12 +41,14 @@
   const KEYS = FIGS.concat('aum');
   // the reported, fixed-period columns (R); the period columns (ptot, pann, pvol, pmdd) come from columnsFor(win)
   const COLUMNS = [['name', 'Fund'], ['bucket', 'Bucket'], ['nov', 'Nov (R)'], ['sep_nov', 'Sep–Nov (R)'], ['ytd', 'YTD (R)'], ['r2025', '2025 (R)'],
-    ['ann3y', '3Y ann. (R)'], ['max_dd', 'Max DD (R)'], ['aum', 'AUM']];
+    ['ann3y', '3Y ann. (R)'], ['max_dd', 'Max DD (R)']];   // 17 Dec 2026 (AUM -> YTD): no AUM column; YTD (R) is the figure kept
   const LABEL = { nov: 'November', sep_nov: 'Sep–Nov', ytd: 'YTD', r2025: '2025', ann3y: '3-year annualised', max_dd: 'maximum drawdown', aum: 'AUM',
     ptot: 'return over the period', pann: 'annualised return over the period', pvol: 'volatility over the period', pmdd: 'maximum drawdown over the period' };
   const MEASURE = { nov: 'a November return', sep_nov: 'a Sep–Nov return', ytd: 'a YTD to the same month', r2025: 'a 2025 return',
     ann3y: 'a 3-year annualised return', max_dd: 'a maximum drawdown', aum: 'an AUM' };
-  const AUM_BANDS = [['', 'Any size'], ['0..100', 'Under 100m'], ['100..500', '100m to 500m'], ['500..1000', '500m to 1bn'], ['1000..5000', '1bn to 5bn'], ['5000..', '5bn and more']];
+  // 17 Dec 2026 (AUM -> YTD): the AUM size filter is replaced by a YTD range in percent (the shared "ytd" key: Funds, Analytics, Compare)
+  const YTD_RANGES = [['', 'Any YTD'], ['..-10', 'Below −10%'], ['-10..0', '−10% to 0%'], ['0..10', '0% to +10%'], ['10..25', '+10% to +25%'], ['25..', '+25% and more']];
+  const AUM_BANDS = YTD_RANGES;   // old export name kept
   const BUCKETS = [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low'], ['n/a', 'Not classified']];
   const bucketKey = (b) => (b === 'High' || b === 'Medium' || b === 'Low' ? b : 'n/a');
   const bucketLabel = (b) => (bucketKey(b) === 'n/a' ? 'Not classified' : b);
@@ -334,7 +336,7 @@
       if (k === 'ytd') cols.push(['YTD month', r => r.ytdMonth]);
       cols.push([lab + ' vs Taranis (pp)', r => (r.taranis ? null : d2(r.diff[k]))]);
       return cols;
-    }), [['AUM (USD m)', r => d2(r.aum)], ['AUM vs Taranis (USD m)', r => (r.taranis ? null : d2(r.diff.aum))]]);
+    }));   // 17 Dec 2026 (AUM -> YTD): no AUM columns in the export
   function csvCell(v) {
     if (v === null || v === undefined || v === '') return '';
     if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
@@ -376,11 +378,11 @@
 
   // ---- many-lines chart (pure SVG) ---------------------------------------------------------------------------------------
   const W = 720, PAD = { l: 64, r: 16, t: 40, b: 48 };
-  const TARANIS = 'var(--pc-taranis, #D97706)';
-  const SERIES = ['var(--chart-1, #0E7490)', 'var(--chart-5, #7C3AED)', 'var(--chart-4, #1E8A4C)', 'var(--pcm-s4, #4D7C0F)', 'var(--chart-6, #BE185D)', 'var(--chart-0, #475569)'];
-  const INK = 'var(--ink, #10233A)', INK2 = 'var(--ink-2, #334155)', INK3 = 'var(--ink-3, #6B7280)', RULE = 'var(--rule, #CBD5E1)', GREY = 'var(--pcm-peer-line, #94A3B8)';
+  const TARANIS = 'var(--pc-taranis, #C48500)';
+  const SERIES = ['var(--pc-s1, #00A1C4)', 'var(--pc-s2, #00657B)', 'var(--pc-s3, #DAB360)', 'var(--pc-s4, #9FDCE9)', 'var(--pc-s5, #936400)', 'var(--pc-s6, #14131B)'];   // 17 Dec 2026: the palette order; Secondary is Taranis's own line
+  const INK = 'var(--ink, #14131B)', INK2 = 'var(--ink-2, #14131B)', INK3 = 'var(--ink-3, #00657B)', RULE = 'var(--rule, #9FDCE9)', GREY = 'var(--pcm-peer-line, #00657B)';
   // 18 Dec 2026: the peer median is grey (dashed, darker than the peer lines); orange is Taranis only, blue the index
-  const MEDIAN = 'var(--pcm-median, #4B5563)';
+  const MEDIAN = 'var(--pc-median, #14131B)';   // 17 Dec 2026: the peer median is Dark (Light in dark mode), never a bucket colour
   function niceTicks(lo, hi, n) {
     const raw = (hi - lo) / (n || 4) || 0.01, p = Math.pow(10, Math.floor(Math.log10(raw)));
     const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw * 0.8) || raw;
@@ -398,10 +400,10 @@
     const med = has(o.median) ? o.median : null, tar = has(o.taranis) ? o.taranis : null;
     const dropped = (o.peers || []).length - peers.length + (o.highlight || []).length - hl.length;
     const frame = (h, body) => '<svg xmlns="http://www.w3.org/2000/svg" class="pc-svg pcm-svg" viewBox="0 0 ' + W + ' ' + h + '" width="100%" preserveAspectRatio="xMinYMin meet" role="img" aria-label="' + esc(title) + '">'
-      + '<title>' + esc(title) + '</title><text x="' + PAD.l + '" y="20" font-size="14" font-weight="600" fill="' + INK + '">' + esc(title) + '</text>'
-      + (o.asOf ? '<text x="' + (W - PAD.r) + '" y="20" font-size="11" text-anchor="end" fill="' + INK3 + '">As of ' + esc(o.asOf) + '</text>' : '') + body + '</svg>';
+      + '<title>' + esc(title) + '</title><text x="' + PAD.l + '" y="20" font-size="13" font-weight="600" fill="' + INK + '">' + esc(title) + '</text>'
+      + (o.asOf ? '<text x="' + (W - PAD.r) + '" y="20" font-size="10" text-anchor="end" fill="' + INK3 + '">As of ' + esc(o.asOf) + '</text>' : '') + body + '</svg>';
     if (!periods.length || (!peers.length && !hl.length && !med && !tar)) {
-      return { svg: frame(110, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="12.5" fill="' + INK2 + '">' + esc(o.emptyText || 'Nothing to draw: no fund has every month of this window.') + '</text>'), plotted: 0, dropped, peers: 0 };
+      return { svg: frame(110, '<text x="' + PAD.l + '" y="' + (PAD.t + 30) + '" font-size="11" fill="' + INK2 + '">' + esc(o.emptyText || 'Nothing to draw: no fund has every month of this window.') + '</text>'), plotted: 0, dropped, peers: 0 };
     }
     const all = peers.concat(hl, med ? [med] : [], tar ? [tar] : []);
     const vals = all.flatMap(s => s.points.filter(p => isNum(p.value)).map(p => Number(p.value))).concat(0);
@@ -418,9 +420,9 @@
     const X = (i) => (n === 1 ? (L + R) / 2 : L + i * (R - L) / (n - 1)), Y = (v) => bottom - ((v - y0) / (y1 - y0 || 1)) * plotH;
     let body = '';
     for (const t of tk) body += '<line x1="' + L + '" x2="' + R + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '" stroke="' + RULE + '" stroke-width="' + (t === 0 ? 1.4 : 0.6) + '"' + (t === 0 ? '' : ' stroke-dasharray="2 3"') + '/>'
-      + '<text x="' + (L - 6) + '" y="' + (Y(t) + 3).toFixed(1) + '" font-size="10" text-anchor="end" fill="' + INK3 + '">' + (t === 0 ? '0%' : fmtPct(t, Math.abs(t) < 0.1 && Math.round(t * 100) !== t * 100 ? 1 : 0)) + '</text>';
+      + '<text x="' + (L - 6) + '" y="' + (Y(t) + 3).toFixed(1) + '" font-size="9.5" text-anchor="end" fill="' + INK3 + '">' + (t === 0 ? '0%' : fmtPct(t, Math.abs(t) < 0.1 && Math.round(t * 100) !== t * 100 ? 1 : 0)) + '</text>';
     const step = Math.max(1, Math.ceil(n / 8));
-    periods.forEach((p, i) => { if (i % step === 0 || i === n - 1) body += '<text x="' + X(i).toFixed(1) + '" y="' + (bottom + 16) + '" font-size="10" text-anchor="middle" fill="' + INK3 + '">' + esc(monthShort(p)) + '</text>'; });
+    periods.forEach((p, i) => { if (i % step === 0 || i === n - 1) body += '<text x="' + X(i).toFixed(1) + '" y="' + (bottom + 16) + '" font-size="9.5" text-anchor="middle" fill="' + INK3 + '">' + esc(monthShort(p)) + '</text>'; });
     const path = (s) => { let d = '', pen = false;
       const at = new Map(s.points.filter(p => isNum(p.value)).map(p => [p.period, Number(p.value)]));
       periods.forEach((p, i) => { if (at.has(p)) { d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(at.get(p)).toFixed(1) + ' '; pen = true; } else pen = false; });
@@ -439,7 +441,7 @@
         const st = it.kind === 'peer' ? 'stroke="' + GREY + '" stroke-width="1.5" stroke-opacity="0.7"' : it.kind === 'median' ? 'stroke="' + MEDIAN + '" stroke-width="2.6" stroke-dasharray="7 4"'
           : it.kind === 'taranis' ? 'stroke="' + TARANIS + '" stroke-width="3.4"' : 'stroke="' + it.colour + '" stroke-width="2.2"';
         body += '<g' + (it.id ? ' class="pc-mark" data-peer="' + esc(it.id) + '"' : '') + '><line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y - 4) + '" y2="' + (y - 4) + '" ' + st + '/>'
-          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="10.5" fill="' + INK2 + '"' + (it.kind === 'taranis' || it.kind === 'median' ? ' font-weight="700"' : '') + '>' + esc(String(it.label).slice(0, 44)) + '</text></g>';
+          + '<text x="' + (x + 28) + '" y="' + y + '" font-size="9.5" fill="' + INK2 + '"' + (it.kind === 'taranis' || it.kind === 'median' ? ' font-weight="700"' : '') + '>' + esc(String(it.label).slice(0, 44)) + '</text></g>';
         x += legW(it) + 10;
       }
     });
@@ -469,43 +471,43 @@
   // ---- browser ------------------------------------------------------------------------------------------------------------
   const ST = { sort: { key: 'ptot', dir: 'desc' }, q: '', same: false, view: null, scroll: 0, lines: null, hl: null };
   const ROW_H = 44, HEAD_H = 40;
-  const CSS = '.pcm-root{--pcm-ahead:#15803D;--pcm-behind:#B91C1C;--pcm-t:color-mix(in srgb,#D97706 12%,var(--card,#fff));--pcm-zebra:color-mix(in srgb,var(--ink-2,#334155) 4%,var(--card,#fff));--pcm-head:color-mix(in srgb,var(--ink-2,#334155) 11%,var(--card,#fff));--pcm-peer-line:#94A3B8;display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--ink)}'
-    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pcm-root{--pcm-ahead:#4ADE80;--pcm-behind:#F87171;--pcm-peer-line:#64748B}}'
-    + '[data-theme="dark"] .pcm-root{--pcm-ahead:#4ADE80;--pcm-behind:#F87171;--pcm-peer-line:#64748B}'
+  const CSS = '.pcm-root{--pcm-ahead:#00657B;--pcm-behind:#936400;--pcm-t:color-mix(in srgb,#C48500 6%,var(--card,#F6FBFC));--pcm-zebra:color-mix(in srgb,var(--ink-2,#14131B) 4%,var(--card,#F6FBFC));--pcm-head:color-mix(in srgb,var(--ink-2,#14131B) 11%,var(--card,#F6FBFC));--pcm-peer-line:#00657B;display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--ink)}'
+    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pcm-root{--pcm-ahead:#00A1C4;--pcm-behind:#DAB360;--pcm-peer-line:#9FDCE9}}'
+    + '[data-theme="dark"] .pcm-root{--pcm-ahead:#00A1C4;--pcm-behind:#DAB360;--pcm-peer-line:#9FDCE9}'
     + '.pcm-switch{display:inline-flex;border:1px solid var(--rule);border-radius:9px;padding:3px;gap:2px;background:var(--card);margin:0 0 10px;max-width:100%}'
-    + '.pcm-switch button{border:0;background:transparent;border-radius:7px;padding:7px 12px;font:inherit;font-size:13px;color:var(--ink-2);cursor:pointer;white-space:nowrap}'
+    + '.pcm-switch button{border:0;background:transparent;border-radius:7px;padding:7px 12px;font:inherit;font-size:11.5px;color:var(--ink-2);cursor:pointer;white-space:nowrap}'
     + '.pcm-switch button[aria-pressed="true"]{background:color-mix(in srgb,var(--ink-2) 14%,var(--card));color:var(--ink);font-weight:650}'
     + '.pcm-switch button:focus-visible,.pcm-root button:focus-visible,.pcm-root input:focus-visible,.pcm-root select:focus-visible,.pcm-scroll:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}'
     + '.pcm-bar{display:flex;flex-direction:column;gap:8px}.pcm-chips{display:flex;flex-wrap:wrap;gap:6px}.pcm-frow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}'
-    + '.pcm-frow .search{min-width:0}.pcm-q{flex:1 1 200px;max-width:340px}.pcm-check{display:inline-flex;gap:6px;align-items:center;font-size:13px;white-space:normal}'
-    + '.pcm-sum{margin:0;font-size:14px;font-weight:600;color:var(--ink)}.pcm-meta{margin:0;font-size:12.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}'
-    + '.pcm-tick{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;padding:8px 10px;border:1px dashed var(--rule);border-radius:9px}'
+    + '.pcm-frow .search{min-width:0}.pcm-q{flex:1 1 200px;max-width:340px}.pcm-check{display:inline-flex;gap:6px;align-items:center;font-size:11.5px;white-space:normal}'
+    + '.pcm-sum{margin:0;font-size:13px;font-weight:600;color:var(--ink)}.pcm-meta{margin:0;font-size:11px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}'
+    + '.pcm-tick{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:11.5px;padding:8px 10px;border:1px dashed var(--rule);border-radius:9px}'
     + '.pcm-scroll{position:relative;height:min(70vh,560px);overflow:auto;border:1px solid var(--rule);border-radius:10px;background:var(--card);-webkit-overflow-scrolling:touch}'
-    + '.pcm-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content;min-width:100%;font-size:13px;color:var(--ink)}'
+    + '.pcm-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content;min-width:100%;font-size:11.5px;color:var(--ink)}'
     + '.pcm-table th,.pcm-table td{box-sizing:border-box;height:' + ROW_H + 'px;padding:3px 8px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;vertical-align:middle;background:var(--card)}'
-    + '.pcm-table thead th{position:sticky;top:0;z-index:3;height:' + HEAD_H + 'px;background:var(--pcm-head);font-size:12px;font-weight:650;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card))}'
+    + '.pcm-table thead th{position:sticky;top:0;z-index:3;height:' + HEAD_H + 'px;background:var(--pcm-head);font-size:10.5px;font-weight:650;border-bottom:1px solid color-mix(in srgb,var(--ink-2) 32%,var(--card))}'
     + '.pcm-table .pcm-fund{position:sticky;left:0;z-index:1;text-align:left;box-shadow:1px 0 0 var(--rule)}.pcm-table thead th.pcm-fund{z-index:5}'
     + '.pcm-table td.pcm-bk{text-align:left}.pcm-table thead th.pcm-bkh{text-align:left}'
-    + '.pcm-table tr.pcm-t>*{position:sticky;top:' + HEAD_H + 'px;z-index:2;background:var(--pcm-t);font-weight:650;border-bottom:2px solid color-mix(in srgb,#D97706 45%,var(--card))}.pcm-table tr.pcm-t>.pcm-fund{z-index:4}'
+    + '.pcm-table tr.pcm-t>*{position:sticky;top:' + HEAD_H + 'px;z-index:2;background:var(--pcm-t);font-weight:650;border-bottom:2px solid color-mix(in srgb,#C48500 45%,var(--card))}.pcm-table tr.pcm-t>.pcm-fund{z-index:4}'
     + '.pcm-table tr.pcm-odd>*{background:var(--pcm-zebra)}.pcm-table tbody tr:not(.pcm-t):not(.pcm-pad):hover>*{background:color-mix(in srgb,var(--ink-2) 9%,var(--card))}'
     + '.pcm-table tr.pcm-pad>td{height:auto;padding:0;border:0;background:transparent}'
-    + '.pcm-sort{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center;color:var(--ink)}.pcm-sort:focus-visible{outline:2px solid var(--accent,#00657B)}.pcm-arrow{font-size:10px;color:var(--ink-3);min-width:8px}'
+    + '.pcm-sort{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center;color:var(--ink)}.pcm-sort:focus-visible{outline:2px solid var(--accent,#00657B)}.pcm-arrow{font-size:9.5px;color:var(--ink-3);min-width:8px}'
     + '.pcm-fcell{display:flex;gap:6px;align-items:center;min-width:0}.pcm-fcell input{flex:none;margin:0;width:16px;height:16px}.pcm-ftext{display:flex;flex-direction:column;min-width:0;line-height:1.2}'
     + '.pcm-open{all:unset;cursor:pointer;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}.pcm-open:hover{text-decoration:underline}.pcm-open:focus-visible{outline:2px solid var(--accent,#00657B)}'
-    + '.pcm-mgr{font-size:11px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-    + '.pcm-v{display:block;font-variant-numeric:tabular-nums;font-weight:500;line-height:1.2}.pcm-v.neg{color:var(--bad,#A6402E)}.pcm-na{color:var(--ink-3);font-style:italic;font-weight:400}'
-    + '.pcm-v small{font-size:10.5px;color:var(--ink-3);font-weight:400;margin-left:3px}.pcm-k{font-size:9.5px;font-weight:700;color:var(--ink-3);margin-left:3px;text-decoration:none;border:0}'
-    + '.pcm-table th.pcm-ph{background:color-mix(in srgb,var(--accent,#00657B) 12%,var(--card,#fff))}.pcm-per{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pcm-pcov{margin:0;font-size:12.5px;color:var(--ink-2);flex-basis:100%}.pcm-warn{margin:0;font-size:12.5px;color:var(--bad,#A6402E);flex-basis:100%}'
-    + '.pcm-d{display:block;font-size:11px;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink-3)}.pcm-d.ahead{color:var(--pcm-ahead);font-weight:600}.pcm-d.behind{color:var(--pcm-behind);font-weight:600}'
-    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:12px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:12px;color:var(--ink-2)}'
-    + '.pcm-cov-x{font-size:11.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:11.5px}.pcm-cov-n{font-size:11px;color:var(--ink-3);font-style:italic}'
-    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:12px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:12px;color:var(--ink-2)}'
-    + '.pcm-cov-x{font-size:11.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:11.5px}.pcm-cov-n{font-size:11px;color:var(--ink-3);font-style:italic}'
-    + '.pcm-svg .pcm-peers path{pointer-events:stroke;cursor:pointer}.pcm-svg .pcm-peers path:hover{stroke:var(--ink-2,#334155);stroke-opacity:1;stroke-width:2.2}.pcm-lctl{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:flex-end;margin-bottom:6px}.pcm-lctl select{max-width:min(100%,360px)}.pcm-lcov{margin:0;font-size:11.5px;color:var(--ink-3);flex:1 1 260px}'
-    + '.pcm-foot.pcm-method{border-top:1px solid var(--rule);padding-top:8px;font-size:11px;color:var(--ink-3)}.pcm-method-h{margin:0 0 3px;font-size:10.5px;font-weight:650;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}.pcm-method ul{margin:0;padding-left:16px;line-height:1.5}.pcm-method li{margin:1px 0}.pcm-method .pz-foot{text-align:left;margin:4px 0 0}'
+    + '.pcm-mgr{font-size:10px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.pcm-v{display:block;font-variant-numeric:tabular-nums;font-weight:500;line-height:1.2}.pcm-v.neg{color:var(--bad,#936400)}.pcm-na{color:var(--ink-3);font-style:italic;font-weight:400}'
+    + '.pcm-v small{font-size:9.5px;color:var(--ink-3);font-weight:400;margin-left:3px}.pcm-k{font-size:9px;font-weight:700;color:var(--ink-3);margin-left:3px;text-decoration:none;border:0}'
+    + '.pcm-table th.pcm-ph{background:color-mix(in srgb,var(--accent,#00657B) 12%,var(--card,#F6FBFC))}.pcm-per{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pcm-pcov{margin:0;font-size:11px;color:var(--ink-2);flex-basis:100%}.pcm-warn{margin:0;font-size:11px;color:var(--bad,#936400);flex-basis:100%}'
+    + '.pcm-d{display:block;font-size:10px;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ink-3)}.pcm-d.ahead{color:var(--pcm-ahead);font-weight:600}.pcm-d.behind{color:var(--pcm-behind);font-weight:600}'
+    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:10.5px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:10.5px;color:var(--ink-2)}'
+    + '.pcm-cov-x{font-size:10.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:10.5px}.pcm-cov-n{font-size:10px;color:var(--ink-3);font-style:italic}'
+    + '.pcm-cov{flex-basis:100%;display:flex;flex-direction:column;gap:3px;min-width:0}.pcm-cov p{margin:0;line-height:1.45}.pcm-cov-h{font-size:10.5px;font-weight:650;color:var(--ink-2)}.pcm-cov-l{font-size:10.5px;color:var(--ink-2)}'
+    + '.pcm-cov-x{font-size:10.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.pcm-cov-b{font-size:10.5px}.pcm-cov-n{font-size:10px;color:var(--ink-3);font-style:italic}'
+    + '.pcm-svg .pcm-peers path{pointer-events:stroke;cursor:pointer}.pcm-svg .pcm-peers path:hover{stroke:var(--ink-2,#14131B);stroke-opacity:1;stroke-width:2.2}.pcm-lctl{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:flex-end;margin-bottom:6px}.pcm-lctl select{max-width:min(100%,360px)}.pcm-lcov{margin:0;font-size:10.5px;color:var(--ink-3);flex:1 1 260px}'
+    + '.pcm-foot.pcm-method{border-top:1px solid var(--rule);padding-top:8px;font-size:10px;color:var(--ink-3)}.pcm-method-h{margin:0 0 3px;font-size:9.5px;font-weight:650;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}.pcm-method ul{margin:0;padding-left:16px;line-height:1.5}.pcm-method li{margin:1px 0}.pcm-method .pz-foot{text-align:left;margin:4px 0 0}'
     + '.pcm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
-    + '.pcm-foot{font-size:12px;color:var(--ink-3);margin:0;line-height:1.45}.pcm-empty{padding:18px;text-align:left;color:var(--ink-3)}'
-    + '@media (max-width:640px){.pcm-scroll{height:min(64vh,520px)}.pcm-table{font-size:12.5px}.pcm-switch{display:flex}.pcm-switch button{flex:1 1 0;padding:7px 8px}.pcm-q{max-width:none;flex-basis:100%}}';
+    + '.pcm-foot{font-size:10.5px;color:var(--ink-3);margin:0;line-height:1.45}.pcm-empty{padding:18px;text-align:left;color:var(--ink-3)}'
+    + '@media (max-width:640px){.pcm-scroll{height:min(64vh,520px)}.pcm-table{font-size:11px}.pcm-switch{display:flex}.pcm-switch button{flex:1 1 0;padding:7px 8px}.pcm-q{max-width:none;flex-basis:100%}}';
   const COLW = { name: 230, bucket: 112, ptot: 140, pann: 128, pvol: 116, pmdd: 132, nov: 100, sep_nov: 112, ytd: 120, r2025: 100, ann3y: 112, max_dd: 112, aum: 96 };
   // the table's columns for a window: Fund, Bucket, the period block (driven by the selector), then the reported block
   function columnsFor(win) {
@@ -617,7 +619,7 @@
   // the funds in the universe (no search, no same-month): the grey lines of the chart
   function universeIds(A) {
     const D = A.data() || {}, f = A.filters() || {};
-    return allPeersRows(D.peers, {}, { passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, aumOf: A.aumOf }).filter(r => !r.taranis).map(r => r.id);
+    return allPeersRows(D.peers, {}, { passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aumOf: A.aumOf }).filter(r => !r.taranis).map(r => r.id);
   }
   function download(name, text) {
     const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' })), download: name });
@@ -657,7 +659,7 @@
       for (const [v, t] of opts) s.appendChild(h('option', { value: v }, t)); s.value = value; s.addEventListener('change', () => on(s.value));
       return h('label', { class: 'field find-field', for: id }, h('span', { class: 'find-lab' }, label), s); };
     const styles = [...new Set((D.peers || []).map(p => p.style).filter(Boolean))].sort();
-    const aumNow = f.aum && (isNum(f.aum.min) || isNum(f.aum.max)) ? (isNum(f.aum.min) ? f.aum.min : '') + '..' + (isNum(f.aum.max) ? f.aum.max : '') : '';
+    const aumNow = f.ytd && (isNum(f.ytd.min) || isNum(f.ytd.max)) ? (isNum(f.ytd.min) ? f.ytd.min : '') + '..' + (isNum(f.ytd.max) ? f.ytd.max : '') : '';
     const same = h('input', { type: 'checkbox', id: 'pcm-same', disabled: !tMonth }); same.checked = !!(ST.same && tMonth);
     same.addEventListener('change', () => { ST.same = same.checked; refresh(); });
     const q = h('input', { class: 'search', type: 'search', id: 'pcm-q', placeholder: 'Search a fund or manager', 'aria-label': 'Search a fund or manager', 'aria-controls': 'pcm-scroll' });
@@ -687,7 +689,7 @@
     const frow = h('div', { class: 'pcm-frow' },
       sel('pcm-style', 'Style', [['', 'All styles']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }),
       ...groupSelects(A, sel, redraw),
-      sel('pcm-aum', 'AUM', AUM_BANDS, AUM_BANDS.some(b => b[0] === aumNow) ? aumNow : '', (v) => { const [a, b] = v.split('..'); setF('aum', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }),
+      sel('pcm-ytdr', 'YTD', YTD_RANGES.some(b => b[0] === aumNow) ? YTD_RANGES : YTD_RANGES.concat([[aumNow, 'Custom range (Funds tab)']]), aumNow, (v) => { const [a, b] = v.split('..'); setF('ytd', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }),
       h('label', { class: 'field find-field pcm-q', for: 'pcm-q' }, h('span', { class: 'find-lab' }, 'Search'), q),
       h('label', { class: 'pcm-check', for: 'pcm-same' }, same, 'Same YTD month as Taranis only' + (tMonth ? ' (' + monthLabel(tMonth) + ')' : ' (Taranis\'s month unknown)')),
       csvBtn);
@@ -699,7 +701,7 @@
       h('div', { class: 'pa-fgroup' }, h('span', { class: 'find-lab' }, 'Categories (the same as Analytics)'), chips), perBox, frow,
       axN || dirty ? h('p', { class: 'pcm-meta' }, axN ? axN + ' fund' + (axN === 1 ? ' is' : 's are') + ' left out in Analytics and hidden here. ' : '',
         axN ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('ax', []); redraw(); } }, 'Include them again (also in Analytics)') : null,
-        dirty ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('ax', []); setF('ageo', []); setF('astrat', []); ST.q = ''; ST.same = false; redraw(); } }, 'Reset the filters') : null) : null));
+        dirty ? h('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('ytd', { min: null, max: null }); setF('ax', []); setF('ageo', []); setF('astrat', []); ST.q = ''; ST.same = false; redraw(); } }, 'Reset the filters') : null) : null));
     host.append(sum, meta);
 
     // ticked funds -> the detailed view
@@ -788,7 +790,7 @@
       if (keep) { const e = document.getElementById(keep); if (e) e.focus({ preventScroll: true }); }
     }
     function refresh(keepScroll) {
-      const all = allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, sameMonth: ST.same, q: ST.q, win, getSeries });
+      const all = allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, sameMonth: ST.same, q: ST.q, win, getSeries });
       rows = sortRows(all, ST.sort.key, ST.sort.dir); peerRows = rows.slice(1);
       table.setAttribute('aria-rowcount', String(rows.length + 1));
       const s = summary(rows, KEYS.includes(ST.sort.key) || pk.includes(ST.sort.key) ? ST.sort.key : pk.length ? 'ptot' : 'ytd');
@@ -796,7 +798,7 @@
       const total = allPeersRows(D.peers, T, { passes: (p) => A.passes(p) && (!A.isFundRep || A.isFundRep(p)) }).length - 1;
       empty(meta);
       meta.append(h('span', null, 'Showing ', h('b', null, String(peerRows.length)), ' of ' + total + ' funds, Taranis pinned at the top.'),
-        h('span', null, '(± pp) = the fund minus Taranis; ', h('b', { style: 'color:var(--pcm-ahead)' }, 'green'), ': Taranis ahead, ', h('b', { style: 'color:var(--pcm-behind)' }, 'red'), ': Taranis behind.'));
+        h('span', null, '(± pp) = the fund minus Taranis; ', h('b', { style: 'color:var(--pcm-ahead)' }, 'teal'), ': Taranis ahead, ', h('b', { style: 'color:var(--pcm-behind)' }, 'gold'), ': Taranis behind.'));
       if (!keepScroll) scroller.scrollTop = 0;
       paintBody(true);
     }
@@ -819,7 +821,7 @@
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => paintBody(true));   // the real height once laid out
 
     // the footnote (A.footnote when the page has it)
-    const base = win ? allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, aum: f.aum, win, getSeries }) : [];
+    const base = win ? allPeersRows(D.peers, T, { taranisMonth: tMonth, aumOf: A.aumOf, passes: uni(A), ax: f.ax, buckets: f.bucket, style: f.style, win, getSeries }) : [];
     const bp = base.slice(1), nC = bp.filter(r => r.pkind.ptot === 'c').length, nR = bp.filter(r => r.pkind.ptot === 'r').length, t0 = base[0];
     const pnotes = win ? ['Measurement period: ' + spanOf(win) + ' (' + nOf(win.months, 'month') + '), the same choice as Analytics. Return over it for ' + (nC + nR) + ' of ' + bp.length + ' peers: '
       + nC + ' calculated (C) from every stored month, ' + nR + ' reported for exactly this period (R), ' + (bp.length - nC - nR) + ' N/A (a missing month, or no reported figure for exactly this period; the reason is on the cell).',
@@ -828,7 +830,7 @@
     const notes = pnotes.concat(['Columns marked (R) are reported figures for fixed periods, as stored: each fund\'s own source and date; nothing is estimated and a missing figure is never 0.',
       'YTD is compared only when it runs to the same month as Taranis\'s' + (tMonth ? ' (' + monthLabel(tMonth) + ')' : '') + '.',
       'Max drawdown: a smaller loss counts as ahead; Taranis\'s is ' + ((T.bases && T.bases.max_dd) || 'not stated') + ', the funds\' cover their own periods.',
-      'AUM: TMS figure when there is one, else With Intelligence; no colour.']);
+      'YTD range filter: in percent, the same as the Funds tab\'s YTD range.']);
     // 18 Dec 2026: the method notes as a short list in small muted type (secondary to the table); nothing removed. The page's
     // footnote keeps the as-at date, the source and the fee notes behind its 'i'.
     host.appendChild(h('div', { class: 'pcm-foot pcm-method', role: 'note' }, h('p', { class: 'pcm-method-h' }, 'Method and notes'), h('ul', null, notes.map(n => h('li', null, n))),
@@ -878,7 +880,7 @@
     const res = manyLinesChart({ periods: data.periods, peers: data.peers, highlight: data.highlight, median: data.median, taranis: data.taranis,
       title: 'Cumulative return, ' + span + ': Taranis and every peer', asOf: monthLabel(win.to),
       emptyText: 'Nothing to draw for ' + span + ': no fund has every month of the window.' });
-    const note = 'Compounded month by month (C). Grey: each peer with every month of the window (' + data.peers.length + '); dashed grey: the peer median; orange: Taranis; colours: the ticked or highlighted funds. Hover a line for the fund and its return. Click a line to open the fund.'
+    const note = 'Compounded month by month (C). Thin teal: each peer with every month of the window (' + data.peers.length + '); dashed dark line: the peer median; gold: Taranis; colours: the ticked or highlighted funds. Hover a line for the fund and its return. Click a line to open the fund.'
       + (data.left.length ? ' Not drawn: ' + data.left.map(([n, w]) => n + ' (' + w + ')').slice(0, 8).join('; ') + (data.left.length > 8 ? '; and ' + (data.left.length - 8) + ' more' : '') + '.' : '');
     const foot = { asAt: monthLabel(win.to), notes: ['Window: ' + span + ' (the measurement period above). A line needs every month of the window; missing months are never filled.',
       'The median needs at least 3 funds each month.', 'Taranis\'s line is compounded from its stored months (C); its official YTD (R) can differ slightly.'], source: 'Stored monthly returns', taranis: true };
@@ -887,7 +889,7 @@
     return box;
   }
 
-  return { allPeersRows, sortRows, summary, toCsv, csvCell, CSV_COLUMNS, COLUMNS, KEYS, FIGS, AUM_BANDS, visibleRange, scrollFor,
+  return { allPeersRows, sortRows, summary, toCsv, csvCell, CSV_COLUMNS, COLUMNS, KEYS, FIGS, AUM_BANDS, YTD_RANGES, visibleRange, scrollFor,
     manyLinesChart, manyLinesData, PKEYS, periodKeys, periodFigure, periodFigures, periodFrom, monthBounds, columnsFor, csvColumns, spanOf, fmtPct, fmtDiff, fmtAum, bucketKey, toMonth, monthLabel,
     currentView, setView, viewSwitch, renderAllPeers, renderManyLines, coverageNote, state: ST, CSS, ROW_H };
 });

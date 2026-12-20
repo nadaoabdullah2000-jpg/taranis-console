@@ -40,7 +40,7 @@ test('Funds: bucket first, filters in the brief order, counts follow the other f
     assert.match(await p.textContent('.find-count'), /^14 of 30 funds/);
     // cards (default): 14 cards, opening one shows the profile
     assert.equal(await p.$$eval('.pz-fc', els => els.length), 14);
-    assert.match(await p.textContent('.pz-fc'), /Nov.*YTD.*AUM/s);
+    assert.match(await p.textContent('.pz-fc'), /Nov.*YTD/s); assert.doesNotMatch(await p.textContent('.pz-fc'), /AUM/i);   // 17 Dec 2026: the card shows YTD, no AUM
     await p.click('.pz-fc .pz-fc-m');
     await p.waitForSelector('.pz-drawer');
     await p.keyboard.press('Escape');

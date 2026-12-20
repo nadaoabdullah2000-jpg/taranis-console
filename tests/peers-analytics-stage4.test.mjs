@@ -143,12 +143,12 @@ test('monthly returns: Taranis, the peer median and only the peers with every mo
   await page.close();
 });
 
-// orange (the hue of --pc-taranis) anywhere in Analytics except on a Taranis mark
+// 17 Dec 2026 (Taranis palette): gold is now the palette's contrast colour (Low bucket, losses), so the old
+// "no orange-like hue except Taranis" rule is replaced by two stricter ones: the Taranis colour itself (Secondary #C48500)
+// appears only on a Taranis mark, and every colour in Analytics (an opacity variant included) is one of the eight palette colours.
 const ORANGE_CHECK = () => {
-  const rgb = (s) => { const m = String(s || '').match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?/); return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null; };
-  const orange = (c) => { if (!c || c[3] < 0.2) return false; const [r, g, b] = c.map((v, i) => (i < 3 ? v / 255 : v)), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-    if (d < 0.2) return false; const s = d / (1 - Math.abs(2 * l - 1)); let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360;
-    return h >= 18 && h <= 48 && s > 0.45 && l > 0.25 && l < 0.8; };
+  const PAL = ['0,161,196', '196,133,0', '246,251,252', '20,19,27', '159,220,233', '0,101,123', '218,179,96', '147,100,0'];
+  const rgb = (s) => { const m = String(s || '').match(/^rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?/); return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null; };
   const isT = (e) => !!e.closest('.pc-taranis,.pc-taranis-t,[data-peer="taranis"],.pa-t,.pa-row-t,.pz-col-t,.pf-row-t,.pc-cum') || /^\s*Taranis/.test(e.textContent || '');
   const bad = [];
   for (const e of document.querySelectorAll('.pa-root *')) {
@@ -156,16 +156,20 @@ const ORANGE_CHECK = () => {
     for (const p of props) {
       if (p.startsWith('border') && parseFloat(cs[p.replace('Color', 'Width')]) === 0) continue;
       if (p === 'color' && !(e.childNodes && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))) continue;
-      if (orange(rgb(cs[p])) && !isT(e)) bad.push(e.tagName + '.' + (e.getAttribute('class') || '') + ' ' + p + ' ' + cs[p] + ' "' + (e.textContent || '').trim().slice(0, 30) + '"');
+      if (p === 'fill' && /^(svg|g|title|desc|line|polyline|defs|clipPath|pattern|mask|marker)$/i.test(e.tagName)) continue;   // no fill is painted on these
+      const c = rgb(cs[p]); if (!c || c[3] < 0.2) continue;
+      const key = c.slice(0, 3).join(',');
+      const why = key === '196,133,0' && !isT(e) ? 'Taranis gold outside Taranis' : !PAL.includes(key) ? 'outside the palette' : '';
+      if (why) bad.push(why + ': ' + e.tagName + '.' + (e.getAttribute('class') || '') + ' ' + p + ' ' + cs[p] + ' "' + (e.textContent || '').trim().slice(0, 30) + '"');
     }
   }
   return bad.slice(0, 8);
 };
 
-test('colours: no orange except Taranis; the peer median is a neutral, not orange and not a bucket colour', { skip }, async () => {
+test('colours (Taranis palette): Taranis gold only on Taranis, every colour from the palette; the peer median is a neutral, not orange and not a bucket colour', { skip }, async () => {
   for (const dark of [false, true]) for (const an of ['main', 'dist', 'risk', 'dd', 'heat', 'lead']) {
     const page = await open('tab=charts&an=' + an + '&cmp=tst-1,tst-2,tst-3,tst-4', { dark });
-    assert.deepEqual(await page.evaluate(ORANGE_CHECK), [], (dark ? 'dark ' : 'light ') + an + ': orange outside Taranis');
+    assert.deepEqual(await page.evaluate(ORANGE_CHECK), [], (dark ? 'dark ' : 'light ') + an + ': Taranis gold outside Taranis, or a colour outside the palette');
     if (an === 'main' || an === 'heat') {
       const c = await page.evaluate(() => {
         const g = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).stroke : null; };
@@ -175,7 +179,7 @@ test('colours: no orange except Taranis; the peer median is a neutral, not orang
       });
       assert.ok(c.median, an + ': the peer median line is drawn');
       assert.ok(c.dash, an + ': the peer median is dashed');
-      assert.ok(!c.buckets.includes(c.median), an + ': the peer median uses a bucket, Taranis or index colour');
+      assert.ok(!c.buckets.includes(c.median), an + ': the peer median uses a bucket, Taranis or index colour ' + JSON.stringify(c));
     }
     await page.close();
   }

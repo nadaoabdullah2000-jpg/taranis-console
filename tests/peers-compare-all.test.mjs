@@ -110,8 +110,9 @@ test('filters: bucket (n/a = not classified), strategy, AUM band, excluded ids, 
   assert.deepEqual(ids({ q: 'northwind' }), ['m']);
   assert.deepEqual(ids({ q: 'FUND L' }), ['l']);
   assert.deepEqual(ids({ passes: (p) => p.id !== 'l' }), ['h', 'm', 'n']);
-  // the Analytics AUM bands are the same
-  assert.deepEqual(PC.AUM_BANDS.map(b => b[0]), ['', '0..100', '100..500', '500..1000', '1000..5000', '5000..']);
+  // 17 Dec 2026 (AUM -> YTD): the filter select offers YTD ranges (percent, as FIL.ytd), the same as Analytics; AUM_BANDS is an alias kept for old callers
+  assert.deepEqual(PC.YTD_RANGES.map(b => b[0]), ['', '..-10', '-10..0', '0..10', '10..25', '25..']);
+  assert.equal(PC.AUM_BANDS, PC.YTD_RANGES);
 });
 
 test('CSV: Taranis and the funds, percent figures, months, pp differences; blanks stay blank; no formula injection', () => {
@@ -121,7 +122,8 @@ test('CSV: Taranis and the funds, percent figures, months, pp differences; blank
   assert.equal(lines.length, 4);
   const head = lines[0].split(',');
   assert.deepEqual(head.slice(0, 7), ['Fund', 'Manager', 'TMS bucket', 'Nov (%)', 'Nov vs Taranis (pp)', 'Sep–Nov (%)', 'Sep–Nov vs Taranis (pp)']);
-  assert.ok(head.includes('YTD month') && head.includes('AUM (USD m)') && head.includes('AUM vs Taranis (USD m)'));
+  // 17 Dec 2026 (AUM -> YTD): the AUM columns are gone from the export; YTD and its month stay
+  assert.ok(head.includes('YTD (%)') && head.includes('YTD month') && !head.some(c => /AUM/.test(c)), head.join(','));
   const at = (line, col) => line.split(',')[head.indexOf(col)];
   assert.ok(lines[1].startsWith('Taranis,,Taranis,-11.8,,'));
   assert.equal(at(lines[1], 'YTD month'), '2026-11');
@@ -153,7 +155,7 @@ test('many-lines chart: grey peers, a bold median, Taranis orange, ticked funds 
   assert.equal(res.peers, 300); assert.equal(res.plotted, 304);
   assert.ok(!/NaN|undefined|Infinity/.test(res.svg));
   assert.equal((res.svg.match(/data-peer="p\d+"/g) || []).length, 300);
-  assert.ok(res.svg.includes('var(--pc-taranis, #D97706)'));
+  assert.ok(res.svg.includes('var(--pc-taranis, #C48500)'));   // 17 Dec 2026: Taranis gold (Secondary)
   assert.ok(/stroke-opacity="0.38"/.test(res.svg));
   const empty = PC.manyLinesChart({ periods: [], peers: [] });
   assert.equal(empty.plotted, 0); assert.ok(/Nothing to draw/.test(empty.svg));

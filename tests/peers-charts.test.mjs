@@ -49,9 +49,10 @@ test('an empty chart says so instead of drawing zeros', () => {
   assert.match(C.rankedBars({ rows: [{ id: 'x', name: 'X', nov: null }], valueKey: 'nov', labelKey: 'name', idKey: 'id', title: 'T' }).svg, /No figures to plot/);
 });
 
-test('17 Dec 2026: scatter legend lists only the buckets present; Taranis is a diamond in the reserved orange', () => {
+test('17 Dec 2026: scatter legend lists only the buckets present; Taranis is a diamond in its reserved gold (Secondary #C48500, Taranis palette)', () => {
   const r = C.scatter({ rows, xKey: 'nov', yKey: 'ytd', idKey: 'id', labelKey: 'name', colorKey: 'bucket', taranis: { x: -0.118, y: -0.09 }, title: 'T' });
   assert.match(r.svg, />High</); assert.doesNotMatch(r.svg, />Medium</); assert.doesNotMatch(r.svg, />Low</);
-  assert.match(r.svg, /pc-taranis[^>]*><path[^>]*#D97706/);
+  assert.match(r.svg, /pc-taranis[^>]*><path[^>]*#C48500/);
   assert.ok(!C.SERIES.some(c => /C2620E/i.test(c)) && !/C2620E/i.test(C.BUCKET_COLOURS.Medium), 'no orange peer colour');
+  assert.ok(!C.SERIES.some(c => /#C48500/i.test(c)) && !Object.values(C.BUCKET_COLOURS).some(c => /#C48500/i.test(c)), 'no peer or bucket colour takes the Taranis gold');
 });

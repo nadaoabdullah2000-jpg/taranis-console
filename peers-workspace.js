@@ -52,12 +52,11 @@
       { key: 'pmdd', label: 'Max drawdown, ' + span, src: 'C', period: true },
       { key: 'nov', label: 'November', src: 'R' },
       { key: 'sep_nov', label: 'Sep–Nov', src: 'R' },
-      { key: 'r2025', label: '2025', src: 'R' },
-      { key: 'aum', label: 'Fund AUM', src: 'R', money: true }];
+      { key: 'r2025', label: '2025', src: 'R' }];   // 17 Dec 2026 (AUM -> YTD): no Fund AUM figure; the YTD figure stays
   }
   /* figures(T, fund, peers, specs, tMonth) -> [{ spec, t, f, diff, med, n, tRank, fRank, why }]
      peers: every eligible peer row (the fund included). Medians and ranks are over those peers with the figure (YTD: only
-     YTDs to Taranis's month); a rank is { rank, of } with 1 = best (lowest volatility, smallest fall, largest AUM). */
+     YTDs to Taranis's month); a rank is { rank, of } with 1 = best (lowest volatility, smallest fall). */
   function figures(T, fund, peers, specs, tMonth) {
     const P = getCore(), out = [];
     for (const s of specs) {
@@ -95,25 +94,25 @@
   function add(n, c) { if (c === null || c === undefined || c === false || c === '') return; if (Array.isArray(c)) { c.forEach(x => add(n, x)); return; } n.appendChild(typeof c === 'object' && c.nodeType ? c : document.createTextNode(String(c))); }
   const empty = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
   const CSS = '.pws{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;color:var(--ink)}.pws .card{padding:12px 14px;box-shadow:none}'
-    + '.pws-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0}.pws-h h3{margin:0;font-size:15px}.pws-sub{font-size:12px;color:var(--ink-3)}'
+    + '.pws-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0}.pws-h h3{margin:0;font-size:14px}.pws-sub{font-size:10.5px;color:var(--ink-3)}'
     + '.pws-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}.pws-ctl .field{margin:0}.pws-ctl select,.pws-ctl input{max-width:100%}.pws-pick{flex:1 1 300px;min-width:0}.pws-pick select{width:100%}'
-    + '.pws-segs{display:flex;flex-wrap:wrap;gap:6px}.pws-meta{font-size:11.5px;color:var(--ink-3);margin:0}'
-    + '.pws-name{font-size:17px;font-weight:700;color:var(--ink);margin:0;line-height:1.3;overflow-wrap:anywhere}.pws-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--ink-2)}'
+    + '.pws-segs{display:flex;flex-wrap:wrap;gap:6px}.pws-meta{font-size:10.5px;color:var(--ink-3);margin:0}'
+    + '.pws-name{font-size:16px;font-weight:700;color:var(--ink);margin:0;line-height:1.3;overflow-wrap:anywhere}.pws-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:10.5px;color:var(--ink-2)}'
     + '.pws-tags .pws-t{border:1px solid var(--rule);border-radius:999px;padding:1px 8px;background:var(--card)}'
     + '.pws-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px}'
     + '.pws-k{border:1px solid var(--rule);border-radius:10px;padding:9px 11px;background:var(--card);display:flex;flex-direction:column;gap:3px;min-width:0}'
-    + '.pws-kl{font-size:11px;color:var(--ink-3);font-weight:600}.pws-kv{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums;font-size:13px}'
-    + '.pws-kv .pws-tv{color:var(--pc-taranis,#D97706);font-weight:700}.pws-kv .pws-fv{font-weight:700;color:var(--ink)}.pws-kn{font-size:11px;color:var(--ink-3);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}'
-    + '.pws-d{font-size:11.5px;font-weight:650}.pws-d.ahead{color:var(--good,#15803D)}.pws-d.behind{color:var(--bad,#B91C1C)}.pws-na{color:var(--ink-3);font-style:italic;font-weight:400;cursor:help;border-bottom:1px dotted currentColor}'
+    + '.pws-kl{font-size:10px;color:var(--ink-3);font-weight:600}.pws-kv{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums;font-size:11.5px}'
+    + '.pws-kv .pws-tv{color:var(--pc-taranis-text, #936400);font-weight:700}.pws-kv .pws-fv{font-weight:700;color:var(--ink)}.pws-kn{font-size:10px;color:var(--ink-3);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}'
+    + '.pws-d{font-size:10.5px;font-weight:650}.pws-d.ahead{color:var(--good,#00657B)}.pws-d.behind{color:var(--bad,#936400)}.pws-na{color:var(--ink-3);font-style:italic;font-weight:400;cursor:help;border-bottom:1px dotted currentColor}'
     + '.pws-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:10px;align-items:start}'
-    + '.pws-tbl{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.pws-tbl th,.pws-tbl td{padding:5px 7px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));text-align:right;white-space:nowrap}'
-    + '.pws-tbl th:first-child,.pws-tbl td:first-child{text-align:left}.pws-tbl thead th{font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-3);background:color-mix(in srgb,var(--ink-2) 7%,var(--card))}'
-    + '.pws-tbl .pws-row-t>*{background:color-mix(in srgb,var(--pc-taranis,#D97706) 9%,var(--card));font-weight:650}.pws-tbl .pws-row-m>*{color:var(--ink-2);font-style:italic}.pws-tbl .pws-row-on>*{background:color-mix(in srgb,var(--ink-2) 10%,var(--card))}'
-    + '.pws-tbl .neg{color:var(--bad,#B91C1C)}.pws-tbl td.pws-txt{white-space:normal;text-align:left;min-width:120px;max-width:280px;overflow-wrap:anywhere}'
+    + '.pws-tbl{width:100%;border-collapse:collapse;font-size:10.5px;font-variant-numeric:tabular-nums}.pws-tbl th,.pws-tbl td{padding:5px 7px;border-bottom:1px solid color-mix(in srgb,var(--rule) 80%,var(--card));text-align:right;white-space:nowrap}'
+    + '.pws-tbl th:first-child,.pws-tbl td:first-child{text-align:left}.pws-tbl thead th{font-size:9.5px;font-weight:650;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-3);background:color-mix(in srgb,var(--ink-2) 7%,var(--card))}'
+    + '.pws-tbl .pws-row-t>*{background:color-mix(in srgb,var(--pc-taranis, #C48500) 9%,var(--card));font-weight:650}.pws-tbl .pws-row-m>*{color:var(--ink-2);font-style:italic}.pws-tbl .pws-row-on>*{background:color-mix(in srgb,var(--ink-2) 5%,var(--card));box-shadow:inset 0 1px 0 var(--ink-2),inset 0 -1px 0 var(--ink-2)}'
+    + '.pws-tbl .neg{color:var(--bad,#936400)}.pws-tbl td.pws-txt{white-space:normal;text-align:left;min-width:120px;max-width:280px;overflow-wrap:anywhere}'
     + '.pws-sort{all:unset;cursor:pointer}.pws-sort:focus-visible{outline:2px solid var(--accent,#00657B)}.pws-open{all:unset;cursor:pointer;font-weight:600;color:var(--ink);white-space:normal;overflow-wrap:anywhere}.pws-open:hover{text-decoration:underline}'
-    + '.pws-tbl td.pws-fund{white-space:normal;min-width:180px;max-width:320px}.pws-note{font-size:11px;color:var(--ink-3);margin:6px 0 0;line-height:1.5}.pws-empty{font-size:13px;color:var(--ink-2);margin:0}'
+    + '.pws-tbl td.pws-fund{white-space:normal;min-width:180px;max-width:320px}.pws-note{font-size:10px;color:var(--ink-3);margin:6px 0 0;line-height:1.5}.pws-empty{font-size:11.5px;color:var(--ink-2);margin:0}'
     + '.pws-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}'
-    + '@media (max-width:640px){.pws-name{font-size:15.5px}.pws-kpis{grid-template-columns:1fr 1fr}.pws-k{padding:7px 8px}.pws-kv{font-size:12px;flex-direction:column;gap:0}}';
+    + '@media (max-width:640px){.pws-name{font-size:14.5px}.pws-kpis{grid-template-columns:1fr 1fr}.pws-k{padding:7px 8px}.pws-kv{font-size:10.5px;flex-direction:column;gap:0}}';
   function injectCss() { if (document.getElementById('pws-css')) return; const s = document.createElement('style'); s.id = 'pws-css'; s.textContent = CSS; document.head.appendChild(s); }
 
   /* render(host, A, ctx): the workspace. ctx: { pool(p) (the pool test, default the Funds filters), onChange() (redraw) } */
@@ -205,7 +204,7 @@
           h('span', { title: 'Median of the ' + x.n + ' eligible funds with this figure' + (s.sameMonth ? ' (YTD to the same month)' : '') }, 'Median ' + (isNum(x.med) ? fmtVal(PC, s, x.med) : 'N/A') + ' (' + x.n + ')')),
         h('div', { class: 'pws-kn' }, h('span', null, 'Rank: Taranis ' + (x.tRank ? x.tRank.rank + ' of ' + x.tRank.of : 'N/A')), h('span', null, 'fund ' + (x.fRank ? x.fRank.rank + ' of ' + x.fRank.of : 'N/A')))));
     }
-    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'pws-h' }, h('h3', null, 'Figures'), h('span', { class: 'pws-sub' }, 'Orange: Taranis. Rank 1 = best (lowest volatility, smallest fall, largest AUM); ranks and medians over the eligible funds with the figure.')), tiles,
+    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'pws-h' }, h('h3', null, 'Figures'), h('span', { class: 'pws-sub' }, 'Gold: Taranis. Rank 1 = best (lowest volatility, smallest fall); ranks and medians over the eligible funds with the figure.')), tiles,
       h('p', { class: 'pws-note' }, 'C = calculated from the stored monthly returns, only with every month of ' + (win ? PC.spanOf(win) : 'the period') + '. R = reported by the source; the YTD is compared only when it runs to ' + (tMonth ? PC.monthLabel(tMonth) : 'Taranis\'s month') + '. N/A: hover for the reason; a missing figure is never 0.')));
 
     // the cumulative line and the months side by side
@@ -215,7 +214,7 @@
       const res = PC.manyLinesChart({ periods: ld.periods, peers: [], highlight: ld.highlight, median: ld.median, taranis: ld.taranis, title: 'Cumulative return, ' + PC.spanOf(win), asOf: PC.monthLabel(win.to),
         emptyText: 'No line to draw for ' + PC.spanOf(win) + '.' });
       const miss = ld.left.filter(x => x[0] === fund.name).map(x => fund.name + ': ' + x[1]);
-      const note = 'Compounded from the stored months (C). Dashed grey: the median of the eligible funds with every month. ' + (miss.length ? 'Not drawn: ' + miss.join('; ') + ' Missing months are never filled.' : '');
+      const note = 'Compounded from the stored months (C). Dashed dark line: the median of the eligible funds with every month. ' + (miss.length ? 'Not drawn: ' + miss.join('; ') + ' Missing months are never filled.' : '');
       if (A.chartBox) box.appendChild(A.chartBox('Cumulative return', res, note, { asAt: PC.monthLabel(win.to), source: 'Stored monthly returns', taranis: true }));   // full width
       const mt = monthsTable(getSeries('taranis'), getSeries(fund.id), win);
       const pct = (v) => (isNum(v) ? h('span', { class: v < 0 ? 'neg' : null }, PC.fmtPct(v, 2)) : na('No figure stored for this month'));
@@ -228,11 +227,9 @@
         A.scrollTable ? A.scrollTable(tbl) : tbl, h('p', { class: 'pws-note' }, 'As stored, each month on its own; differences in percentage points (the fund minus Taranis). A missing month stays N/A.')));
     }
     // characteristics
-    const fa = P.fundAum ? P.fundAum(r) : { value: null };
     const rowsC = [['TMS bucket', '—', fund.bucket || 'Not classified'], ['Strategy', b.approach || b.strategy, sg.raw || sg.group], ['Style', b.style, r.style], ['Geography / region', b.geo, r.geo],
       ['Vehicle', b.veh, r.veh], ['Liquidity', b.liquidity, r.liquidity], ['Manager', b.manager, r.manager], ['Domicile', b.domicile, r.domicile], ['Location', b.location, r.location],
       ['Inception', b.inception, r.inception], ['Gross / net exposure', b.gross_net, r.gross_net], ['Industries', b.industries, r.industries],
-      ['Fund AUM', isNum(Trow.aum) ? '$' + PC.fmtAum(Trow.aum) : null, isNum(fa.value) ? '$' + PC.fmtAum(fa.value) + (fa.source ? ' (' + fa.source + ')' : '') : (fa.why || null)],
       ['YTD as of', tMonth ? PC.monthLabel(tMonth) : null, r.ytd_as_of], ['Data as of', b.as_of || (c.D && c.D.bench ? c.D.bench.period : null), r.as_of]];
     const txt = (v) => (v === null || v === undefined || v === '' ? h('span', { class: 'pws-na', title: 'Not stored in the database' }, 'Not stored') : String(v));
     const ct = h('table', { class: 'pws-tbl' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), h('th', { scope: 'col' }, 'Taranis'), h('th', { scope: 'col' }, 'Fund'))),

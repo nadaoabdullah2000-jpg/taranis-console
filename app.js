@@ -7316,8 +7316,8 @@ function peerCard(p) {
   line('Strategy', [p.strategy, p.sub_strategy].filter(Boolean).join(' · '));
   line('Geography', p.geography);
   line('Classification', p.classification);
-  const aum = peerMoney(p.aum_usd);
-  if (aum) line('AUM', aum + (p.aum_as_of ? ' (' + fmtDate(p.aum_as_of) + ')' : ''));
+  // 17 Dec 2026 (AUM -> YTD): no AUM line on the card; the YTD is in the performance row below (this card is the fallback that
+  // peers.js replaces)
   if (dl.childNodes.length) card.appendChild(dl);
   const perf = PEER_PERIODS.filter(([k]) => peerNum(p[k]) !== null);
   if (perf.length) {

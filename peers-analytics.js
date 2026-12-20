@@ -59,7 +59,7 @@
   const OTHER_F = [['src', 'source'], ['grp', 'WI group'], ['style', 'style'], ['veh', 'vehicle'], ['geo', 'geography'], ['liq', 'liquidity'], ['level', 'AUM level'], ['badge', 'data quality'], ['issue', 'data issue']];
   function otherFilters() {
     const f = F(), out = OTHER_F.filter(([k]) => (f[k] || []).length).map(([k, w]) => w + ': ' + f[k].join(', '));
-    if (f.aum && (S.isNum(f.aum.min) || S.isNum(f.aum.max))) out.push('AUM range');
+    if (f.ytd && (S.isNum(f.ytd.min) || S.isNum(f.ytd.max))) out.push('YTD range');
     return out;
   }
   function periodOf(key, fallback) {
@@ -156,7 +156,9 @@
   }
 
   // shared filters: classification, style (the peers' "style" field; Stage 4: it was labelled "Strategy"), AUM range, period, selected funds only (the same filters as the Funds table)
-  const AUM_BANDS = [['', 'Any size'], ['0..100', 'Under 100m'], ['100..500', '100m to 500m'], ['500..1000', '500m to 1bn'], ['1000..5000', '1bn to 5bn'], ['5000..', '5bn and more']];
+  // 17 Dec 2026 (AUM -> YTD): the "Fund AUM" range is replaced by a YTD range, in percent (the Funds tab's YTD range, key "ytd")
+  const YTD_RANGES = [['', 'Any YTD'], ['..-10', 'Below −10%'], ['-10..0', '−10% to 0%'], ['0..10', '0% to +10%'], ['10..25', '+10% to +25%'], ['25..', '+25% and more']];
+  const AUM_BANDS = YTD_RANGES;   // old name kept for anything reading it
   function filterBar(redraw, o) {
     o = o || {};
     const f = F(), cnts = bucketCounts(), cur = f.bucket || [];
@@ -170,10 +172,10 @@
         on ? 'Remove ' + b + ' from the universe' : 'Add ' + b + ' to the universe (combine as many as you like)'));
     }
     const styles = [...new Set(D().peers.map(p => p.style).filter(Boolean))].sort();
-    const aumNow = f.aum && (S.isNum(f.aum.min) || S.isNum(f.aum.max)) ? (S.isNum(f.aum.min) ? f.aum.min : '') + '..' + (S.isNum(f.aum.max) ? f.aum.max : '') : '';
+    const aumNow = f.ytd && (S.isNum(f.ytd.min) || S.isNum(f.ytd.max)) ? (S.isNum(f.ytd.min) ? f.ytd.min : '') + '..' + (S.isNum(f.ytd.max) ? f.ytd.max : '') : '';
     const row2 = el('div', { class: 'pa-frow' },
       select('Style', [['', 'All styles']].concat(styles.map(x => [x, x])), (f.style || [])[0] || '', (v) => { setF('style', v ? [v] : []); redraw(); }, 'pa-style'),
-      select('Fund AUM', AUM_BANDS, AUM_BANDS.some(b => b[0] === aumNow) ? aumNow : '', (v) => { const [a, b] = v.split('..'); setF('aum', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }, 'pa-aum'),
+      select('YTD', YTD_RANGES.some(b => b[0] === aumNow) ? YTD_RANGES : YTD_RANGES.concat([[aumNow, 'Custom range (Funds tab)']]), aumNow, (v) => { const [a, b] = v.split('..'); setF('ytd', v ? { min: a ? Number(a) : null, max: b ? Number(b) : null } : { min: null, max: null }); redraw(); }, 'pa-ytd'),
       ...groupSelects(redraw, 'pa'));
     if (o.period !== false && o.periodControl) row2.appendChild(o.periodControl);
     const nSel = (f.cmp || []).length, selOn = (f.sel || []).includes('1');
@@ -186,7 +188,7 @@
     const dirty = cur.length || (f.style || []).length || aumNow || selOn || (f.ax || []).length || (f.ageo || []).length || (f.astrat || []).length;
     bar.appendChild(el('p', { class: 'pa-count', role: 'status' }, el('span', null, 'Analysing ', el('b', null, bucketWords()), ': ', el('b', null, cnt(n, 'fund')),
       nx ? ' (' + nx + ' left out by you)' : '', twinsNote(), other.length ? '. Also filtered in the Funds table by ' + other.join('; ') : '', '. Taranis is the benchmark and is never counted as a peer.'),
-      dirty ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('aum', { min: null, max: null }); setF('sel', []); setF('ax', []); setF('ageo', []); setF('astrat', []); redraw(); } }, 'Reset the universe') : null));
+      dirty ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', onclick: () => { setF('bucket', []); setF('style', []); setF('ytd', { min: null, max: null }); setF('sel', []); setF('ax', []); setF('ageo', []); setF('astrat', []); redraw(); } }, 'Reset the universe') : null));
     return bar;
   }
   // the fund picker: every fund in the chosen categories, ticked when included (16 Dec 2026)
@@ -292,7 +294,7 @@
 
   /* ---- Buckets compared (18 Dec 2026, Peers integration) -------------------------------------------------------------------
      One row per TMS bucket and one for every eligible fund (the universe with every filter except the bucket), then Taranis and
-     the With Intelligence indices (blue, reported only). Per row: the funds, how many have every month of the period, a fund AUM
+     the With Intelligence indices (blue, reported only). Per row: the funds, how many have every month of the period,
      and a YTD to Taranis's month; the medians (C over the period, R for YTD) and where Taranis ranks. A bucket row is a button:
      it adds or removes the bucket from the universe, so every section follows. Nothing is estimated; a median needs 3 funds. */
   function bucketTable(win) {
@@ -307,7 +309,6 @@
     for (const [key, label, list] of groups) {
       const full = list.filter(p => { const x = st.get(p.id); return x && S.isNum(x.total); });
       const tot = full.map(p => st.get(p.id).total), ytdSame = list.filter(p => S.isNum(p.ytd) && ref && S.figurePeriod(p, 'ytd') === ref);
-      const aum = list.map(p => A.aumOf(p)).filter(v => S.isNum(v) && v > 0);
       const rank = ts && S.isNum(ts.total) && tot.length ? 1 + tot.filter(v => v > ts.total).length : null;
       const on = key === 'all' ? !cur.length : cur.includes(key);
       const name = key === 'all' ? el('b', null, label) : el('button', { type: 'button', class: 'pa-bk-btn', 'aria-pressed': String(on),
@@ -316,25 +317,24 @@
       tb.appendChild(el('tr', { class: on && key !== 'all' ? 'pa-bk-on' : null },
         el('th', { scope: 'row' }, name), el('td', { class: 'num' }, String(list.length)),
         el('td', { class: 'num', title: 'Funds with every month of ' + spanOf(win) }, full.length + (list.length ? ' (' + Math.round(100 * full.length / list.length) + '%)' : '')),
-        el('td', { class: 'num', title: 'Funds with a fund-level AUM (firm AUM never counts)' }, aum.length + ''),
         el('td', { class: 'num', title: 'Funds with a YTD to ' + (ref ? monthName(ref) : 'Taranis\'s month') }, ytdSame.length + ''),
         el('td', { class: 'num ' + toneOf(med(tot)) }, val(fpOr(med(tot)), S.isNum(med(tot)) ? 'c' : null, 'Median return over ' + spanOf(win) + ' of the ' + full.length + ' funds with every month')),
         el('td', { class: 'num' }, val(S.isNum(med(full.map(p => st.get(p.id).vol))) ? fu(med(full.map(p => st.get(p.id).vol))) : NA, S.isNum(med(full.map(p => st.get(p.id).vol))) ? 'c' : null)),
         el('td', { class: 'num' }, val(fpOr(med(full.map(p => st.get(p.id).maxDD))), S.isNum(med(full.map(p => st.get(p.id).maxDD))) ? 'c' : null)),
         el('td', { class: 'num ' + toneOf(med(ytdSame.map(p => p.ytd))) }, val(fpOr(med(ytdSame.map(p => p.ytd))), S.isNum(med(ytdSame.map(p => p.ytd))) ? 'r' : null)),
-        el('td', { class: 'num' }, S.isNum(med(aum)) ? P.fmtAumM(med(aum)) : NA),
         el('td', { class: 'num' }, rank ? ord(rank) + ' of ' + (tot.length + 1) : NA)));
     }
-    tb.appendChild(el('tr', { class: 'pa-row-t' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-taranis,#D97706)' }), 'Taranis'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'),
+    tb.appendChild(el('tr', { class: 'pa-row-t' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-taranis, #C48500)' }), 'Taranis'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'),
       el('td', { class: 'num ' + toneOf(ts && ts.total) }, val(fpOr(ts && ts.total), ts && S.isNum(ts.total) ? 'c' : null)), el('td', { class: 'num' }, val(ts && S.isNum(ts.vol) ? fu(ts.vol) : NA, ts && S.isNum(ts.vol) ? 'c' : null)),
-      el('td', { class: 'num' }, val(fpOr(ts && ts.maxDD), ts && S.isNum(ts.maxDD) ? 'c' : null)), el('td', { class: 'num ' + toneOf(o.ytd) }, val(fpOr(o.ytd), S.isNum(o.ytd) ? 'r' : null, 'Official YTD')), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—')));
+      el('td', { class: 'num' }, val(fpOr(ts && ts.maxDD), ts && S.isNum(ts.maxDD) ? 'c' : null)), el('td', { class: 'num ' + toneOf(o.ytd) }, val(fpOr(o.ytd), S.isNum(o.ytd) ? 'r' : null, 'Official YTD')), el('td', { class: 'num' }, '—')));
     const idx = (D().indices || []).filter(x => S.isNum(x.ytd) || S.isNum(x.nov));
-    for (const x of idx) tb.appendChild(el('tr', { class: 'pa-row-idx' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-index,#2563EB)' }), x.name, el('small', { class: 'pz-muted' }, ' index' + (x.as_of ? ', ' + monthName(String(x.as_of).slice(0, 7)) : ''))),
-      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, val(NA, null, 'Indices have no stored monthly returns')),
-      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num ' + toneOf(x.ytd) }, val(fpOr(x.ytd), S.isNum(x.ytd) ? 'r' : null, 'Reported index YTD' + (x.period ? ' (' + x.period + ')' : ''))), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—')));
-    const heads = ['TMS bucket', 'Funds', 'Every month', 'Fund AUM', 'YTD to ' + (ref ? monthName(ref) : NA), 'Median return, period', 'Median volatility', 'Median max DD, period', 'Median YTD', 'Median fund AUM', 'Taranis rank, period'];
+    for (const x of idx) tb.appendChild(el('tr', { class: 'pa-row-idx' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-index, #00657B)' }), x.name, el('small', { class: 'pz-muted' }, ' index' + (x.as_of ? ', ' + monthName(String(x.as_of).slice(0, 7)) : ''))),
+      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, val(NA, null, 'Indices have no stored monthly returns')),
+      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num ' + toneOf(x.ytd) }, val(fpOr(x.ytd), S.isNum(x.ytd) ? 'r' : null, 'Reported index YTD' + (x.period ? ' (' + x.period + ')' : ''))), el('td', { class: 'num' }, '—')));
+    // 17 Dec 2026 (AUM -> YTD): no "Fund AUM" or "Median fund AUM" columns; the YTD count and the median YTD are the figures kept
+    const heads = ['TMS bucket', 'Funds', 'Every month', 'YTD to ' + (ref ? monthName(ref) : NA), 'Median return, period', 'Median volatility', 'Median max DD, period', 'Median YTD', 'Taranis rank, period'];
     return el('section', { class: 'card pa-card pa-bk-card' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Buckets compared: ' + spanOf(win)),
-      el('p', { class: 'pz-muted' }, 'Each TMS bucket against every eligible fund (every filter except the bucket) and Taranis. Click a bucket to add it to or remove it from the universe: every chart, table and ranking on this tab follows. Medians need 3 funds; returns, volatility and drawdown over the period are calculated only from funds with every month (C); YTD is reported (R) and counted only to Taranis\'s month. Indices (blue) are reported figures only.'),
+      el('p', { class: 'pz-muted' }, 'Each TMS bucket against every eligible fund (every filter except the bucket) and Taranis. Click a bucket to add it to or remove it from the universe: every chart, table and ranking on this tab follows. Medians need 3 funds; returns, volatility and drawdown over the period are calculated only from funds with every month (C); YTD is reported (R) and counted only to Taranis\'s month. Indices (dark teal) are reported figures only.'),
       A.scrollTable(el('table', { class: 'pz-table pa-table pa-bk-table pz-sticky1' }, el('thead', null, el('tr', null, heads.map((h, i) => el('th', { scope: 'col', class: i ? 'num' : null }, h)))), tb)));
   }
 
@@ -379,13 +379,13 @@
         emptyText: 'Nothing to draw for ' + (span || 'this period') + ': no fund in ' + bucketWords() + ' has every month of the period.' });
       const notDrawn = rows.length - data.peers.length - data.highlight.filter(h => rows.some(p => p.id === h.id)).length;
       host.appendChild(A.chartBox('Cumulative performance', res,
-        'Compounded month by month (C). Grey: each of the ' + data.peers.length + ' universe funds with every month of ' + span + (mode === 'funds' ? ' (hidden: "chosen funds only")' : '')
-        + '; dashed grey: the peer median; orange: Taranis; colours: the funds in the comparison. ' + (notDrawn > 0 ? notDrawn + ' of the ' + rows.length + ' universe funds are not drawn: a missing month or no monthly returns (see the coverage line above). ' : '')
+        'Compounded month by month (C). Thin teal: each of the ' + data.peers.length + ' universe funds with every month of ' + span + (mode === 'funds' ? ' (hidden: "chosen funds only")' : '')
+        + '; dashed dark line: the peer median; gold: Taranis; colours: the funds in the comparison. ' + (notDrawn > 0 ? notDrawn + ' of the ' + rows.length + ' universe funds are not drawn: a missing month or no monthly returns (see the coverage line above). ' : '')
         + 'Missing months are never filled. Hover a line for the fund and its return; click it to open the fund.'
         + (data.left.length ? ' Not drawn: ' + data.left.map(([n, w]) => n + ' (' + w + ')').slice(0, 6).join('; ') + '.' : '')));
     } else host.appendChild(A.chartBox('Cumulative performance', C.lines({ periods, series, asOf: win ? monthName(win.to) : '', yLabel: 'Cumulative return (%)',
       title: 'Cumulative return: Taranis vs ' + bucketWords() + (span ? ', ' + span : ''), emptyText: 'Not enough monthly returns stored to draw cumulative lines for ' + (span || 'this period') }),
-      'Compounded month by month from the start of the period. A line is drawn only for a fund with every month of the period; missing months are never filled. Taranis is orange; the dashed neutral line is the median of the universe funds with every month. Hover a point for the fund, month and return.'));
+      'Compounded month by month from the start of the period. A line is drawn only for a fund with every month of the period; missing months are never filled. Taranis is gold; the dashed neutral line is the median of the universe funds with every month. Hover a point for the fund, month and return.'));
     host.appendChild(bucketTable(win));
     // the comparison table: reported figures, then figures calculated over the period
     const cols = [{ key: 'taranis', name: 'Taranis', taranis: true, s: ts }, { key: 'median', name: 'Peer median', median: true }].concat(chosenCalc.map(x => ({ key: x.p.id, name: x.p.name, p: x.p, s: x.s, colour: x.colour })));
@@ -580,7 +580,8 @@
   // scale); by default YTD against max drawdown, so Taranis (official YTD, drawdown calculated from its months) is plotted.
   // Max drawdown is negative with 0 at the right: better is up and to the right. Dashed lines at the peer medians split the
   // chart into four labelled areas. The calculated view (volatility vs return from monthly returns) is unchanged.
-  const RR = [['ytd', 'YTD'], ['r2025', '2025 return'], ['ann3y', '3Y annualised return'], ['max_dd', 'Max drawdown'], ['aum', 'AUM']];
+  // 17 Dec 2026 (AUM -> YTD): AUM is no longer an axis choice (YTD is one already); the AUM branches below are kept but unreachable
+  const RR = [['ytd', 'YTD'], ['r2025', '2025 return'], ['ann3y', '3Y annualised return'], ['max_dd', 'Max drawdown']];
   const RR_WORDS = { ytd: ['higher YTD', 'lower YTD'], r2025: ['higher 2025 return', 'lower 2025 return'], ann3y: ['higher 3Y return', 'lower 3Y return'], max_dd: ['smaller drawdown', 'deeper drawdown'], aum: ['larger AUM', 'smaller AUM'] };
   const cap1 = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   function rrValues() {
@@ -766,7 +767,7 @@
     rows = [tRow].concat(shown);
     const periods = S.monthsBetween(win.from, win.to), yrs = yr ? [yr] : [...new Set(rows.flatMap(r => r.years.map(y => y.year)))].sort().slice(-3);
     host.appendChild(A.chartBox('Monthly returns', C.heatmap({ rows, periods, years: yrs, title: 'Monthly returns, ' + spanOf(win) + ' · ' + bucketWords(), asOf: monthName(win.to) }),
-      'One row per fund, one column per month: the actual monthly return (hover a cell for the exact figure). Hatched = no figure stored, never 0. Taranis is outlined in orange. '
+      'One row per fund, one column per month: the actual monthly return (hover a cell for the exact figure). Hatched = no figure stored, never 0. Taranis is outlined in gold. '
       + 'Sorted by the return over the months shown (funds in the comparison first; funds without every month last). Year columns: compounded from the months; * = partial year; a reported 2025 figure is used when its months are not stored. '
       + (pool.length - withM.length ? (pool.length - withM.length) + ' of the ' + pool.length + ' universe funds have no monthly returns stored and are not listed.' : '')));
     if (others.length > cap) host.appendChild(el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: () => { AV.heatAll = !AV.heatAll; redraw(); } }, AV.heatAll ? 'Show the first ' + cap : 'Show all ' + others.length + ' funds'));
@@ -777,7 +778,7 @@
   // reported figure that covers exactly that window (R). Reported-only columns keep each fund's own date. A column is ranked
   // only among figures for the same period (its "per" key); a figure for another or unknown period is listed, unranked.
   const LCOLS = [
-    { k: 'aum', label: 'AUM', hib: true, money: true, grp: 'Size' },
+    // 17 Dec 2026 (AUM -> YTD): no AUM column (the YTD column below is the figure kept)
     { k: 'ptot', label: 'Return', hib: true, grp: 'Chosen period' }, { k: 'pann', label: 'Annualised', hib: true, grp: 'Chosen period' },
     { k: 'pvol', label: 'Volatility', hib: false, u: true, grp: 'Chosen period' }, { k: 'pmdd', label: 'Max DD', hib: true, grp: 'Chosen period' },
     { k: 'psh', label: 'Sharpe', hib: true, ratio: true, grp: 'Chosen period' },
@@ -826,7 +827,7 @@
     const win = periodOf('per');
     host.appendChild(periodControl());
     const rows = universe().map(p => ({ p, v: lrow(p, false, win) })), tRow = { p: null, v: lrow(null, true, win), taranis: true };
-    const col = LCOLS.find(c => c.k === AV.sort.k) || LCOLS[1], dir = AV.sort.dir;
+    const col = LCOLS.find(c => c.k === AV.sort.k) || LCOLS[0], dir = AV.sort.dir;
     const x = (r) => r.v[col.k] || null, key = (r) => (x(r) ? x(r).v : null);
     const all = rows.concat([tRow]), withV = all.filter(r => S.isNum(key(r)));
     // the reference period: Taranis's when it has the figure, else the most common one; si and reported drawdowns have none
@@ -888,7 +889,7 @@
     window.PeersUniverse.renderUniverse(host, {
       A, rows: universe(), aumOf: A.aumOf, bucketWords: bucketWords(),
       asAt: latestMonth() ? monthName(latestMonth()) : null, refDate: (D().bench && D().bench.period) || null,
-      taranis: { aum: tv.aum, aumAsOf: T().b.aum_as_of || null },
+      taranis: { aum: tv.aum, aumAsOf: T().b.aum_as_of || null, ytd: o.ytd, month: ref || null },   // 17 Dec 2026: + Taranis's YTD (the YTD cards)
       cmpIds: F().cmp || [],
       hasMonths: (p) => !!(D().months && D().months.has(p.id)),
       fmtPct: fp,
@@ -973,12 +974,12 @@
         })));
       }
       out.appendChild(A.scrollTable(el('table', { class: 'pz-table pz-cmp' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, monthName(wn.from) + ' to ' + monthName(wn.to)),
-        cols.map(c => el('th', { scope: 'col', class: c.taranis ? 'pz-col-t' : null }, el('i', { class: 'pz-dot', style: 'background:' + (c.taranis ? 'var(--pc-taranis,#D97706)' : c.colour) }), c.name)))), tb)));
+        cols.map(c => el('th', { scope: 'col', class: c.taranis ? 'pz-col-t' : null }, el('i', { class: 'pz-dot', style: 'background:' + (c.taranis ? 'var(--pc-taranis, #C48500)' : c.colour) }), c.name)))), tb)));
       const series = (key) => cols.filter(c => c.s[key]).map(c => ({ id: c.id, label: c.name, taranis: c.taranis, colour: c.colour, points: c.s[key] }));
       cols.forEach(c => { if (S.isNum(c.s.total)) c.s.cum = S.cumulative(S.window(monthsOf(c.id), wn.from, wn.to).months); });
       out.appendChild(el('div', { class: 'pz-charts pz-wide' },
         A.chartBox('Cumulative performance', C.lines({ periods, series: series('cum'), title: 'Cumulative return, ' + monthName(wn.from) + ' to ' + monthName(wn.to), yLabel: 'Cumulative return (%)', emptyText: 'No fund has every month of this period stored' }),
-          'Compounded month by month from the start of the period. Taranis in orange.', { tipAll: true }),
+          'Compounded month by month from the start of the period. Taranis in gold.', { tipAll: true }),
         A.chartBox('Drawdowns', C.lines({ periods, area: true, series: series('ddPath'), title: 'Drawdown from the previous high', yLabel: 'Drawdown (%)', emptyText: 'No fund has every month of this period stored' }), null, { tipAll: true }),
         A.chartBox('Monthly returns', C.heatmap({ rows: heatRows(cols.map(c => c.id), wn), periods, years: [...new Set(periods.map(p => p.slice(0, 4)))], title: 'Monthly returns', asOf: monthName(wn.to) }), null, { tipAll: true })));
     }
@@ -988,54 +989,54 @@
   // ---- styles ------------------------------------------------------------------------------------------------------------
   if (!document.getElementById('pa-css')) document.head.appendChild(el('style', { id: 'pa-css' },
     '.pa-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.pa-head p{margin:0}'
-    + '.pa-meta{padding:10px 14px;margin-bottom:10px;font-size:12.5px}.pa-meta-fold>summary{cursor:pointer;font-size:13px}.pa-meta-fold[open]>summary{margin-bottom:6px}.pa-cover{display:grid;gap:3px}.pa-how summary{cursor:pointer;margin-top:6px;font-weight:600}.pa-how ul{margin:6px 0 0;padding-left:18px}.pa-how li{margin:3px 0}'
+    + '.pa-meta{padding:10px 14px;margin-bottom:10px;font-size:11px}.pa-meta-fold>summary{cursor:pointer;font-size:11.5px}.pa-meta-fold[open]>summary{margin-bottom:6px}.pa-cover{display:grid;gap:3px}.pa-how summary{cursor:pointer;margin-top:6px;font-weight:600}.pa-how ul{margin:6px 0 0;padding-left:18px}.pa-how li{margin:3px 0}'
     + '.pa-filters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:6px 0}.pa-fgroup{display:flex;flex-direction:column;gap:4px}.pa-chips{display:flex;gap:4px;flex-wrap:wrap}'
-    + '.pa-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;min-height:32px}.pa-count{margin-left:auto;font-size:12.5px;color:var(--ink-3,#64748b);display:flex;gap:8px;align-items:center}'
-    + '.pa-selection{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px;font-size:12.5px}'
-    + '.pa-nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--rule,#e2e8f0);padding-bottom:8px;margin-bottom:10px}'
-    + '.pa-ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:6px 0}.pa-tag{font-size:8.5px;font-weight:700;margin-left:3px;padding:0 3px;border-radius:3px;text-decoration:none;vertical-align:1px;border:1px solid currentColor;opacity:.75}'
-    + '.pa-r{color:var(--ink-3,#64748b)}.pa-c{color:var(--accent,#0e7490)}.pa-na{color:var(--ink-3,#64748b);font-style:italic;cursor:help;border-bottom:1px dotted currentColor}'
-    + '.pa-table td,.pa-table th{white-space:nowrap}.pa-table .pa-t{font-weight:700;color:var(--pc-taranis,#B45309)}.pa-row-t{background:rgba(217,119,6,.09)}.pa-row-t th,.pa-row-t td{font-weight:600}'
-    + '.pa-sort{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}.pa-sort.on{color:var(--accent,#0e7490)}'
+    + '.pa-check{display:inline-flex;align-items:center;gap:6px;font-size:11px;min-height:32px}.pa-count{margin-left:auto;font-size:11px;color:var(--ink-3,#00657B);display:flex;gap:8px;align-items:center}'
+    + '.pa-selection{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px;font-size:11px}'
+    + '.pa-nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--rule,#9FDCE9);padding-bottom:8px;margin-bottom:10px}'
+    + '.pa-ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:6px 0}.pa-tag{font-size:8px;font-weight:700;margin-left:3px;padding:0 3px;border-radius:3px;text-decoration:none;vertical-align:1px;border:1px solid currentColor}'
+    + '.pa-r{color:var(--ink-3,#00657B)}.pa-c{color:var(--accent,#00657B)}.pa-na{color:var(--ink-3,#00657B);font-style:italic;cursor:help;border-bottom:1px dotted currentColor}'
+    + '.pa-table td,.pa-table th{white-space:nowrap}.pa-table .pa-t{font-weight:700;color:var(--pc-taranis-text, #936400)}.pa-row-t{background:rgba(196,133,0,.09)}.pa-row-t th,.pa-row-t td{font-weight:600}'
+    + '.pa-sort{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}.pa-sort.on{color:var(--accent,#00657B)}'
     // 18 Dec 2026: one quieter scale for Analytics: smaller chart titles, axis text and table text; method and footnotes muted
-    + '.pz-pane .pz-chart svg text[font-size="14"]{font-size:12.5px}.pz-pane .pz-chart svg text[font-size="11"],.pz-pane .pz-chart svg text[font-size="10.5"]{font-size:10px}.pz-pane .pz-chart{box-shadow:none}'
-    + '.pa-body .pz-h3{font-size:14px}.pa-table{font-size:12px}.pa-meta,.pa-meta .pa-cover,.pa-how{font-size:11.5px;color:var(--ink-3)}.pa-how li{margin:2px 0;line-height:1.5}.pa-note-fixed{font-size:11.5px;color:var(--ink-3)}'
+    + '.pz-pane .pz-chart svg text[font-size="13"]{font-size:11px}.pz-pane .pz-chart svg text[font-size="10"],.pz-pane .pz-chart svg text[font-size="9.5"]{font-size:9.5px}.pz-pane .pz-chart{box-shadow:none}'
+    + '.pa-body .pz-h3{font-size:13px}.pa-table{font-size:10.5px}.pa-meta,.pa-meta .pa-cover,.pa-how{font-size:10.5px;color:var(--ink-3)}.pa-how li{margin:2px 0;line-height:1.5}.pa-note-fixed{font-size:10.5px;color:var(--ink-3)}'
     // 18 Dec 2026: Buckets compared (a bucket row is a toggle button; the chosen buckets are tinted)
-    + '.pa-bk-btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:999px}.pa-bk-btn:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:2px}.pa-bk-btn[aria-pressed="true"] .pz-bk{box-shadow:0 0 0 2px var(--ink-2,#334155)}.pa-bk-on>*{background:color-mix(in srgb,var(--ink-2,#334155) 7%,var(--card,#fff))}.pa-row-idx th{font-weight:500}.pa-row-idx .pz-muted{font-weight:400}'
-    + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:13px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--bad,#B91C1C)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
+    + '.pa-bk-btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:999px}.pa-bk-btn:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:2px}.pa-bk-btn[aria-pressed="true"] .pz-bk{box-shadow:0 0 0 2px var(--ink-2,#14131B)}.pa-bk-on>*{background:color-mix(in srgb,var(--ink-2,#14131B) 7%,var(--card,#F6FBFC))}.pa-row-idx th{font-weight:500}.pa-row-idx .pz-muted{font-weight:400}'
+    + '.pa-empty{padding:12px 14px;margin:8px 0;font-size:11.5px}.pa-card{padding:10px 14px;margin-top:10px}.pa-warn{color:var(--bad,#936400)}.pa-cmp{padding:12px 14px;margin-top:12px}.pa-rf{width:110px}'
     + '.pa-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}'
-    + '.pa-v.neg{color:var(--bad,#b91c1c)}.pa-v.pos{color:var(--good,#15803d)}'
+    + '.pa-v.neg{color:var(--bad,#936400)}.pa-v.pos{color:var(--good,#00657B)}'
     + '.pa-filters{padding:12px 14px;margin:8px 0 10px;display:flex;flex-direction:column;align-items:stretch;gap:10px}.pa-filters>*{text-align:left}.pa-main th[scope=row],.pa-main td{vertical-align:top}.pa-main th[scope=row]{white-space:nowrap;width:1%}.pa-fhead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.pa-frow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}'
     + '.pa-chips .chip .pz-n{margin-left:2px}.pa-count{margin:0;justify-content:space-between;flex-wrap:wrap;color:var(--ink)}'
-    + '.pa-pick{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:var(--card)}.pa-pick summary{cursor:pointer;font-size:13px}.pa-pick-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.pa-pick-bar .search{flex:1 1 220px}'
+    + '.pa-pick{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:var(--card)}.pa-pick summary{cursor:pointer;font-size:11.5px}.pa-pick-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.pa-pick-bar .search{flex:1 1 220px}'
     + '.pa-pick-list{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto;border-top:1px solid var(--rule)}.pa-pick-list li{border-bottom:1px solid color-mix(in srgb,var(--rule) 70%,var(--card))}'
-    + '.pa-pick-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(90px,auto);gap:8px;align-items:center;padding:5px 4px;font-size:12.5px;cursor:pointer}.pa-pick-n small{display:block;color:var(--ink-3);font-size:11px}.pa-pick-h{font-size:11px;color:var(--ink-3);text-align:right}'
-    + '.pa-period{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 12px;margin:0 0 10px;border:1px solid color-mix(in srgb,var(--ink-2) 30%,var(--card));border-radius:10px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card))}.pa-pcov{flex:1 1 100%;margin:0;font-size:12.5px;color:var(--ink)}'
-    + '.pa-band th{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2);text-align:left}.pa-small{font-size:11px}.pa-main td{vertical-align:top}'
-    + '.pa-grp th{font-size:11px;color:var(--ink-3);font-weight:600;border-bottom:0}.pa-grp-c{text-align:center;border-left:1px solid var(--rule)}.pa-sorted{background:color-mix(in srgb,var(--ink-2) 6%,var(--card))}.pa-mgr{font-size:12px;color:var(--ink-2);max-width:200px}'
-    + '.pa-read{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.6}.pa-lead-sum{margin:0 0 4px;font-size:13.5px}.pa-lead td,.pa-lead th,.pa-lead tbody th.pa-fundcell{vertical-align:top!important}.pa-table tbody th[scope=row],.pa-table tbody td{vertical-align:middle}.pa-fundcell .pz-open{display:block;text-align:left}.pa-lead .pa-fundcell .pa-mgr{display:block;white-space:nowrap!important;font-size:11.5px;font-weight:400;color:var(--ink-3,#64748b);max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-lead{font-size:12.5px}.pa-lead td,.pa-lead th{padding:6px 7px}.pa-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}.pa-h3{font-size:15px;margin:18px 0 8px}.pa-table td:last-child{max-width:240px;white-space:normal}.pa-intro2{font-size:12.5px;color:var(--ink-2);margin:0 0 8px}.pa-cov2{padding:8px 12px;margin:8px 0;font-size:12.5px}'
+    + '.pa-pick-list label{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(90px,auto);gap:8px;align-items:center;padding:5px 4px;font-size:11px;cursor:pointer}.pa-pick-n small{display:block;color:var(--ink-3);font-size:10px}.pa-pick-h{font-size:10px;color:var(--ink-3);text-align:right}'
+    + '.pa-period{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 12px;margin:0 0 10px;border:1px solid color-mix(in srgb,var(--ink-2) 30%,var(--card));border-radius:10px;background:color-mix(in srgb,var(--ink-2) 5%,var(--card))}.pa-pcov{flex:1 1 100%;margin:0;font-size:11px;color:var(--ink)}'
+    + '.pa-band th{background:color-mix(in srgb,var(--ink-2) 7%,var(--card));font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2);text-align:left}.pa-small{font-size:10px}.pa-main td{vertical-align:top}'
+    + '.pa-grp th{font-size:10px;color:var(--ink-3);font-weight:600;border-bottom:0}.pa-grp-c{text-align:center;border-left:1px solid var(--rule)}.pa-sorted{background:color-mix(in srgb,var(--ink-2) 6%,var(--card))}.pa-mgr{font-size:10.5px;color:var(--ink-2);max-width:200px}'
+    + '.pa-read{margin:6px 0;padding-left:18px;font-size:11.5px;line-height:1.6}.pa-lead-sum{margin:0 0 4px;font-size:12px}.pa-lead td,.pa-lead th,.pa-lead tbody th.pa-fundcell{vertical-align:top!important}.pa-table tbody th[scope=row],.pa-table tbody td{vertical-align:middle}.pa-fundcell .pz-open{display:block;text-align:left}.pa-lead .pa-fundcell .pa-mgr{display:block;white-space:nowrap!important;font-size:10.5px;font-weight:400;color:var(--ink-3,#00657B);max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-lead{font-size:11px}.pa-lead td,.pa-lead th{padding:6px 7px}.pa-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}.pa-h3{font-size:14px;margin:18px 0 8px}.pa-table td:last-child{max-width:240px;white-space:normal}.pa-intro2{font-size:11px;color:var(--ink-2);margin:0 0 8px}.pa-cov2{padding:8px 12px;margin:8px 0;font-size:11px}'
     // 17 Dec 2026: Distribution and Risk & return
-    + '.pa-effect{font-size:12.5px;color:var(--ink-2,#334155);min-height:32px;display:inline-flex;align-items:center}.pa-nodata{margin:6px 0 0;font-size:12.5px;color:var(--ink-3,#64748b)}'
-    + '.pa-left{margin:6px 0 0;font-size:12.5px}.pa-left summary{cursor:pointer;font-weight:600;color:var(--ink-2,#334155)}.pa-left ul{margin:4px 0;padding-left:18px}.pa-left li{margin:2px 0;overflow-wrap:anywhere}'
-    + '.pa-nodata-row th,.pa-nodata-row td{color:var(--ink-3,#64748b)!important;opacity:.75}.pa-tcard{padding:10px 12px}.pa-tcard .pz-foot,.pa-card>.pz-foot{margin-top:8px}.pa-table td.pa-basis{white-space:nowrap;color:var(--ink-2,#334155);font-size:12px}'
+    + '.pa-effect{font-size:11px;color:var(--ink-2,#14131B);min-height:32px;display:inline-flex;align-items:center}.pa-nodata{margin:6px 0 0;font-size:11px;color:var(--ink-3,#00657B)}'
+    + '.pa-left{margin:6px 0 0;font-size:11px}.pa-left summary{cursor:pointer;font-weight:600;color:var(--ink-2,#14131B)}.pa-left ul{margin:4px 0;padding-left:18px}.pa-left li{margin:2px 0;overflow-wrap:anywhere}'
+    + '.pa-nodata-row th,.pa-nodata-row td{color:var(--ink-3,#00657B)!important}.pa-tcard{padding:10px 12px}.pa-tcard .pz-foot,.pa-card>.pz-foot{margin-top:8px}.pa-table td.pa-basis{white-space:nowrap;color:var(--ink-2,#14131B);font-size:10.5px}'
     // Stage 4 (17 Dec 2026): colour roles for every Analytics and performance chart (peers-charts.js, peers-perf.js): Taranis
     // orange (--pc-taranis, peers.js); chosen funds --pc-s1..6 (no orange, no bucket hue, not the index blue); the peer median a
     // dashed neutral (--pc-median); indices blue (--pc-index); falls in --pc-neg (a red, not the salmon --bad of the dark theme)
-    + ':root{--pc-s1:#7C3AED;--pc-s2:#BE185D;--pc-s3:#0E7490;--pc-s4:#A21CAF;--pc-s5:#5B21B6;--pc-s6:#9F1239;--pc-median:#6B7280;--pc-index:#2563EB;--pc-neg:#B42318}'
-    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#9CA3AF;--pc-index:#60A5FA;--pc-neg:#F87171}}'
-    + ':root[data-theme="dark"]{--pc-s1:#A78BFA;--pc-s2:#F472B6;--pc-s3:#22D3EE;--pc-s4:#E879F9;--pc-s5:#C4B5FD;--pc-s6:#FDA4AF;--pc-median:#9CA3AF;--pc-index:#60A5FA;--pc-neg:#F87171}'
+    + ':root{--pc-s1:#00A1C4;--pc-s2:#00657B;--pc-s3:#DAB360;--pc-s4:#9FDCE9;--pc-s5:#936400;--pc-s6:#14131B;--pc-median:#14131B;--pc-index:#00657B;--pc-neg:#936400}'
+    + '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pc-s1:#00A1C4;--pc-s2:#00657B;--pc-s3:#DAB360;--pc-s4:#9FDCE9;--pc-s5:#936400;--pc-s6:#F6FBFC;--pc-median:#F6FBFC;--pc-index:#9FDCE9;--pc-neg:#DAB360}}'
+    + ':root[data-theme="dark"]{--pc-s1:#00A1C4;--pc-s2:#00657B;--pc-s3:#DAB360;--pc-s4:#9FDCE9;--pc-s5:#936400;--pc-s6:#F6FBFC;--pc-median:#F6FBFC;--pc-index:#9FDCE9;--pc-neg:#DAB360}'
     // flat, institutional: no shadow, glow or halo anywhere in Analytics (cards, tiles, chart boxes, buttons, chips, SVG marks)
     + '.pa-root .card,.pa-root .pz-chart,.pa-root .btn,.pa-root .btn:hover,.pa-root .chip,.pa-root .pz-scroll,.pa-root details,.pa-root .pz-pcard,.pa-root .pz-tip,.pa-root .pz-navtab.on{box-shadow:none!important;text-shadow:none!important}'
     + '.pa-root svg [stroke^="var(--card"],.pa-root svg text[paint-order]{stroke:none}.pa-root .src-ic{box-shadow:none!important}'
     // type, sizing and tables: charts use the card's width (up to 1040px) so the 10px SVG text reads at about 12px; tables
     // keep their natural width instead of spreading two columns over the whole page
     + '.pa-root .pz-chart{border:1px solid var(--rule);border-radius:10px;padding:10px 12px}.pa-root .pz-svg-holder svg{max-width:1040px}.pa-root .pz-charts{grid-template-columns:minmax(0,1040px)}'
-    + '.pa-body{font-size:13px}.pa-body .pz-h3,.pa-body .pa-h3{font-size:15px;font-weight:650;margin:18px 0 8px}.pa-root .pz-table.pa-main{width:max-content;min-width:min(100%,560px);max-width:100%}.pa-root .pa-main td.num{min-width:110px}.pa-root .pa-main td.num{text-align:right}'
+    + '.pa-body{font-size:11.5px}.pa-body .pz-h3,.pa-body .pa-h3{font-size:14px;font-weight:650;margin:18px 0 8px}.pa-root .pz-table.pa-main{width:max-content;min-width:min(100%,560px);max-width:100%}.pa-root .pa-main td.num{min-width:110px}.pa-root .pa-main td.num{text-align:right}'
     + '.pa-root .pa-period select,.pa-root .pa-ctl select,.pa-root .pa-frow select{max-width:100%}.pa-root .field.find-field{min-width:0;max-width:100%}'
-    + '.pa-root .pa-nav .chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.pa-note-fixed{font-size:12px;color:var(--ink-3);margin:2px 0 6px}'
+    + '.pa-root .pa-nav .chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.pa-note-fixed{font-size:10.5px;color:var(--ink-3);margin:2px 0 6px}'
     + '@media (max-width:640px){.pa-count{margin-left:0}.pa-head .btn{width:100%}.pa-pick-list label{grid-template-columns:auto minmax(0,1fr) auto}.pa-pick-h{display:none}'
     + '.pa-root .pz-chart{padding:8px}.pa-root .pa-period{padding:8px}.pa-root .pa-period .field,.pa-root .pa-ctl .field,.pa-root .pa-frow .field{flex:1 1 100%}.pa-root .pa-period select,.pa-root .pa-ctl select,.pa-root .pa-frow select{width:100%}'
-    + '.pa-root .pa-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.pa-root .pa-nav .chip{flex:none}.pa-body{font-size:12.5px}}'));
+    + '.pa-root .pa-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.pa-root .pa-nav .chip{flex:none}.pa-body{font-size:11px}}'));
 
   window.PeersAnalytics = { draw, compareExtras, latestMonth };
 })();

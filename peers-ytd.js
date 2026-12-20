@@ -98,8 +98,8 @@
   }
 
   // ---- colour ---------------------------------------------------------------------------------------------------------------
-  const GOOD = '#1E8A4C', BAD = '#B91C1C', AUMHUE = '#5B4BB7', NOFILL = 'var(--paper, #EEF2F6)';
-  const mix = (hex, p) => 'color-mix(in srgb, ' + hex + ' ' + Math.round(p) + '%, var(--card, #ffffff))';
+  const NOFILL = 'var(--paper, #F6FBFC)';
+  const mix = (hex, p) => 'color-mix(in srgb, ' + hex + ' ' + Math.round(p) + '%, var(--card, #F6FBFC))';
   /* Diverging green / red around a centre (0 or Taranis's YTD). Intensity grows to the 5th / 95th percentiles and stops
      there, so one +80% fund does not wash out the rest; a capped tile still prints its real value. */
   function colourScale(values, o) {
@@ -113,7 +113,8 @@
     function colour(v) {
       if (!isNum(v)) return null;
       const d = Number(v) - centre, span = d >= 0 ? up : down, intensity = Math.min(1, Math.abs(d) / span);
-      return { fill: Math.abs(d) < 1e-12 ? mix('#94A3B8', 22) : mix(d > 0 ? GOOD : BAD, 12 + 78 * intensity), text: intensity >= 0.55 ? '#ffffff' : 'var(--ink, #10233A)',
+      const sh = S().heatShade(d < 0, 0.12 + 0.86 * intensity), flat = Math.abs(d) < 1e-12;
+      return { fill: flat ? mix('#9FDCE9', 22) : mix(sh.hex, 100 * sh.o), text: flat ? 'var(--ink, #14131B)' : sh.text,
         intensity, capped: Math.abs(d) > span + 1e-12, side: d > 0 ? 'above' : d < 0 ? 'below' : 'equal' };
     }
     const lab = (v) => fmtPct(v, 1);
@@ -133,7 +134,8 @@
     function colour(v) {
       if (!isNum(v) || Number(v) <= 0) return null;
       const t = span > 0 ? Math.max(0, Math.min(1, (L(Number(v)) - L(lo)) / span)) : 0.5;
-      return { fill: mix(AUMHUE, 14 + 76 * t), text: t >= 0.55 ? '#ffffff' : 'var(--ink, #10233A)', intensity: t };
+      const sh = S().heatShade(false, 0.14 + 0.76 * t);
+      return { fill: mix(sh.hex, 100 * sh.o), text: sh.text, intensity: t };
     }
     const steps = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000, 30000, 100000, 300000];
     let tv = steps.filter(s => s >= lo && s <= hi);
@@ -181,7 +183,7 @@
   const YTD_COLUMNS = [
     ['Fund', r => r.name], ['Manager', r => r.manager], ['TMS bucket', r => bucketLabel(r.bucket)],
     ['YTD (%)', r => (isNum(r.ytd) ? Number((r.ytd * 100).toFixed(2)) : null)], ['YTD month', r => r.month],
-    ['AUM (USD m)', r => (isNum(r.aum) ? Number(r.aum) : null)], ['AUM date', r => r.aumAsOf], ['Source', r => r.source]];
+    ['Source', r => r.source]];   // 17 Dec 2026 (AUM -> YTD): no AUM columns in the export
   function csvCell(v) {
     if (v === null || v === undefined || v === '') return '';
     if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
@@ -227,20 +229,20 @@
     let body = '', y = 30;
     // legend (always)
     const leg = (o.legend || []).slice();
-    if (items.some(it => it.taranis)) leg.push({ fill: 'none', stroke: 'var(--pc-taranis, #D97706)', label: 'Taranis (amber outline)' });
+    if (items.some(it => it.taranis)) leg.push({ fill: 'none', stroke: 'var(--pc-taranis, #C48500)', label: 'Taranis (gold outline)' });
     if (items.some(it => it.dated)) leg.push({ fill: 'none', mark: '*', label: o.datedLabel || 'AUM older than the YTD month' });
     let lx = M;
     for (const e of leg) {
       const wv = 18 + String(e.label).length * 5.6 + 14;
       if (lx + wv > W - M && lx > M) { lx = M; y += 16; }
       body += e.mark
-        ? '<text x="' + f1(lx + 5) + '" y="' + f1(y + 10) + '" font-size="12" font-weight="700" fill="var(--ink, #10233A)">' + esc(e.mark) + '</text>'
-        : '<rect x="' + f1(lx) + '" y="' + f1(y + 1) + '" width="12" height="11" rx="2" fill="' + e.fill + '" stroke="' + (e.stroke || 'var(--rule, #CBD5E1)') + '" stroke-width="' + (e.stroke ? 2.5 : 1) + '"' + (e.dash ? ' stroke-dasharray="3 2"' : '') + '/>';
-      body += '<text x="' + f1(lx + 17) + '" y="' + f1(y + 10) + '" font-size="10.5" fill="var(--ink-2, #334155)">' + esc(e.label) + '</text>';
+        ? '<text x="' + f1(lx + 5) + '" y="' + f1(y + 10) + '" font-size="10.5" font-weight="700" fill="var(--ink, #14131B)">' + esc(e.mark) + '</text>'
+        : '<rect x="' + f1(lx) + '" y="' + f1(y + 1) + '" width="12" height="11" rx="2" fill="' + e.fill + '" stroke="' + (e.stroke || 'var(--rule, #9FDCE9)') + '" stroke-width="' + (e.stroke ? 2.5 : 1) + '"' + (e.dash ? ' stroke-dasharray="3 2"' : '') + '/>';
+      body += '<text x="' + f1(lx + 17) + '" y="' + f1(y + 10) + '" font-size="9.5" fill="var(--ink-2, #14131B)">' + esc(e.label) + '</text>';
       lx += wv;
     }
     y += 16;
-    if (o.legendNote) { body += '<text x="' + M + '" y="' + f1(y + 9) + '" font-size="10" fill="var(--ink-3, #6B7280)">' + esc(o.legendNote) + '</text>'; y += 14; }
+    if (o.legendNote) { body += '<text x="' + M + '" y="' + f1(y + 9) + '" font-size="9.5" fill="var(--ink-3, #00657B)">' + esc(o.legendNote) + '</text>'; y += 14; }
     y += 6;
 
     // treemap scale: one money-per-pixel figure for every group, so areas compare across groups
@@ -255,22 +257,22 @@
       if (!(w > 0) || !(h > 0) || ![x, yy, w, h].every(Number.isFinite)) return '';
       plotted++;
       const c0 = o.colourOf ? o.colourOf(it) : null, c = typeof c0 === 'string' ? { fill: c0 } : c0;
-      const fill = c && c.fill ? c.fill : NOFILL, txt = c && c.text ? c.text : 'var(--ink, #10233A)';
+      const fill = c && c.fill ? c.fill : NOFILL, txt = c && c.text ? c.text : 'var(--ink, #14131B)';
       const dim = dimOn && !hl.has(it.id);
       const ix = x + 1, iy = yy + 1, iw = Math.max(0.5, w - 2), ih = Math.max(0.5, h - 2);
       let s = '<g class="py-tile' + (it.taranis ? ' py-taranis' : '') + (dim ? ' py-dim' : '') + '" data-peer="' + esc(it.id) + '" tabindex="0"' + (dim ? ' opacity="0.3"' : '') + '>'
         + '<rect x="' + f1(ix) + '" y="' + f1(iy) + '" width="' + f1(iw) + '" height="' + f1(ih) + '" rx="' + (iw > 8 && ih > 8 ? 3 : 0) + '" fill="' + fill + '"'
-        + (c && c.fill ? '' : ' stroke="var(--rule, #CBD5E1)" stroke-dasharray="3 2"') + '/>';
+        + (c && c.fill ? '' : ' stroke="var(--rule, #9FDCE9)" stroke-dasharray="3 2"') + '/>';
       const val = o.valueText ? String(o.valueText(it)) : '', name = String(it.label || it.name || it.id || '');
       const showName = iw >= 52 && ih >= 30, bold = it.taranis ? ' font-weight="700"' : '';
-      if (showName) s += '<text x="' + f1(ix + 4) + '" y="' + f1(iy + 12) + '" font-size="10" fill="' + txt + '"' + bold + '>' + esc(clip(name, Math.floor((iw - 8) / 5.4))) + '</text>';
+      if (showName) s += '<text x="' + f1(ix + 4) + '" y="' + f1(iy + 12) + '" font-size="9.5" fill="' + txt + '"' + bold + '>' + esc(clip(name, Math.floor((iw - 8) / 5.4))) + '</text>';
       if (val && ih >= 13) {
         let fs = 12; if (val.length * 6.8 > iw - 6) fs = 9; if (val.length * 5.2 > iw - 4) fs = 0;
         if (fs) s += '<text x="' + f1(ix + (showName ? 4 : iw / 2)) + '" y="' + f1(showName ? iy + 27 : iy + ih / 2 + fs * 0.35) + '" font-size="' + fs + '" font-weight="700"'
           + (showName ? '' : ' text-anchor="middle"') + ' fill="' + txt + '">' + esc(val) + '</text>';
       }
-      if (o.subText && showName && ih >= 42) { const st = o.subText(it); if (st) s += '<text x="' + f1(ix + 4) + '" y="' + f1(iy + 39) + '" font-size="9" fill="' + txt + '">' + esc(clip(String(st), Math.floor((iw - 8) / 5))) + '</text>'; }
-      if (it.dated && iw >= 14 && ih >= 12) s += '<text x="' + f1(ix + iw - 3) + '" y="' + f1(iy + 11) + '" font-size="12" font-weight="700" text-anchor="end" fill="' + txt + '">*</text>';
+      if (o.subText && showName && ih >= 42) { const st = o.subText(it); if (st) s += '<text x="' + f1(ix + 4) + '" y="' + f1(iy + 39) + '" font-size="8.5" fill="' + txt + '">' + esc(clip(String(st), Math.floor((iw - 8) / 5))) + '</text>'; }
+      if (it.dated && iw >= 14 && ih >= 12) s += '<text x="' + f1(ix + iw - 3) + '" y="' + f1(iy + 11) + '" font-size="10.5" font-weight="700" text-anchor="end" fill="' + txt + '">*</text>';
       if (o.tipOf) s += '<title>' + esc(o.tipOf(it)) + '</title>';
       s += '</g>';
       if (it.taranis) taranisRect = { x: ix, y: iy, w: iw, h: ih };
@@ -285,8 +287,8 @@
     for (const sec of sections) {
       if (sec.g) {
         if (sec.g.colour) body += '<rect x="' + M + '" y="' + f1(y + 3) + '" width="10" height="10" rx="2" fill="' + sec.g.colour + '"/>';
-        body += '<text x="' + (M + (sec.g.colour ? 15 : 0)) + '" y="' + f1(y + 12) + '" font-size="11.5" font-weight="700" fill="var(--ink, #10233A)">' + esc(sec.g.label)
-          + '<tspan font-weight="400" fill="var(--ink-3, #6B7280)"> (' + sec.items.length + ')</tspan></text>';
+        body += '<text x="' + (M + (sec.g.colour ? 15 : 0)) + '" y="' + f1(y + 12) + '" font-size="10.5" font-weight="700" fill="var(--ink, #14131B)">' + esc(sec.g.label)
+          + '<tspan font-weight="400" fill="var(--ink-3, #00657B)"> (' + sec.items.length + ')</tspan></text>';
         y += 18;
       }
       if (!sized) { y += grid(sec.items, y, tileW, tileH); }
@@ -300,21 +302,21 @@
         if (without.length) {
           y += 4;
           const rows = Math.ceil(without.length / Math.max(1, Math.floor(INNER / 104)));
-          body += '<rect class="py-nosize" x="' + (M - 2) + '" y="' + f1(y) + '" width="' + (INNER + 4) + '" height="' + f1(18 + rows * 36 + 2) + '" rx="4" fill="var(--paper, #EEF2F6)" stroke="var(--rule, #CBD5E1)" stroke-dasharray="4 3"/>'
-            + '<text x="' + (M + 4) + '" y="' + f1(y + 13) + '" font-size="10.5" font-weight="600" fill="var(--ink-3, #6B7280)">' + esc((o.noSizeLabel || 'No AUM') + ' (' + without.length + '): not sized') + '</text>';
+          body += '<rect class="py-nosize" x="' + (M - 2) + '" y="' + f1(y) + '" width="' + (INNER + 4) + '" height="' + f1(18 + rows * 36 + 2) + '" rx="4" fill="var(--paper, #F6FBFC)" stroke="var(--rule, #9FDCE9)" stroke-dasharray="4 3"/>'
+            + '<text x="' + (M + 4) + '" y="' + f1(y + 13) + '" font-size="9.5" font-weight="600" fill="var(--ink-3, #00657B)">' + esc((o.noSizeLabel || 'No AUM') + ' (' + without.length + '): not sized') + '</text>';
           y += 18; y += grid(without, y, 104, 36) + 2;
         }
       }
       y += 10;
     }
-    if (!plotted) body += '<text x="' + M + '" y="' + f1(y + 14) + '" font-size="12" fill="var(--ink-2, #334155)">' + esc(o.emptyText || 'No funds to show') + '</text>', y += 24;
+    if (!plotted) body += '<text x="' + M + '" y="' + f1(y + 14) + '" font-size="10.5" fill="var(--ink-2, #14131B)">' + esc(o.emptyText || 'No funds to show') + '</text>', y += 24;
     if (taranisRect) body += '<rect class="py-t-outline" x="' + f1(taranisRect.x + 1) + '" y="' + f1(taranisRect.y + 1) + '" width="' + f1(Math.max(1, taranisRect.w - 2)) + '" height="' + f1(Math.max(1, taranisRect.h - 2))
-      + '" rx="3" fill="none" stroke="var(--pc-taranis, #D97706)" stroke-width="3.5" pointer-events="none"/>';
+      + '" rx="3" fill="none" stroke="var(--pc-taranis, #C48500)" stroke-width="3.5" pointer-events="none"/>';
     const h = Math.ceil(y + 4), title = o.title || 'Funds';
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" class="pc-svg py-svg" viewBox="0 0 ' + W + ' ' + h + '" role="img" aria-label="' + esc(title) + '">'
       + '<title>' + esc(title) + '</title>'
-      + '<text x="' + M + '" y="18" font-size="14" font-weight="600" fill="var(--ink, #10233A)">' + esc(title) + '</text>'
-      + (o.asOf ? '<text x="' + (W - M) + '" y="18" font-size="11" text-anchor="end" fill="var(--ink-3, #6B7280)">As of ' + esc(o.asOf) + '</text>' : '')
+      + '<text x="' + M + '" y="18" font-size="13" font-weight="600" fill="var(--ink, #14131B)">' + esc(title) + '</text>'
+      + (o.asOf ? '<text x="' + (W - M) + '" y="18" font-size="10" text-anchor="end" fill="var(--ink-3, #00657B)">As of ' + esc(o.asOf) + '</text>' : '')
       + body + '</svg>';
     return { svg, plotted, dropped: o.dropped || 0 };
   }
@@ -329,7 +331,8 @@
     if (!r.taranis) lines.push('TMS bucket: ' + bucketLabel(r.bucket));
     lines.push('YTD: ' + fmtPct(r.ytd, 2) + ' (R, reported) to ' + monthLabel(r.month));
     if (isNum(ctx.centre) && !r.taranis && ctx.centreIsTaranis) lines.push((r.ytd - ctx.centre >= 0 ? 'Above' : 'Below') + ' Taranis by ' + fmtPct(Math.abs(r.ytd - ctx.centre), 2).replace('+', '') + ' points');
-    lines.push('AUM: ' + (isNum(r.aum) ? '$' + fmtAum(r.aum) + (r.aumAsOf ? ' as of ' + r.aumAsOf : ', date unknown') + (r.aumDated ? ' (older than the YTD month)' : '') : 'No AUM'));
+    // 17 Dec 2026 (AUM -> YTD): the AUM line only when the tiles are sized by AUM (the one AUM control kept)
+    if (ctx.sized) lines.push('AUM: ' + (isNum(r.aum) ? '$' + fmtAum(r.aum) + (r.aumAsOf ? ' as of ' + r.aumAsOf : ', date unknown') + (r.aumDated ? ' (older than the YTD month)' : '') : 'No AUM'));
     if (r.source) lines.push('Source: ' + r.source);
     return lines.join('\n');
   }
@@ -360,7 +363,7 @@
       ? as.ticks.map(k => ({ fill: k.fill, label: k.label })).concat([{ fill: NOFILL, dash: true, label: 'No AUM' }])
       : cs.legend;
     const legendNote = byAum ? 'Colour: AUM (USD, log scale). Printed: YTD (R, reported).'
-      : 'Colour: YTD ' + (centreIsTaranis ? 'against Taranis (green = above Taranis, red = below)' : 'against 0% (green = gain, red = loss)')
+      : 'Colour: YTD ' + (centreIsTaranis ? 'against Taranis (teal = above Taranis, gold = below)' : 'against 0% (teal = gain, gold = loss)')
         + '. The strongest shades start at the 5th / 95th percentiles; every tile prints its real value.';
     const res = tiles({
       items, title: o.title || 'YTD by fund', asOf: o.asOf, order: cmp, dropped: o.dropped,
@@ -369,7 +372,7 @@
       colourOf: (it) => (byAum ? as.colour(it.aum) : cs.colour(it.ytd)),
       valueText: (it) => fmtPct(it.ytd, 1),
       subText: (it) => (byAum || sizeAum ? (isNum(it.aum) ? '$' + fmtAum(it.aum) : 'No AUM') : monthLabel(it.month)),
-      tipOf: (it) => ytdTip(it, { centre: centreUsed, centreIsTaranis }),
+      tipOf: (it) => ytdTip(it, { centre: centreUsed, centreIsTaranis, sized: sizeAum || byAum }),
       legend, legendNote, highlight: o.highlight, datedLabel: 'AUM older than the YTD month', emptyText: 'No fund with a YTD in this selection'
     });
     return Object.assign(res, { centreUsed, note });
@@ -377,21 +380,21 @@
 
   // ---- browser: the Overview card ------------------------------------------------------------------------------------------------
   const ST = { n: 5, buckets: [], same: null, colourBy: 'ytd', centre: 'zero', sizeBy: 'equal', orderBy: 'ytd' };
-  const CSS = '.py-card{display:flex;flex-direction:column;gap:10px;min-width:0}.py-card h3,.py-card h4{margin:0}.py-h4{font-size:13.5px;font-weight:650;color:var(--ink)}'
-    + '.py-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:12.5px;color:var(--ink-2)}.py-ctl-l{font-weight:600;color:var(--ink-3);margin-right:4px}'
-    + '.py-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--card)}.py-seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:12.5px;padding:4px 10px;cursor:pointer;min-height:28px}'
+  const CSS = '.py-card{display:flex;flex-direction:column;gap:10px;min-width:0}.py-card h3,.py-card h4{margin:0}.py-h4{font-size:12px;font-weight:650;color:var(--ink)}'
+    + '.py-ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:11px;color:var(--ink-2)}.py-ctl-l{font-weight:600;color:var(--ink-3);margin-right:4px}'
+    + '.py-seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--card)}.py-seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:11px;padding:4px 10px;cursor:pointer;min-height:28px}'
     + '.py-seg button+button{border-left:1px solid var(--rule)}.py-seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--ink-2) 15%,var(--card));color:var(--ink);font-weight:650}.py-seg button:disabled{opacity:.45;cursor:not-allowed}'
-    + '.py-chips{display:inline-flex;flex-wrap:wrap;gap:4px}.py-chip{border:1px solid transparent;background:none;padding:2px;border-radius:999px;cursor:pointer;opacity:.5}.py-chip[aria-pressed="true"]{opacity:1;border-color:var(--ink-2)}'
+    + '.py-chips{display:inline-flex;flex-wrap:wrap;gap:4px}.py-chip{border:1px solid transparent;background:none;padding:2px;border-radius:999px;cursor:pointer}.py-chip[aria-pressed="false"]>*{background:none!important;color:var(--ink-3)!important;box-shadow:inset 0 0 0 1px var(--rule)}.py-chip[aria-pressed="true"]{border-color:var(--ink-2)}'
     + '.py-chip:focus-visible,.py-seg button:focus-visible{outline:2px solid var(--accent,#00657B);outline-offset:1px}.py-check{display:inline-flex;gap:6px;align-items:center;cursor:pointer}'
-    + '.py-note{font-size:12px;color:var(--ink-3);margin:0;line-height:1.45}.py-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}'
+    + '.py-note{font-size:10.5px;color:var(--ink-3);margin:0;line-height:1.45}.py-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}'
     + '.py-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}.py-row{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:2px 8px;align-items:baseline;padding:5px 6px;border-radius:8px;background:color-mix(in srgb,var(--ink-2) 4%,var(--card));color:var(--ink)}'
-    + '.py-rank{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:12px;text-align:right}.py-name{min-width:0}.py-name .pz-open{font-weight:600;text-align:left}'
-    + '.py-val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.py-val.neg{color:var(--bad,#A6402E)}.py-val.pos{color:var(--good,#00657B)}'
-    + '.py-meta{grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:11.5px;color:var(--ink-3)}.py-r{font-size:8.5px;font-weight:700;margin-left:3px;padding:0 3px;border-radius:3px;text-decoration:none;vertical-align:1px;border:1px solid currentColor;opacity:.75}'
-    + '.py-add{margin-left:auto;font-size:11.5px;padding:1px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink-2);cursor:pointer}.py-add:disabled{opacity:.55;cursor:default}'
-    + '.py-taranis{border-left:3px solid var(--pc-taranis,#D97706);padding:6px 10px;border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--pc-taranis,#D97706) 8%,var(--card));color:var(--ink);font-size:13px;margin:0}'
-    + '.py-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12.5px;color:var(--ink-2)}.py-heat{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:10px;scroll-margin-top:72px}'
-    + '.py-heat .pz-chart{margin:0}.py-details{border-top:1px solid var(--rule);padding-top:6px}.py-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--ink-2);padding:2px 0}.py-lnote{font-style:italic;color:var(--ink-3);font-size:11.5px;line-height:1.5}.py-flist{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));column-gap:22px;font-size:11.5px;font-style:italic;color:var(--ink-3)}.py-fgrp{grid-column:1/-1;font-style:normal;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);margin:10px 0 2px;padding-bottom:3px;border-bottom:1px solid var(--rule)}.py-fi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;align-items:start;padding:5px 0;border-bottom:1px dotted color-mix(in srgb,var(--rule) 80%,transparent);line-height:1.4;min-width:0}.py-fn{min-width:0;overflow-wrap:anywhere}.py-fn .pz-open{font-style:normal;font-weight:550;font-size:12px;color:var(--ink-2);text-align:left;white-space:normal;text-decoration:none}.py-fn .pz-open:hover{text-decoration:underline}.py-fi .pz-bk{justify-self:end;font-style:normal}.py-fm{grid-column:1/-1}'
+    + '.py-rank{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:10.5px;text-align:right}.py-name{min-width:0}.py-name .pz-open{font-weight:600;text-align:left}'
+    + '.py-val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.py-val.neg{color:var(--bad,#936400)}.py-val.pos{color:var(--good,#00657B)}'
+    + '.py-meta{grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:10.5px;color:var(--ink-3)}.py-r{font-size:8px;font-weight:700;margin-left:3px;padding:0 3px;border-radius:3px;text-decoration:none;vertical-align:1px;border:1px solid currentColor}'
+    + '.py-add{margin-left:auto;font-size:10.5px;padding:1px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink-2);cursor:pointer}.py-add:disabled{opacity:.55;cursor:default}'
+    + '.py-taranis{border-left:3px solid var(--pc-taranis, #C48500);padding:6px 10px;border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--pc-taranis, #C48500) 8%,var(--card));color:var(--ink);font-size:11.5px;margin:0}'
+    + '.py-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:11px;color:var(--ink-2)}.py-heat{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:10px;scroll-margin-top:72px}'
+    + '.py-heat .pz-chart{margin:0}.py-details{border-top:1px solid var(--rule);padding-top:6px}.py-details summary{cursor:pointer;font-size:10.5px;font-weight:600;color:var(--ink-2);padding:2px 0}.py-lnote{font-style:italic;color:var(--ink-3);font-size:10.5px;line-height:1.5}.py-flist{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));column-gap:22px;font-size:10.5px;font-style:italic;color:var(--ink-3)}.py-fgrp{grid-column:1/-1;font-style:normal;font-size:9.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);margin:10px 0 2px;padding-bottom:3px;border-bottom:1px solid var(--rule)}.py-fi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;align-items:start;padding:5px 0;border-bottom:1px dotted color-mix(in srgb,var(--rule) 80%,transparent);line-height:1.4;min-width:0}.py-fn{min-width:0;overflow-wrap:anywhere}.py-fn .pz-open{font-style:normal;font-weight:550;font-size:10.5px;color:var(--ink-2);text-align:left;white-space:normal;text-decoration:none}.py-fn .pz-open:hover{text-decoration:underline}.py-fi .pz-bk{justify-self:end;font-style:normal}.py-fm{grid-column:1/-1}'
     + '@media (max-width:640px){.py-two{grid-template-columns:1fr}.py-ctl{gap:6px 10px}.py-seg button{padding:4px 8px}}';
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('py-css')) return;
@@ -448,7 +451,7 @@
     };
     const rowEl = (r, rank) => el('li', { class: 'py-row' }, el('span', { class: 'py-rank' }, rank + '.'),
       el('span', { class: 'py-name' }, el('button', { class: 'pz-open', type: 'button', onclick: () => A.openDrawer(r.id) }, r.name)), fmtVal(r),
-      el('span', { class: 'py-meta' }, 'YTD to ' + monthLabel(r.month), A.bucketChip(r.bucket), isNum(r.aum) ? 'AUM $' + fmtAum(r.aum) : 'No AUM', cmpBtn(r)));
+      el('span', { class: 'py-meta' }, 'YTD to ' + monthLabel(r.month), A.bucketChip(r.bucket), cmpBtn(r)));   // 17 Dec 2026: no AUM in the row (the YTD is the figure)
     const best = rows.slice(0, n), worst = rows.slice(rows.length - n).reverse();
 
     const st = taranisStanding(tv.ytd, rows);
@@ -471,12 +474,15 @@
 
     // heatmap
     const tByYtd = isNum(tv.ytd);
+    // 17 Dec 2026 (AUM -> YTD): "Colour by AUM" and "Order by AUM" are gone (colour and order by YTD remain); "Size by AUM" is kept:
+    // tile area has no YTD meaning (a return can be negative), so it stays for the user to confirm
+    if (ST.colourBy !== 'ytd') ST.colourBy = 'ytd';
+    if (ST.orderBy === 'aum') ST.orderBy = 'ytd';
     heat.append(el('h4', { class: 'py-h4' }, 'YTD heatmap'),
       el('div', { class: 'py-ctl' },
-        seg('Colour by', 'colourBy', [['ytd', 'YTD'], ['aum', 'AUM']]),
-        ST.colourBy === 'ytd' ? seg('Centre on', 'centre', [['zero', '0%'], ['taranis', 'Taranis', !tByYtd, tByYtd ? null : 'Taranis has no YTD']]) : null,
+        seg('Centre on', 'centre', [['zero', '0%'], ['taranis', 'Taranis', !tByYtd, tByYtd ? null : 'Taranis has no YTD']]),
         seg('Size by', 'sizeBy', [['equal', 'Equal'], ['aum', 'AUM']]),
-        seg('Order by', 'orderBy', [['ytd', 'YTD'], ['aum', 'AUM'], ['bucket', 'Bucket']])));
+        seg('Order by', 'orderBy', [['ytd', 'YTD'], ['bucket', 'Bucket']])));
     const chart = ytdTiles({ items: rows, colourBy: ST.colourBy, centre: ST.centre, sizeBy: ST.sizeBy, orderBy: ST.orderBy, taranis: taranisT,
       title: 'YTD by fund' + (sameOn ? ', to ' + monthLabel(tMonth) : ', reporting months differ'), asOf: tMonth ? monthLabel(tMonth) : null, dropped: res.noYtd.length });
     const notes = [chart.note, sameOn && res.leftOut.length ? res.leftOut.length + ' with a YTD to another month left out.' : '',
