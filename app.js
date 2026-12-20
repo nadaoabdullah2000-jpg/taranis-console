@@ -5620,13 +5620,36 @@ function techFilterOf(m) {
   return m && m.is_tech_investor === false ? 'no' : 'unknown';
 }
 
+// Geography (17 Dec 2026; Rejected, read the same way as Opportunities): the stored investor_country, trimmed and
+// upper-cased (an ISO code). GEO_NONE picks the rows with no country stored ("Country not stated"); a code picks that
+// country. Display only: the stored value is never changed.
+const GEO_NONE = 'none';
+const geoCodeOf = (m) => String((m && m.investor_country) || '').trim().toUpperCase();
+function geoPasses(m, key) {
+  if (!key) return true;
+  const c = geoCodeOf(m);
+  return key === GEO_NONE ? !c : c === key;
+}
+const geoLabel = (c) => OPPS_COUNTRY_NAMES[c] || (typeof countryName === 'function' ? countryName(c) : '') || c;
+// The Geography options for a list: every country found on its rows (and GB / CH / US, as on Opportunities), most rows
+// first when picked (countOf), then A to Z; "Country not stated" last when any row has no country.
+function geoOptions(rows, countOf, keep) {
+  const codes = new Set(['GB', 'CH', 'US']);
+  let none = keep === GEO_NONE;
+  if (keep && keep !== GEO_NONE) codes.add(keep);
+  for (const r of rows || []) { const c = geoCodeOf(r); if (c) codes.add(c); else none = true; }
+  const items = [...codes].map(c => [c, geoLabel(c), countOf(c)])
+    .sort((a, b) => b[2] - a[2] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)).map(x => [x[0], x[1]]);
+  return [['', 'Anywhere']].concat(items, none ? [[GEO_NONE, 'Country not stated']] : []);
+}
+
 function oppsPasses(m, skip) { return listPasses(m, oppsFilters, skip); }
 function listPasses(m, F, skip) {
   const skips = String(skip || '').split('+');
   // Country and type are compared in the same form the option counts use
   // (trimmed; exact type), so "Family office (5)" shows those five and not
   // the multi-family offices as well.
-  if (skips.indexOf('country') < 0  && F.country && String(m.investor_country || '').trim().toUpperCase() !== F.country) return false;
+  if (skips.indexOf('country') < 0  && !geoPasses(m, F.country)) return false;
   if (skips.indexOf('type') < 0     && F.type && String(m.investor_type || '').trim().toLowerCase() !== F.type) return false;
   // "Technology" is not a strategy tag: it is the tech signal the score reads
   // (the text, the enrichment, or a person's Tech choice).
@@ -6841,7 +6864,21 @@ function verdictActions(m, after, afterApproval) {
   return acts;
 }
 
-let rejFilters = NO_FILTERS();
+// 17 Dec 2026: the Rejected filters (Geography, Strategy, Asset class, Technology, Emerging) are kept for the session
+// (sessionStorage), so they survive a refresh. The console's tabs have no URL of their own, so neither do these filters.
+const REJ_FILTERS_KEY = 'taranis.rejected.filters';
+function readRejFilters(store) {
+  const F = NO_FILTERS();
+  try {
+    const got = JSON.parse((store || sessionStorage).getItem(REJ_FILTERS_KEY) || 'null');
+    if (got && typeof got === 'object') for (const k of Object.keys(F)) if (typeof got[k] === 'string') F[k] = got[k];
+  } catch (_) { /* no storage, or an old value: start clear */ }
+  return F;
+}
+function saveRejFilters(F, store) {
+  try { (store || sessionStorage).setItem(REJ_FILTERS_KEY, JSON.stringify(F)); } catch (_) { /* private mode: not kept */ }
+}
+let rejFilters = readRejFilters();
 RENDER.rejected = function (body) {
   clear(body);
 
@@ -6861,18 +6898,22 @@ RENDER.rejected = function (body) {
       rejFilters[key] = s.value;
       // A new strategy selects its own asset classes (the mapping table).
       if (key === 'strategy') rejFilters.asset = '';
+      saveRejFilters(rejFilters);
       paintChips(); paint();
     });
     return el('label', { class: 'field', style: 'flex:1 1 200px;min-width:180px;margin:0' }, el('span', null, label), s);
   };
+  // Geography (17 Dec 2026): the Opportunities control (investor_country, counted options), plus "Country not stated".
+  const rejGeo = rejSel('country', [['', 'Anywhere']].concat(rejFilters.country ? [[rejFilters.country, rejFilters.country === GEO_NONE ? 'Country not stated' : geoLabel(rejFilters.country)]] : []), 'Geography');
   const rejEm = rejSel('emerging', EMERGING_OPTS, 'Invests in emerging managers');
   const rejStrat = rejSel('strategy', STRATEGY_OPTS, 'Strategy');
   const rejAsset = rejSel('asset', ASSET_OPTS, 'Asset class');
   const rejTech = rejSel('tech', TECH_OPTS, 'Technology focus');
   const rejFilterRow = el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px;align-items:flex-end' },
-    rejStrat, rejAsset, rejTech, rejEm,
+    rejGeo, rejStrat, rejAsset, rejTech, rejEm,
     el('button', { class: 'btn btn-sm btn-quiet', onclick: () => {
       rejFilters = NO_FILTERS();
+      saveRejFilters(rejFilters);
       for (const s of rejFilterRow.querySelectorAll('select')) s.value = '';
       paintChips(); paint();
     } }, 'Clear filters'));
@@ -6938,6 +6979,8 @@ RENDER.rejected = function (body) {
         for (const m of cards) if (listPasses(m, G)) n++;
         return n;
       };
+      // Geography: every country on the rejected and set-aside rows; each count is the cards shown when it is picked.
+      fillCountedSelect(rejGeo.querySelector('select'), geoOptions(all, (v) => countWith('country', v), F.country), F.country || '', (v) => countWith('country', v));
       fillCountedSelect(rejEm.querySelector('select'), EMERGING_OPTS, F.emerging || '', (v) => countWith('emerging', v));
       fillCountedSelect(rejStrat.querySelector('select'), STRATEGY_OPTS, F.strategy || '', (v) => countWith('strategy', v));
       fillCountedSelect(rejAsset.querySelector('select'), assetOptsFor(F.strategy), F.asset || '', (v) => countWith('asset', v));
@@ -7043,6 +7086,9 @@ RENDER.rejected = function (body) {
     }
 
     if (!rows.length) {
+      if (q || Object.keys(rejFilters).some(k => rejFilters[k])) {
+        return out.appendChild(empty('Nothing under these filters', 'Loosen a filter or the search, or pick another chip.'));
+      }
       return out.appendChild(empty('Nothing here',
         tone === 'one'    ? 'No mandate was turned away on a single criterion.'
         : tone === 'none' ? 'Every rejected mandate failed a hard criterion \u2014 none were rejected on the score alone.'
@@ -14144,15 +14190,52 @@ function platformPass(r, S, groups, except) {
   for (const [k, , , fn] of groups) if (k !== except && S[k] && S[k] !== 'any' && !fn(r, S[k])) return false;
   return !S.q || String(r.name || '').toLowerCase().includes(String(S.q).toLowerCase().trim());
 }
+// 17 Dec 2026: the filters of the iConnections and Preqin tabs open and close (a button with aria-expanded, like the
+// Opportunities "Filters" toggle). While closed, the button says how many filters are on ("Filters (2)") and the active
+// filters stay listed as removable chips. Open or closed is kept for the session, per tab; the first time, closed on a
+// phone (640 px and narrower) and open on a wider screen, as before. Filtering itself is unchanged.
+const PF_OPEN_KEY = (tab) => 'taranis.filters.open.' + tab;
+// The filters in use: each group not on 'any', and the search when it has text.
+function pfActiveCount(S) {
+  return Object.keys(S || {}).filter(k => k === 'q' ? !!String(S.q || '').trim() : !!S[k] && S[k] !== 'any').length;
+}
+function pfIsOpen(tab, store, narrow) {
+  try { const v = store && store.getItem(PF_OPEN_KEY(tab)); if (v === '1') return true; if (v === '0') return false; } catch (_) { /* no storage */ }
+  return !narrow;
+}
+function pfSetOpen(tab, open, store) {
+  try { if (store) store.setItem(PF_OPEN_KEY(tab), open ? '1' : '0'); } catch (_) { /* private mode: not kept */ }
+}
+const pfNarrow = () => !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+const pfStore = () => { try { return sessionStorage; } catch (_) { return null; } };
+function pfToggleLabel(open, n) { return (open ? '\u25BE ' : '\u25B8 ') + 'Filters' + (n ? ' (' + n + ')' : ''); }
 // The panel: one dropdown per group with exact counts, the active filters as removable chips, Clear all, the count.
-function platformFilterPanel(rows, S, groups, render, noun) {
+// tab ('preqin' / 'iconn') names the open-or-closed state kept for the session.
+function platformFilterPanel(rows, S, groups, render, noun, tab) {
   const panel = el('div', { class: 'card find-panel pf-panel' });
+  const fold = tab || 'platform';
+  const bodyId = 'pf-body-' + fold;
+  let open = pfIsOpen(fold, pfStore(), pfNarrow());
+  const nOn = pfActiveCount(S);
+  const toggle = el('button', { type: 'button', class: 'pf-toggle', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId },
+    pfToggleLabel(open, nOn));
+  const inner = el('div', { id: bodyId, class: 'pf-body' });
+  inner.hidden = !open;
+  toggle.addEventListener('click', () => {
+    open = !open;
+    pfSetOpen(fold, open, pfStore());
+    inner.hidden = !open;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.textContent = pfToggleLabel(open, nOn);
+    panel.classList.toggle('pf-closed', !open);
+  });
+  panel.classList.toggle('pf-closed', !open);
   const q = el('input', { class: 'search', type: 'search', placeholder: 'Find an allocator', value: S.q || '' });
   q.addEventListener('input', () => { S.q = q.value; render(true); });
   const clearBtn = el('button', { type: 'button', class: 'find-clear' }, 'Clear all');
   clearBtn.disabled = !Object.keys(S).some(k => S[k] && S[k] !== 'any');
   clearBtn.addEventListener('click', () => { for (const k of Object.keys(S)) S[k] = k === 'q' ? '' : 'any'; render(); });
-  panel.appendChild(el('div', { class: 'find-top' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), q), clearBtn));
+  inner.appendChild(el('div', { class: 'find-top' }, el('label', { class: 'field find-field' }, el('span', { class: 'find-lab' }, 'Search'), q), clearBtn));
   const grid = el('div', { class: 'find-grid' });
   const chips = el('div', { class: 'find-active' });
   for (const [k, label, opts, fn] of groups) {
@@ -14168,8 +14251,13 @@ function platformFilterPanel(rows, S, groups, render, noun) {
     if (S[k] && S[k] !== 'any') chips.appendChild(el('button', { type: 'button', class: 'find-chip', onclick: () => { S[k] = 'any'; render(); } },
       label + ': ' + ((opts.find(o => o[0] === S[k]) || [])[1] || S[k]), el('span', { 'aria-hidden': 'true' }, ' ×')));
   }
-  panel.append(grid, chips);
+  // The search, while the panel is closed, is listed with the other filters so it can be seen and removed.
+  if (String(S.q || '').trim()) chips.appendChild(el('button', { type: 'button', class: 'find-chip pf-qchip', onclick: () => { S.q = ''; render(); } },
+    'Search: ' + String(S.q).trim(), el('span', { 'aria-hidden': 'true' }, ' ×')));
+  inner.appendChild(grid);
+  panel.append(toggle, inner, chips);
   chips.hidden = !chips.childNodes.length;
+  chips.classList.toggle('pf-only-q', chips.childNodes.length === 1 && !!chips.querySelector('.pf-qchip'));
   const shown = rows.filter(r => platformPass(r, S, groups));
   panel.appendChild(el('div', { class: 'find-count', style: 'margin:10px 0 0' }, el('span', { class: 'find-count-n' }, shown.length + ' of ' + rows.length), el('span', null, ' ' + noun)));
   return { panel, shown };
@@ -14467,7 +14555,7 @@ function renderPreqinAllocators(body) {
   const groups = platformFilterGroups('preqin');
   const draw = (keepFocus) => {
     clear(host);
-    const { panel, shown } = platformFilterPanel(rows, PQF, groups, draw, 'allocators with a Preqin profile');
+    const { panel, shown } = platformFilterPanel(rows, PQF, groups, draw, 'allocators with a Preqin profile', 'preqin');
     host.appendChild(panel);
     const grid = el('div', { class: 'icn-grid' });
     for (const r of shown) grid.appendChild(preqinCard(r));
@@ -14540,7 +14628,7 @@ function renderIconnAllocators(body) {
   const groups = platformFilterGroups('iconn');
   const draw = (keepFocus) => {
     clear(host);
-    const { panel, shown } = platformFilterPanel(rows, ICF, groups, draw, 'allocators on iConnections');
+    const { panel, shown } = platformFilterPanel(rows, ICF, groups, draw, 'allocators on iConnections', 'iconn');
     host.appendChild(panel);
     const grid = el('div', { class: 'icn-grid' });
     for (const r of shown) grid.appendChild(iconnAllocCard(r));
