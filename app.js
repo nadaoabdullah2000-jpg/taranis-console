@@ -10319,6 +10319,13 @@ function ensureSearchCss() {
   // name, the tags and the source line. The line under the investor name says where the investor sits.
   + ".srch-sum{font-size:12.5px;color:var(--ink-3);margin:-4px 0 10px}"
   + ".srch-lead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--ink-2);margin:6px 0 4px}"
+  // 21 Dec 2026: an investor's news alerts as a short list (date, headline, alert number, links), not investor cards.
+  + ".srch-news{list-style:none;margin:0;padding:0;max-width:820px;border-top:1px solid var(--rule)}"
+  + ".srch-news-item{display:grid;grid-template-columns:96px minmax(0,1fr);gap:2px 14px;padding:10px 2px;border-bottom:1px solid var(--rule);font-size:13.5px;line-height:1.45}"
+  + ".srch-news-date{color:var(--ink-3);font-size:12.5px;white-space:nowrap}"
+  + ".srch-news-head{color:var(--ink);overflow-wrap:anywhere}"
+  + ".srch-news-src{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12.5px;color:var(--ink-3)}"
+  + "@media (max-width:640px){.srch-news-item{grid-template-columns:minmax(0,1fr)}.srch-news-src{grid-column:1}}"
   + ".srch-card-status{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:6px 0 8px}"
   + ".srch-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.2;padding:4px 10px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-2);background:var(--card);white-space:normal}"
   + ".srch-pill::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}"
@@ -10400,9 +10407,51 @@ function rejectedKind(m) {
 }
 // What a news alert's card says it was set aside for, and its heading: the same words on Search and on Rejected.
 const NEWS_REJECT_HEAD = ['Not a mandate', 'News alert, not an investor mandate'];
+// 21 Dec 2026 (user: a university's news alerts under its approved card read "Asset classes do not include hedge funds",
+// "No long/short or quant"): those are the screen's hard-criteria checks run on the news item's own text, which names no
+// asset class or strategy. Shown on the card they read as a verdict on the investor and contradict its approved card. A
+// news alert now says only why it is news, and that it says nothing about the investor's fit.
 function newsRejectWhy(m) {
-  const why = rejectFails(m).map(r => 'Automatic check on this alert: ' + (humanReason(r) || r));
-  return why.length ? why : ['Set aside automatically'];
+  let why;
+  try {
+    const h = alertHeadline(m), tag = String(m.investor_tag || '').trim().toLowerCase();
+    why = isNotMandate(m) ? 'With Intelligence files it as not an investor mandate'
+      : tag === 'people' || (RE_STAFF_MOVE.test(h) && RE_STAFF_ROLE.test(h)) ? 'Staff news: a hire, a departure or an appointment'
+      : isManagerNews(m, sigText(m)) ? 'Manager news: about a fund manager, not money being placed'
+      : 'News, not money being placed';
+  } catch (_) { why = 'News, not money being placed'; }
+  return ['Set aside automatically as news. ' + why + '.', 'It says nothing about whether the investor fits.'];
+}
+// The Related news alerts list on Search (21 Dec 2026): one line per news item, not a full investor card. Copies of one
+// item (one row per email, or the same headline on the same day filed under another type) are one line; the sources add
+// up. Each: { m (newest copy), date, headline, copies }.
+function searchNewsItems(news) {
+  const by = new Map();
+  for (const p of news || []) {
+    const m = p && p.m; if (!m) continue;
+    const head = String(m.intention_summary || '').replace(/\s+/g, ' ').trim() || alertHeadline(m).replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
+    const k = head ? String(m.alert_date || '').slice(0, 10) + '|' + head.toLowerCase() : Symbol();
+    const had = by.get(k), n = Number(m.source_count) || 1;
+    if (!had) by.set(k, { m, date: m.alert_date || null, headline: head, copies: n });
+    else had.copies += n;
+  }
+  return [...by.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+function searchNewsList(items, open) {
+  const ul = el('ul', { class: 'srch-news', 'aria-label': 'Related news alerts' });
+  for (const it of items) {
+    const m = it.m, id = Number(m.id) > 0 ? m.id : null;
+    const links = [m.view_article_url ? extLink(m.view_article_url, 'Article') : null,
+      m.view_intention_url ? extLink(m.view_intention_url, 'With Intelligence alert') : null].filter(uniqHref());
+    ul.appendChild(el('li', { class: 'srch-news-item' },
+      el('span', { class: 'srch-news-date' }, it.date ? fmtDate(it.date) : 'No date'),
+      el('span', { class: 'srch-news-head' }, it.headline ? cutWords(it.headline, 200) : 'No headline on file'),
+      el('span', { class: 'srch-news-src' },
+        el('span', null, (id ? 'With Intelligence alert #' + id : 'With Intelligence alert') + (it.copies > 1 ? ' · ' + it.copies + ' sources' : '')),
+        ...links,
+        id && open ? el('button', { type: 'button', class: 'btn btn-sm btn-quiet', 'aria-label': 'Open alert #' + id + ': ' + (it.headline || 'news alert'), onclick: () => open(id) }, 'Open') : null)));
+  }
+  return ul;
 }
 // The Opportunities card a record is on: its own card, or the card its row is folded into (_intentions), or for an
 // allocator from the file its own card or the pipeline card it is shown on (_allocs).
@@ -10549,7 +10598,7 @@ function searchLeadLine(placed, placedA) {
   const best = (list) => list.filter(inOpps).sort((a, b) => SEARCH_PLACE_ORDER.indexOf(a.place.key) - SEARCH_PLACE_ORDER.indexOf(b.place.key))[0];
   const a = best(placedA), m = best(placed);
   const lead = a && (!m || SEARCH_PLACE_ORDER.indexOf(a.place.key) <= SEARCH_PLACE_ORDER.indexOf(m.place.key)) ? a : m;
-  const news = placed.filter(p => p.place.key === 'news').length;
+  const news = searchNewsItems(placed.filter(p => p.place.key === 'news')).length;
   if (!lead && !news) return null;
   const bits = [];
   if (lead) bits.push(lead === a ? 'through the allocator file' : 'through a With Intelligence alert');
@@ -10833,7 +10882,16 @@ RENDER.search = function (body) {
       if (lead) detail.appendChild(lead.node);
       const own = placed.filter(p => p.place.key !== 'news'), news = placed.filter(p => p.place.key === 'news');
       const mandSec = () => { if (own.length || !news.length) section('Mandates', own, mandCard, searchPlaceSummary(own)); };
-      const newsSec = () => { if (news.length) section('Related news alerts', news, mandCard, searchPlaceSummary(news)); };
+      // 21 Dec 2026 (user: a university's news alerts showed as full cards under its approved card, with the screen's
+      // reject checks): the investor's news alerts are a short list, one line per item, under a plain note.
+      const newsSec = () => {
+        const items = searchNewsItems(news);
+        if (!items.length) return;
+        detail.appendChild(el('p', { class: 'srch-sec' }, 'Related news alerts  ' + items.length));
+        detail.appendChild(el('p', { class: 'srch-sum' }, 'News about this investor (staff moves, launches, market items), not investor mandates. '
+          + 'They were set aside automatically and do not change where the investor sits.'));
+        detail.appendChild(searchNewsList(items, (DEMO ? null : (id) => openMandateById(id, 'search'))));
+      };
       const allocSec = () => section('Allocator file', placedA, allocCard, searchPlaceSummary(placedA));
       if (lead && lead.via === 'allocator') { allocSec(); mandSec(); newsSec(); } else { mandSec(); newsSec(); allocSec(); }
       section('Contacts', cont, (c) => entry({

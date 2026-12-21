@@ -174,6 +174,38 @@ test('Summary counts and folding: distinct alerts, news never counted as rejecte
   });
 });
 
+// 21 Dec 2026: an investor's news alerts are one line each (copies folded, sources added), newest first, and a news
+// alert's reasons say only why it is news, never the screen's hard-criteria checks (they read as a verdict on the investor).
+test('Related news alerts: one line per item, counts right, no verdict on the investor', { skip }, async () => {
+  await withConsole(1280, async (p) => {
+    const r = await p.evaluate(() => {
+      const N = (id, date, text, n, type) => ({ m: { id, investor_name: 'Synthetic College', alert_date: date, alert_type: type || 'News',
+        intention_summary: text, source_count: n, investor_tag: 'People', hf_evidence: 'unconfirmed',
+        hard_fail_reasons: ['Asset class excludes hedge funds: Private Equity', 'No long/short or quant'],
+        view_article_url: 'https://example.org/article/' + id }, place: { key: 'news' } });
+      const items = searchNewsItems([N(11, '2026-08-01', 'Synthetic College adds two associates', 2),
+        N(12, '2026-08-01', 'Synthetic College adds  two associates ', 1, 'People'), N(13, '2026-09-02', 'Synthetic College CIO to depart', 1)]);
+      const ul = searchNewsList(items, () => {});
+      const why = newsRejectWhy(N(14, '2026-09-02', 'Synthetic College CIO to depart', 1).m);
+      return { items: items.map(i => [i.m.id, i.copies, i.date]), lines: [...ul.querySelectorAll('li')].map(li => li.textContent),
+        buttons: [...ul.querySelectorAll('button')].map(b => [b.type, b.getAttribute('aria-label')]),
+        links: [...ul.querySelectorAll('a')].map(a => a.textContent.trim()), why,
+        lead: searchLeadLine([N(11, '2026-08-01', 'Same', 1), N(12, '2026-08-01', 'Same', 1)], []).node.textContent };
+    });
+    assert.deepEqual(r.items, [[13, 1, '2026-09-02'], [11, 3, '2026-08-01']], 'the same headline on the same day is one item; newest first');
+    assert.equal(r.lines.length, 2);
+    assert.match(r.lines[1], /With Intelligence alert #11 · 3 sources/);
+    for (const l of r.lines) assert.doesNotMatch(l, /rejected|automatic check|hedge fund|long\/short/i);
+    assert.deepEqual(r.buttons.map(b => b[0]), ['button', 'button']);
+    assert.match(r.buttons[0][1], /^Open alert #13: /, 'the button names its alert');
+    assert.deepEqual(r.links, ['Article', 'Article']);
+    assert.match(r.why.join(' '), /^Set aside automatically as news\. Staff news/);
+    assert.match(r.why.join(' '), /says nothing about whether the investor fits/);
+    assert.doesNotMatch(r.why.join(' '), /hedge fund|long\/short|asset class/i, 'no hard-criteria checks on a news alert');
+    assert.match(r.lead, /1 related news alert, not mandates/, 'copies of one item count once in the line under the name');
+  });
+});
+
 for (const w of [1366, 390]) {
   test('Search shows Opportunities cards (' + w + 'px): the investor’s status first, its news alerts apart', { skip }, async () => {
     await withConsole(w, async (p) => {
@@ -188,15 +220,23 @@ for (const w of [1366, 390]) {
         cards: [...document.querySelectorAll('.srch-grid .mcard')].map(c => ({ place: c.dataset.place, cls: c.className, pill: c.querySelector('.srch-pill').textContent,
           w: Math.round(c.getBoundingClientRect().width), over: c.scrollWidth > c.clientWidth + 1, src: c.querySelector('.srch-card-src').textContent,
           text: c.innerText, hrefs: [...c.querySelectorAll('a')].map(a => a.href) })),
+        news: [...document.querySelectorAll('.srch-news .srch-news-item')].map(li => ({ text: li.innerText,
+          over: li.scrollWidth > li.clientWidth + 1, date: li.querySelector('.srch-news-date').textContent })),
+        newsList: !!document.querySelector('ul.srch-news[aria-label="Related news alerts"]'),
         sideways: document.documentElement.scrollWidth > innerWidth }));
       assert.match(s.lead, /^Opportunities · Matched/);
+      assert.match(s.lead, /2 related news alerts, not mandates/);
       assert.deepEqual(s.secs, ['Allocator file  1', 'Related news alerts  2']);
-      assert.deepEqual(s.cards.map(c => c.place), ['matched', 'news', 'news']);
-      for (const c of s.cards.slice(1)) {
-        assert.equal(c.pill, 'Not a mandate (news alert)');
-        assert.doesNotMatch(c.text, /rejected/i, 'a news alert never reads Rejected');
-        assert.match(c.text, /What the alert said/);
-        assert.match(c.src, /^With Intelligence alert #\d+/);
+      // 21 Dec 2026: the approved card is the only card; the news alerts are a short list, one line each, with no
+      // screen checks that read as a verdict on the investor.
+      assert.deepEqual(s.cards.map(c => c.place), ['matched']);
+      assert.ok(s.newsList, 'a labelled list');
+      assert.equal(s.news.length, 2);
+      for (const n of s.news) {
+        assert.doesNotMatch(n.text, /rejected|automatic check|asset class|hedge fund|long\/short/i, 'no verdict on the investor');
+        assert.match(n.text, /With Intelligence alert #\d+/);
+        assert.match(n.date, /\d/);
+        assert.ok(!n.over, 'nothing runs out of the line');
       }
       for (const c of s.cards) { assert.ok(!c.over, 'nothing runs out of the card'); assert.equal(new Set(c.hrefs).size, c.hrefs.length, 'each link once'); }
       assert.ok(!s.sideways);

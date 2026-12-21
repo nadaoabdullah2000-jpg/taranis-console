@@ -58,7 +58,7 @@ test('staff news is "Not a mandate" as on Search, a person\'s reject stays one, 
     await p.click('.chip:has-text("Not a mandate")');
     v = await view();
     assert.deepEqual(names(v), ['Alder', 'Birch', 'Cedar']);
-    for (const c of v.cards) { assert.equal(c.head, 'Not a mandate' + 'News alert, not an investor mandate'); assert.match(c.text, /Automatic check on this alert|Set aside automatically/); assert.doesNotMatch(c.head, /Rejected|criteri/); assert.equal(c.pill, null); }
+    for (const c of v.cards) { assert.equal(c.head, 'Not a mandate' + 'News alert, not an investor mandate'); assert.match(c.text, /Set aside automatically as news\./); assert.doesNotMatch(c.text, /Automatic check|hedge funds/i, 'no hard-criteria checks on a news alert (21 Dec 2026)'); assert.doesNotMatch(c.head, /Rejected|criteri/); assert.equal(c.pill, null); }
     geoIs(v, { US: 1, GB: 1 }, 'Not a mandate:');
     const none = await p.evaluate(() => GEO_NONE); assert.equal(v.geo[none], 1, 'Country not stated counts the news alert without one');
     await p.selectOption('select[aria-label="Geography"]', none, { force: true });
