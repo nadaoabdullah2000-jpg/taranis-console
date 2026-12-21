@@ -9170,7 +9170,9 @@ function renderOpenOpps(host) {
 const WR_GEO = { sel: null, london: false };
 let WR_GEO_DATA = null;   // { at, rows } or a promise in flight: the list is the same for every week shown
 const WR_GEO_ORDER = [['matched', 'Matched'], ['review', 'Under review'], ['low', 'Low fit'],
-  ['nodata', 'No data available on the platform'], ['rejected', 'Rejected']];
+  ['nodata', 'No data available on the platform'], ['rejected', 'Rejected'], ['news', 'Not a mandate (news)']];
+// 21 Dec 2026: an investor whose only records are news alerts (staff moves, launches, market items) is listed under
+// "Not a mandate (news)", not under Rejected: a news item is not a verdict on the investor. Shown only when used.
 function geoFlowKey(m) {
   const c = String((m && m.investor_country) || '').trim().toUpperCase();
   return !c ? 'unknown' : c === 'UK' ? 'GB' : c;
@@ -9191,8 +9193,8 @@ function geoFlowProfiles(cards, rej) {
   const left = (rej || []).filter(m => m && rejectedKind(m) && !ids.has(String(m.id)) && !keys.has(investorKey(m)));
   for (const m of dedupeInvestors(left)) {
     const kind = rejectedKind(m);
-    const label = kind === 'news' ? 'Rejected: not a mandate' : m.verdict_source === 'manual' ? 'Rejected by a person' : 'Rejected';
-    out.push({ row: m, key: 'rejected', label });
+    if (kind === 'news') { out.push({ row: m, key: 'news', label: 'News alert, not a mandate' }); continue; }
+    out.push({ row: m, key: 'rejected', label: m.verdict_source === 'manual' ? 'Rejected by a person' : 'Rejected' });
   }
   return out;
 }
@@ -9204,7 +9206,7 @@ const geoFlowDate = (m) => (m && (m.alert_date || m.source_email_date || m.creat
 function geoFlowGroups(list) {
   return WR_GEO_ORDER.map(([key, label]) => ({ key, label,
     rows: list.filter(p => p.key === key).sort((a, b) => String(geoFlowDate(b.row)).localeCompare(String(geoFlowDate(a.row)))) }))
-    .filter(g => g.key !== 'nodata' || g.rows.length);
+    .filter(g => (g.key !== 'nodata' && g.key !== 'news') || g.rows.length);
 }
 const geoFlowName = (c) => c === 'unknown' ? 'Country not stated' : (countryName(c) && countryName(c) !== c ? countryName(c) : c);
 function loadGeoFlow(force) {
@@ -9314,7 +9316,7 @@ const WR_GEO_CSS = `
 .wg-org{display:block;font-weight:400;font-size:12px;color:var(--ink-3)}
 .wg-meta{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
 .wg-v{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;justify-self:end;border:1px solid currentColor}
-.wg-v.wg-matched{color:var(--good)} .wg-v.wg-review{color:var(--accent)} .wg-v.wg-low,.wg-v.wg-nodata{color:var(--ink-3)} .wg-v.wg-rejected{color:var(--bad)}
+.wg-v.wg-matched{color:var(--good)} .wg-v.wg-review{color:var(--accent)} .wg-v.wg-low,.wg-v.wg-nodata{color:var(--ink-3)} .wg-v.wg-rejected{color:var(--bad)} .wg-v.wg-news{color:var(--ink-3)}
 @media (max-width:640px){.wg-row{grid-template-columns:1fr auto}.wg-meta{grid-column:1/-1;grid-row:2}.wr-geo{padding:14px}}
 `;
 

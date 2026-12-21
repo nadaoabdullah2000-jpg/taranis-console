@@ -74,7 +74,7 @@ test('profiles: the cards keep their Opportunities verdict; rejected rows once p
   assert.ok(!by[13] && !by[21], 'a rejected row of an investor with a card is not listed twice');
   assert.equal(by[22], 'rejected|Rejected by a person');
   assert.ok(!by[23], 'one profile per investor');
-  assert.equal(by[24], 'rejected|Rejected: not a mandate');
+  assert.equal(by[24], 'news|News alert, not a mandate', 'a news-only investor is not listed as Rejected (21 Dec 2026)');
   assert.ok(!by[25], 'a row that is not rejected is not read from the rejected list');
   assert.equal(all.length, 10);
 });
@@ -93,7 +93,9 @@ test('a country picks its profiles; London only; Country not stated; groups in o
   assert.deepEqual(plain(us.map(g => g.label)), ['Matched', 'Under review', 'Low fit', 'Rejected'], 'the four sections, empty ones kept');
   assert.deepEqual(plain(us.map(g => g.rows.length)), [1, 1, 0, 1]);
   const gb = ctx.geoFlowGroups(ctx.geoFlowPick(all, 'GB'));
-  assert.deepEqual(plain(gb.map(g => g.key)), ['matched', 'review', 'low', 'nodata', 'rejected'], 'No data shown when a profile has it');
+  assert.deepEqual(plain(gb.map(g => g.key)), ['matched', 'review', 'low', 'nodata', 'rejected', 'news'], 'No data and News shown when a profile has them');
+  assert.deepEqual(plain(gb.map(g => g.rows.length)), [0, 1, 0, 1, 0, 1], 'the news-only investor sits under Not a mandate (news), Rejected is empty');
+  assert.ok(!us.some(g => g.key === 'news'), 'the news group is left out when nobody is in it');
   const two = ctx.geoFlowGroups([{ key: 'review', row: { alert_date: '2026-11-01' } }, { key: 'review', row: { alert_date: '2026-12-01' } }]);
   assert.equal(two[1].rows[0].row.alert_date, '2026-12-01', 'newest alert first');
 });
