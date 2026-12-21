@@ -193,7 +193,7 @@
      centre shows the slices' sum, which is what is drawn. */
   function donut(o) {
     o = o || {};
-    const narrow = !!o.narrow, W = narrow ? 400 : 720, title = o.title || 'Mix', sub = o.subtitle || '';
+    const narrow = !!o.narrow, W = narrow ? 400 : 620, title = o.title || 'Mix', sub = o.subtitle || '';   // 21 Dec 2026: smaller donut (was 720 wide)
     const slices = (o.slices || []).filter(s => isNum(s.n) && Number(s.n) > 0).map(s => Object.assign({}, s, { n: Number(s.n) }));
     const dropped = (o.slices || []).length - slices.length;
     const total = slices.reduce((a, s) => a + s.n, 0);
@@ -201,7 +201,7 @@
     if (!total) return { svg: emptySvg(W, title, sub, 'No funds to show', narrow), plotted: 0, dropped, total: 0, slices: [], mismatch };
     const pcts = largestRemainder(slices.map(s => s.n), 100);
     const minShare = isNum(o.minLabelShare) ? o.minLabelShare : 0.04;
-    const top = headH(narrow, sub) + 8, R = narrow ? 110 : 132, r = narrow ? 66 : 80;
+    const top = headH(narrow, sub) + 8, R = narrow ? 88 : 96, r = narrow ? 54 : 60;
     const cx = narrow ? W / 2 : 16 + R + 8, cy = top + R + 4;
     const hid = uid() + '-na';
     let body = '<defs>' + hatch(hid) + '</defs>', a0 = -Math.PI / 2;
@@ -246,7 +246,7 @@
     }
     const H = Math.max(cy + R + 16, ly + 10) + (mismatch ? 18 : 0);
     if (mismatch) body += '<text x="16" y="' + (H - 8) + '" font-size="10" fill="' + INK3 + '">The slices add to ' + total + ', not ' + Number(o.total) + '.</text>';
-    return { svg: frame(W, H, title, sub, body, narrow), plotted: out.length, dropped, total, slices: out, mismatch };
+    return { svg: frame(W, H, title, sub, body, narrow).replace('class="pc-svg pu-svg', 'class="pc-svg pu-svg pu-donut'), plotted: out.length, dropped, total, slices: out, mismatch };
   }
 
   /* ---- size bands: one column per band in band order (PeersAum.BANDS / bandOf, the Overview card's rule), then "No AUM" ------
@@ -328,6 +328,7 @@
     + '--pa2-b1:rgba(159,220,233,.45);--pa2-b2:#9FDCE9;--pa2-b3:#00A1C4;--pa2-b4:#00657B;--pa2-b5:#14131B;--pa2-t1:#14131B;--pa2-t2:#14131B;--pa2-t3:#14131B;--pa2-t4:#F6FBFC;--pa2-t5:#F6FBFC}}'
     + '[data-theme="dark"] .pu-root{--pu-c1:#00A1C4;--pu-c2:#C48500;--pu-c3:#00657B;--pu-c4:#DAB360;--pu-c5:#9FDCE9;--pu-c6:#936400;--pu-c7:#F6FBFC;--pu-other:rgba(246,251,252,.32);--pu-low:#9FDCE9;--pu-on:#14131B;--pu-on-o:#F6FBFC;'
     + '--pa2-b1:rgba(159,220,233,.45);--pa2-b2:#9FDCE9;--pa2-b3:#00A1C4;--pa2-b4:#00657B;--pa2-b5:#14131B;--pa2-t1:#14131B;--pa2-t2:#14131B;--pa2-t3:#14131B;--pa2-t4:#F6FBFC;--pa2-t5:#F6FBFC}'
+    + '.pu-svg.pu-donut{max-width:560px;display:block;margin:0 auto}'
     + '.pu-intro{font-size:11px;color:var(--ink-2);margin:0;line-height:1.5}'
     + '.pu-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}'
     + '.pu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:12px;align-items:start}.pu-wide{grid-column:1/-1}'

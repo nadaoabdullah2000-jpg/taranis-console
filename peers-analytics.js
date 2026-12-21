@@ -292,49 +292,72 @@
       el('span', { class: 'pz-muted' }, ' · Taranis ' + cnt(Tm.length, 'month') + ', peers with monthly returns ' + wm.length + ' of ' + all.length + ', YTD ' + n('ytd') + ' of ' + all.length)), cover, how);
   }
 
-  /* ---- Buckets compared (18 Dec 2026, Peers integration) -------------------------------------------------------------------
-     One row per TMS bucket and one for every eligible fund (the universe with every filter except the bucket), then Taranis and
-     the With Intelligence indices (blue, reported only). Per row: the funds, how many have every month of the period,
-     and a YTD to Taranis's month; the medians (C over the period, R for YTD) and where Taranis ranks. A bucket row is a button:
-     it adds or removes the bucket from the universe, so every section follows. Nothing is estimated; a median needs 3 funds. */
+  /* ---- Buckets compared (21 Dec 2026) ---------------------------------------------------------------------------------------
+     November and YTD come first for every row (buckets: the median of their funds; Taranis: reported November and official
+     YTD; With Intelligence indices: their reported November and YTD), then Sep–Nov, 2025 and 3Y annualised (medians, R), then
+     the figures calculated over the chosen period (C). A row's name is a button that SHOWS that bucket only (every chart and
+     table below follows); clicking it again, or "All eligible funds", shows every fund again. Each median shows n under it and
+     needs 3 funds. Nothing is estimated. */
   function bucketTable(win) {
-    const f = F(), keep = f.bucket, o = official(), ref = S.toMonth(o.period);
+    const f = F(), keep = f.bucket, o = official(), ref = S.toMonth(o.period), tv = T().values;
     let pool; f.bucket = []; try { pool = universe(); } finally { f.bucket = keep; }
     const cur = keep || [], ts = win ? statsOver('taranis', win, AV.rf) : null;
     const st = new Map(pool.map(p => [p.id, win ? statsOver(p.id, win, AV.rf) : null]));
-    const med = (xs) => { const v = xs.filter(S.isNum).map(Number); return v.length >= 3 ? P.median(v) : null; };
-    const groups = [['all', 'Every eligible fund', pool]].concat(['High', 'Medium', 'Low', 'n/a'].map(b => [b, b === 'n/a' ? 'Not classified' : b, pool.filter(p => (p.bucket || 'n/a') === b)]));
+    const medOf = (xs) => { const v = xs.filter(S.isNum).map(Number); return { v: v.length >= 3 ? P.median(v) : null, n: v.length }; };
+    const groups = [['all', 'All eligible funds', pool]].concat(['High', 'Medium', 'Low', 'n/a'].map(b => [b, b === 'n/a' ? 'Not classified' : b, pool.filter(p => (p.bucket || 'n/a') === b)]));
     const tb = el('tbody');
     const fpOr = (v, d) => (S.isNum(v) ? fp(v, d) : NA);
+    const dash = () => el('td', { class: 'num' }, '—');
+    const sameYtd = (p) => S.isNum(p.ytd) && (!ref || S.figurePeriod(p, 'ytd') === ref);
+    // a reported median cell: value (R), "n = x" under it; fewer than 3 funds: N/A with the count in the hover
+    const medCell = (list, k, label, dec) => {
+      const m = medOf(list.filter(p => k !== 'ytd' || sameYtd(p)).map(p => p[k]));
+      return el('td', { class: 'num ' + toneOf(m.v) }, val(fpOr(m.v, dec), S.isNum(m.v) ? 'r' : null,
+        S.isNum(m.v) ? 'Median ' + label + ' of the ' + m.n + ' funds reporting it' : (m.n ? 'Only ' + m.n + ' fund' + (m.n === 1 ? '' : 's') + ' report' + (m.n === 1 ? 's' : '') + ' it: a median needs 3' : 'No fund reports it')),
+        el('div', { class: 'pz-muted pa-small' }, 'n = ' + m.n));
+    };
+    const repCell = (v, title, dec) => el('td', { class: 'num ' + toneOf(v) }, val(fpOr(v, dec), S.isNum(v) ? 'r' : null, S.isNum(v) ? title : 'Not reported'));
+    const showOnly = (key) => { const only = cur.length === 1 && cur[0] === key; setF('bucket', key === 'all' || only ? [] : [key]); redraw(); };
     for (const [key, label, list] of groups) {
       const full = list.filter(p => { const x = st.get(p.id); return x && S.isNum(x.total); });
-      const tot = full.map(p => st.get(p.id).total), ytdSame = list.filter(p => S.isNum(p.ytd) && ref && S.figurePeriod(p, 'ytd') === ref);
+      const tot = full.map(p => st.get(p.id).total);
       const rank = ts && S.isNum(ts.total) && tot.length ? 1 + tot.filter(v => v > ts.total).length : null;
       const on = key === 'all' ? !cur.length : cur.includes(key);
-      const name = key === 'all' ? el('b', null, label) : el('button', { type: 'button', class: 'pa-bk-btn', 'aria-pressed': String(on),
-        title: on ? 'Remove ' + label + ' from the universe' : 'Add ' + label + ' to the universe (every section follows)',
-        onclick: () => { const x = new Set(F().bucket || []); on ? x.delete(key) : x.add(key); setF('bucket', [...x]); redraw(); } }, A.bucketChip(key === 'n/a' ? null : key));
-      tb.appendChild(el('tr', { class: on && key !== 'all' ? 'pa-bk-on' : null },
+      const tip = key === 'all'
+        ? (on ? 'Showing every eligible fund: every filter on this tab except the TMS bucket' : 'Show every eligible fund again (every filter except the TMS bucket)')
+        : (on && cur.length === 1 ? 'Showing ' + label + ' only: click again to show every fund' : 'Show ' + label + ' only: every chart and table below follows');
+      const name = el('button', { type: 'button', class: 'pa-bk-btn' + (key === 'all' ? ' pa-bk-all' : ''), 'aria-pressed': String(on), title: tip, onclick: () => showOnly(key) },
+        key === 'all' ? el('b', null, label) : A.bucketChip(key === 'n/a' ? null : key));
+      const mc = (xs) => medOf(xs);
+      const mt = mc(tot), mv = mc(full.map(p => st.get(p.id).vol)), md = mc(full.map(p => st.get(p.id).maxDD));
+      tb.appendChild(el('tr', { class: on ? 'pa-bk-on' : null },
         el('th', { scope: 'row' }, name), el('td', { class: 'num' }, String(list.length)),
+        medCell(list, 'nov', 'November', 2), medCell(list, 'ytd', 'YTD' + (ref ? ' to ' + monthName(ref) : ''), 1),
+        medCell(list, 'sep_nov', 'Sep–Nov', 2), medCell(list, 'r2025', '2025 return', 2), medCell(list, 'ann3y', '3Y annualised return', 2),
         el('td', { class: 'num', title: 'Funds with every month of ' + spanOf(win) }, full.length + (list.length ? ' (' + Math.round(100 * full.length / list.length) + '%)' : '')),
-        el('td', { class: 'num', title: 'Funds with a YTD to ' + (ref ? monthName(ref) : 'Taranis\'s month') }, ytdSame.length + ''),
-        el('td', { class: 'num ' + toneOf(med(tot)) }, val(fpOr(med(tot)), S.isNum(med(tot)) ? 'c' : null, 'Median return over ' + spanOf(win) + ' of the ' + full.length + ' funds with every month')),
-        el('td', { class: 'num' }, val(S.isNum(med(full.map(p => st.get(p.id).vol))) ? fu(med(full.map(p => st.get(p.id).vol))) : NA, S.isNum(med(full.map(p => st.get(p.id).vol))) ? 'c' : null)),
-        el('td', { class: 'num' }, val(fpOr(med(full.map(p => st.get(p.id).maxDD))), S.isNum(med(full.map(p => st.get(p.id).maxDD))) ? 'c' : null)),
-        el('td', { class: 'num ' + toneOf(med(ytdSame.map(p => p.ytd))) }, val(fpOr(med(ytdSame.map(p => p.ytd))), S.isNum(med(ytdSame.map(p => p.ytd))) ? 'r' : null)),
+        el('td', { class: 'num ' + toneOf(mt.v) }, val(fpOr(mt.v), S.isNum(mt.v) ? 'c' : null, 'Median return over ' + spanOf(win) + ' of the ' + full.length + ' funds with every month')),
+        el('td', { class: 'num' }, val(S.isNum(mv.v) ? fu(mv.v) : NA, S.isNum(mv.v) ? 'c' : null)),
+        el('td', { class: 'num' }, val(fpOr(md.v), S.isNum(md.v) ? 'c' : null)),
         el('td', { class: 'num' }, rank ? ord(rank) + ' of ' + (tot.length + 1) : NA)));
     }
-    tb.appendChild(el('tr', { class: 'pa-row-t' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-taranis, #C48500)' }), 'Taranis'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'),
+    tb.appendChild(el('tr', { class: 'pa-row-t' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-taranis, #C48500)' }), 'Taranis'), dash(),
+      repCell(tv.nov, 'Reported November', 2), repCell(o.ytd, 'Official YTD' + (o.basis ? ': ' + o.basis : ''), 1),
+      repCell(tv.sep_nov, 'Reported Sep–Nov', 2), repCell(tv.r2025, 'Reported 2025', 2), repCell(tv.ann3y, 'Reported 3Y annualised', 2), dash(),
       el('td', { class: 'num ' + toneOf(ts && ts.total) }, val(fpOr(ts && ts.total), ts && S.isNum(ts.total) ? 'c' : null)), el('td', { class: 'num' }, val(ts && S.isNum(ts.vol) ? fu(ts.vol) : NA, ts && S.isNum(ts.vol) ? 'c' : null)),
-      el('td', { class: 'num' }, val(fpOr(ts && ts.maxDD), ts && S.isNum(ts.maxDD) ? 'c' : null)), el('td', { class: 'num ' + toneOf(o.ytd) }, val(fpOr(o.ytd), S.isNum(o.ytd) ? 'r' : null, 'Official YTD')), el('td', { class: 'num' }, '—')));
+      el('td', { class: 'num' }, val(fpOr(ts && ts.maxDD), ts && S.isNum(ts.maxDD) ? 'c' : null)), dash()));
     const idx = (D().indices || []).filter(x => S.isNum(x.ytd) || S.isNum(x.nov));
-    for (const x of idx) tb.appendChild(el('tr', { class: 'pa-row-idx' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-index, #00657B)' }), x.name, el('small', { class: 'pz-muted' }, ' index' + (x.as_of ? ', ' + monthName(String(x.as_of).slice(0, 7)) : ''))),
-      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, val(NA, null, 'Indices have no stored monthly returns')),
-      el('td', { class: 'num' }, '—'), el('td', { class: 'num' }, '—'), el('td', { class: 'num ' + toneOf(x.ytd) }, val(fpOr(x.ytd), S.isNum(x.ytd) ? 'r' : null, 'Reported index YTD' + (x.period ? ' (' + x.period + ')' : ''))), el('td', { class: 'num' }, '—')));
-    // 17 Dec 2026 (AUM -> YTD): no "Fund AUM" or "Median fund AUM" columns; the YTD count and the median YTD are the figures kept
-    const heads = ['TMS bucket', 'Funds', 'Every month', 'YTD to ' + (ref ? monthName(ref) : NA), 'Median return, period', 'Median volatility', 'Median max DD, period', 'Median YTD', 'Taranis rank, period'];
+    if (idx.length) tb.appendChild(el('tr', { class: 'pa-band' }, el('th', { scope: 'rowgroup', colspan: '12' }, 'With Intelligence indices: reported November and YTD' + (idx[0].as_of ? ', as of ' + monthName(String(idx[0].as_of).slice(0, 7)) : ''))));
+    for (const x of idx) {
+      const asOf = x.as_of ? monthName(String(x.as_of).slice(0, 7)) : (x.period || '');
+      tb.appendChild(el('tr', { class: 'pa-row-idx' }, el('th', { scope: 'row' }, el('i', { class: 'pz-dot', style: 'background:var(--pc-index, #00657B)' }), x.name.replace(/^With Intelligence /, ''), el('small', { class: 'pz-muted' }, ' index')),
+        dash(), repCell(x.nov, 'Reported index November' + (asOf ? ' (' + asOf + ')' : ''), 2), repCell(x.ytd, 'Reported index YTD' + (asOf ? ' to ' + asOf : ''), 1),
+        dash(), dash(), dash(), dash(), el('td', { class: 'num' }, val(NA, null, 'Indices have no stored monthly returns')), dash(), dash(), dash()));
+    }
+    const heads = ['TMS bucket', 'Funds', 'November', 'YTD' + (ref ? ' to ' + monthName(ref) : ''), 'Sep–Nov', '2025', '3Y annualised', 'Every month', 'Median return, period', 'Median volatility', 'Median max DD, period', 'Taranis rank, period'];
+    const showing = cur.length ? cur.map(b => (b === 'n/a' ? 'Not classified' : b)).join(' and ') + ' only' : 'all eligible funds';
     return el('section', { class: 'card pa-card pa-bk-card' }, el('h3', { class: 'pz-h3 pz-h3-0' }, 'Buckets compared: ' + spanOf(win)),
-      el('p', { class: 'pz-muted' }, 'Each TMS bucket against every eligible fund (every filter except the bucket) and Taranis. Click a bucket to add it to or remove it from the universe: every chart, table and ranking on this tab follows. Medians need 3 funds; returns, volatility and drawdown over the period are calculated only from funds with every month (C); YTD is reported (R) and counted only to Taranis\'s month. Indices (dark teal) are reported figures only.'),
+      el('p', { class: 'pz-muted' }, el('b', null, 'Showing ' + showing + '. '), 'Click High, Medium, Low or Not classified to show that bucket only: every chart and table below follows. Click it again, or "All eligible funds", to show every fund. "All eligible funds" is every fund that passes the other filters on this tab, whatever its bucket.'),
+      el('p', { class: 'pz-muted pa-small' }, 'November and YTD come first. Bucket figures are medians of the funds that report them (R, n under each; a median needs 3 funds); YTD counts only figures to Taranis\'s month. Return, volatility and drawdown over the period are calculated (C) from funds with every month. Indices are With Intelligence\'s reported figures.'),
       A.scrollTable(el('table', { class: 'pz-table pa-table pa-bk-table pz-sticky1' }, el('thead', null, el('tr', null, heads.map((h, i) => el('th', { scope: 'col', class: i ? 'num' : null }, h)))), tb)));
   }
 

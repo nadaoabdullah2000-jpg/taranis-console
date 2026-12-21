@@ -50,11 +50,22 @@ test('Analytics: every universe fund with every month is drawn; a bucket click n
   assert.match(count, /1 second record of the same fund counted once/);
   // the bucket table: one row per bucket, every eligible fund first; a click on High narrows the universe
   const heads = await page.evaluate(() => [...document.querySelectorAll('.pa-bk-table tbody th')].map(t => t.textContent.trim()));
-  assert.deepEqual(heads.slice(0, 5), ['Every eligible fund', 'High', 'Medium', 'Low', 'Not classified']);
-  await page.click('.pa-bk-table .pa-bk-btn >> nth=0');
+  assert.deepEqual(heads.slice(0, 5), ['All eligible funds', 'High', 'Medium', 'Low', 'Not classified']);
+  // 21 Dec 2026: November and YTD are the first figure columns; indices show both
+  const cols = await page.evaluate(() => [...document.querySelectorAll('.pa-bk-table thead th')].map(t => t.textContent.trim()));
+  assert.deepEqual(cols.slice(0, 4), ['TMS bucket', 'Funds', 'November', cols[3]]); assert.match(cols[3], /^YTD/);
+  await page.click('.pa-bk-table .pa-bk-btn:not(.pa-bk-all) >> nth=0');
   await page.waitForFunction(() => /High/.test(document.querySelector('.pa-count').textContent));
   assert.equal(await greyLines(page, '.pa-body'), 10, 'only the High funds with every month');
   assert.equal(await page.evaluate(() => document.querySelectorAll('.pa-bk-table tr.pa-bk-on').length), 1);
+  // a click on another bucket shows that bucket only (not High and Medium together)
+  await page.click('.pa-bk-table .pa-bk-btn:not(.pa-bk-all) >> nth=1');
+  await page.waitForFunction(() => /Showing Medium only/.test(document.querySelector('.pa-bk-card').textContent));
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.pa-bk-table tr.pa-bk-on').length), 1);
+  // "All eligible funds" shows every fund again
+  await page.click('.pa-bk-table .pa-bk-all');
+  await page.waitForFunction(() => /Showing all eligible funds/.test(document.querySelector('.pa-bk-card').textContent));
+  assert.equal(await greyLines(page, '.pa-body'), 16);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
