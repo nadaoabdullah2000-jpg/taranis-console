@@ -9156,12 +9156,175 @@ function renderOpenOpps(host) {
   });
 }
 
+/* Weekly report, "Where the flow comes from" (21 Dec 2026, user request): "make it clickable like when I click on US all
+   the screened profiles appears below and with categorization that it's matched, under review, low or rejected
+   especially for switzerland and london". Each country bar opens a panel under the chart with every screened profile
+   from that investor country, all weeks (the chart's basis), in the categories the console already gives them:
+   - the Opportunities cards (loadOpportunities: open rows, reclaimed rows and allocator-file cards, one per investor),
+     placed by oppsModeOf, the same as the Opportunities tab (Matched, Under review, Low fit, No data);
+   - the rejected rows as the Rejected tab reads them (VERDICT_REJECTED, rejectedKind), one per investor
+     (dedupeInvestors), leaving out an investor who already has an Opportunities card (that card's verdict stands).
+   No new rule. Read only: nothing is written. The country is the stored investor_country as the snapshot keys it
+   (trimmed, upper-cased, "UK" read as GB; blank = "unknown", "Country not stated"). United Kingdom has a "London only"
+   switch (investor_city London). The choice is kept while the console is open (WR_GEO), so Back from a record reopens it. */
+const WR_GEO = { sel: null, london: false };
+let WR_GEO_DATA = null;   // { at, rows } or a promise in flight: the list is the same for every week shown
+const WR_GEO_ORDER = [['matched', 'Matched'], ['review', 'Under review'], ['low', 'Low fit'],
+  ['nodata', 'No data available on the platform'], ['rejected', 'Rejected']];
+function geoFlowKey(m) {
+  const c = String((m && m.investor_country) || '').trim().toUpperCase();
+  return !c ? 'unknown' : c === 'UK' ? 'GB' : c;
+}
+function geoFlowIsLondon(m) { return /\blondon\b/i.test(String((m && m.investor_city) || '')); }
+// cards: the Opportunities rows (mergeAllocators output); rej: rows read with VERDICT_REJECTED.
+// Returns [{ row, key, label }], key one of WR_GEO_ORDER.
+function geoFlowProfiles(cards, rej) {
+  const out = [], ids = new Set(), keys = new Set();
+  for (const c of cards || []) {
+    if (!c) continue;
+    for (const x of rowsOf(c)) if (x && x.id != null) ids.add(String(x.id));
+    const k = investorKey(c); if (k) keys.add(k);
+    const mode = oppsModeOf(c);
+    const key = WR_GEO_ORDER.some(o => o[0] === mode) ? mode : 'review';
+    out.push({ row: c, key, label: key === 'rejected' ? 'Rejected' : NET_VERDICT_LABEL[key] || 'Under review' });
+  }
+  const left = (rej || []).filter(m => m && rejectedKind(m) && !ids.has(String(m.id)) && !keys.has(investorKey(m)));
+  for (const m of dedupeInvestors(left)) {
+    const kind = rejectedKind(m);
+    const label = kind === 'news' ? 'Rejected: not a mandate' : m.verdict_source === 'manual' ? 'Rejected by a person' : 'Rejected';
+    out.push({ row: m, key: 'rejected', label });
+  }
+  return out;
+}
+function geoFlowPick(list, country, londonOnly) {
+  return (list || []).filter(p => geoFlowKey(p.row) === country && (!londonOnly || geoFlowIsLondon(p.row)));
+}
+const geoFlowDate = (m) => (m && (m.alert_date || m.source_email_date || m.created_at)) || '';
+// The groups in order, newest alert first in each. Every group of the four is kept (empty or not); No data only when used.
+function geoFlowGroups(list) {
+  return WR_GEO_ORDER.map(([key, label]) => ({ key, label,
+    rows: list.filter(p => p.key === key).sort((a, b) => String(geoFlowDate(b.row)).localeCompare(String(geoFlowDate(a.row)))) }))
+    .filter(g => g.key !== 'nodata' || g.rows.length);
+}
+const geoFlowName = (c) => c === 'unknown' ? 'Country not stated' : (countryName(c) && countryName(c) !== c ? countryName(c) : c);
+function loadGeoFlow(force) {
+  if (!force && WR_GEO_DATA && WR_GEO_DATA.rows && Date.now() - WR_GEO_DATA.at < 120000) return Promise.resolve(WR_GEO_DATA.rows);
+  if (!force && WR_GEO_DATA && WR_GEO_DATA.then) return WR_GEO_DATA;
+  const p = Promise.all([loadOpportunities(),
+    readAllRows('wi_mandates', 'select=' + MANDATE_LIST_COLS + '&' + VERDICT_REJECTED + '&order=id.desc', 'wi.mandates.list', {})])
+    .then(([cards, rej]) => { const rows = geoFlowProfiles(cards, rej); WR_GEO_DATA = { at: Date.now(), rows }; return rows; })
+    .catch((e) => { WR_GEO_DATA = null; throw e; });
+  WR_GEO_DATA = p;
+  return p;
+}
+// The panel under the chart. host is kept across the report's redraws; barCount(c) is the snapshot's stored count.
+function paintGeoPanel(host, barCount, onClose) {
+  clear(host);
+  const c = WR_GEO.sel;
+  host._for = (c || '') + '|' + (WR_GEO.london ? 1 : 0);
+  host.hidden = !c;
+  if (!c) return;
+  const name = geoFlowName(c);
+  const gb = c === 'GB';
+  const london = gb && WR_GEO.london;
+  const title = london ? 'Screened profiles from London' : 'Screened profiles from ' + name + (c !== 'unknown' && name !== c ? ' (' + c + ')' : '');
+  const head = el('div', { class: 'wg-head' },
+    el('h3', { class: 'wg-title', id: 'wr-geo-title' }, title),
+    el('button', { class: 'btn btn-sm btn-quiet', type: 'button', onclick: onClose }, 'Close'));
+  host.appendChild(head);
+  if (gb) {
+    const cb = el('input', { type: 'checkbox' });
+    cb.checked = !!WR_GEO.london;
+    cb.addEventListener('change', () => { WR_GEO.london = cb.checked; paintGeoPanel(host, barCount, onClose);
+      const again = host.querySelector('.wg-london input'); if (again) again.focus(); });
+    host.appendChild(el('label', { class: 'wg-london' }, cb, el('span', null, 'London only')));
+  }
+  const body = el('div', { class: 'wg-body', role: 'status', 'aria-live': 'polite' });
+  host.appendChild(body);
+  const show = (rows) => {
+    clear(body);
+    const list = geoFlowPick(rows, c, london);
+    if (!list.length) {
+      body.appendChild(empty(c === 'unknown' ? 'No screened profiles without a stated country' : 'No screened profiles from ' + (london ? 'London' : name),
+        'Nothing in Opportunities or Rejected has this investor country' + (london ? ' and city' : '') + '.'));
+      return;
+    }
+    const groups = geoFlowGroups(list);
+    const bar = barCount(c);
+    body.appendChild(el('p', { class: 'wg-note' }, 'Live list: ' + list.length + (list.length === 1 ? ' profile' : ' profiles')
+      + ', one per investor' + (london ? ', London only' : '') + '.'
+      + (!london && bar != null && bar !== list.length ? ' The bar (' + bar + ') is the stored count of alerts from the snapshot.' : '')));
+    body.appendChild(el('div', { class: 'wg-sum' }, ...groups.map(g =>
+      el('span', { class: 'wg-chip wg-' + g.key }, g.label + ' ', el('b', null, String(g.rows.length))))));
+    for (const g of groups) {
+      const sec = el('section', { class: 'wg-sec wg-' + g.key, 'aria-label': g.label + ', ' + g.rows.length });
+      sec.appendChild(el('h4', { class: 'wg-h' }, g.label, el('span', { class: 'wg-n' }, String(g.rows.length))));
+      if (!g.rows.length) { sec.appendChild(el('p', { class: 'wg-none' }, 'None')); body.appendChild(sec); continue; }
+      const ul = el('ul', { class: 'wg-list' });
+      for (const p of g.rows) {
+        const m = p.row;
+        const org = orgLabel(m);
+        const d = geoFlowDate(m);
+        const meta = [m.investor_type ? typeLabel(m.investor_type) : 'Type not stated', m.investor_city || 'City not stated',
+          d ? fmtDate(d) : 'Date not stated'];
+        ul.appendChild(el('li', null, el('button', { class: 'wg-row', type: 'button', 'data-id': String(m.id),
+          onclick: () => openNetworkOpportunity(m) },
+          el('span', { class: 'wg-nm' }, investorLabel(m), org ? el('span', { class: 'wg-org' }, org) : null),
+          el('span', { class: 'wg-meta' }, meta.join('  \u00B7  ')),
+          el('span', { class: 'wg-v wg-' + p.key }, p.label))));
+      }
+      sec.appendChild(ul);
+      body.appendChild(sec);
+    }
+  };
+  if (WR_GEO_DATA && WR_GEO_DATA.rows) return show(WR_GEO_DATA.rows);
+  body.appendChild(el('p', { class: 'wg-loading' }, 'Loading the screened profiles\u2026'));
+  const sel = c;
+  loadGeoFlow().then((rows) => { if (WR_GEO.sel === sel && host.isConnected) show(rows); }, (e) => {
+    if (WR_GEO.sel !== sel) return;
+    clear(body);
+    body.appendChild(el('div', { class: 'banner' }, el('b', null, 'Could not load the profiles. '), (e && e.message) || '',
+      ' ', el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { WR_GEO_DATA = null; paintGeoPanel(host, barCount, onClose); } }, 'Try again')));
+  });
+}
+const WR_GEO_CSS = `
+.wr-geo-btn{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-radius:8px;padding:6px 8px;margin:0 -8px 6px;width:calc(100% + 16px);cursor:pointer}
+.wr-geo-btn:hover{background:var(--rule-2)}
+.wr-geo-btn[aria-expanded="true"]{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.wr-geo-btn .wr-bar{margin:0}
+.wr-geo-btn .wg-open{font-size:12px;color:var(--accent);margin-left:auto}
+.wr-geo{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:16px 18px;margin:16px 0 0}
+.wg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.wg-title{margin:0;font-family:var(--font-display);font-size:18px;font-weight:500;color:var(--ink);line-height:1.3}
+.wg-london{display:inline-flex;align-items:center;gap:8px;margin:10px 0 0;font-size:13.5px;color:var(--ink);cursor:pointer;min-height:32px}
+.wg-london input{width:18px;height:18px;accent-color:var(--accent)}
+.wg-note{font-size:12.5px;color:var(--ink-3);margin:10px 0 8px;line-height:1.5}
+.wg-loading{font-size:13px;color:var(--ink-3);margin:12px 0}
+.wg-sum{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0 0 6px}
+.wg-chip{font-size:12.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--rule);color:var(--ink-2)}
+.wg-chip b{color:var(--ink)}
+.wg-sec{margin:14px 0 0}
+.wg-h{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:14px;font-weight:600;color:var(--ink)}
+.wg-n{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--rule-2);color:var(--ink-2)}
+.wg-none{font-size:13px;color:var(--ink-3);margin:0 0 4px}
+.wg-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.wg-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) auto;gap:4px 14px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 4px;cursor:pointer}
+.wg-row:hover{background:var(--rule-2)}
+.wg-nm{font-size:13.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.wg-org{display:block;font-weight:400;font-size:12px;color:var(--ink-3)}
+.wg-meta{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+.wg-v{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;justify-self:end;border:1px solid currentColor}
+.wg-v.wg-matched{color:var(--good)} .wg-v.wg-review{color:var(--accent)} .wg-v.wg-low,.wg-v.wg-nodata{color:var(--ink-3)} .wg-v.wg-rejected{color:var(--bad)}
+@media (max-width:640px){.wg-row{grid-template-columns:1fr auto}.wg-meta{grid-column:1/-1;grid-row:2}.wr-geo{padding:14px}}
+`;
+
 const REPORT_FIRST_WEEK = '2026-08-26';
 
 RENDER.reports = function (body) {
   clear(body);
 
   if (!$('rpt-css')) document.head.appendChild(el('style', { id: 'rpt-css' }, RPT_CSS));
+  if (!$('wr-geo-css')) document.head.appendChild(el('style', { id: 'wr-geo-css' }, WR_GEO_CSS));
 
   fill(body, async () => {
     // Sample mode has no database: say so in words instead of the internal code (helpful feedback: what happened, what to do).
@@ -9203,6 +9366,19 @@ RENDER.reports = function (body) {
     const oppsWrap = el('div');
     body.appendChild(oppsWrap);
     renderOpenOpps(oppsWrap);
+
+    // The country panel under the chart (21 Dec 2026): kept across redraws (week change, LinkedIn count).
+    const geoPanel = el('section', { class: 'wr-geo', id: 'wr-geo-panel', 'aria-labelledby': 'wr-geo-title', hidden: '' });
+    let geoBars = {};
+    const geoCount = (c) => { const r = A(J(rows[at].metrics).wi_by_country).find(x => String(x.k) === c); return r ? n(r.n) : null; };
+    const geoSelect = (c) => {
+      WR_GEO.sel = c && WR_GEO.sel !== c ? c : null;
+      if (WR_GEO.sel !== 'GB') WR_GEO.london = false;
+      for (const k of Object.keys(geoBars)) geoBars[k].setAttribute('aria-expanded', String(k === WR_GEO.sel));
+      paintGeoPanel(geoPanel, geoCount, geoClose);
+      if (WR_GEO.sel && geoPanel.scrollIntoView) geoPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    const geoClose = () => { const was = WR_GEO.sel; geoSelect(null); if (was && geoBars[was]) geoBars[was].focus(); };
 
     function draw() {
       clear(host);
@@ -9283,16 +9459,32 @@ RENDER.reports = function (body) {
         const box = el('div', { class: 'wr-sec' });
         const ADDR = ['GB', 'CH', 'US'];
         const max = Math.max.apply(null, cty.map((c) => n(c.n)).concat([1]));
+        geoBars = {};
         for (const c of cty.slice(0, 8)) {
           const addr = ADDR.indexOf(String(c.k)) > -1;
           const nm = String(c.k) === 'unknown' ? '' : countryName(c.k);
           const name = String(c.k) === 'unknown' ? 'Country not stated' : nm && nm !== String(c.k) ? nm + ' (' + c.k + ')' : String(c.k);
-          box.appendChild(bar(name, n(c.n), max, addr ? '#00A1C4' : '#9FDCE9', addr));
+          // Each bar is a button: it opens the screened profiles from that country under the chart.
+          const k = String(c.k);
+          const b = bar(name, n(c.n), max, addr ? '#00A1C4' : '#9FDCE9', addr);
+          b.querySelector('.k').appendChild(el('span', { class: 'wg-open', 'aria-hidden': 'true' }, 'Show profiles'));
+          const btn = el('button', { class: 'wr-geo-btn', type: 'button', 'data-geo': k, 'aria-expanded': String(WR_GEO.sel === k),
+            'aria-controls': 'wr-geo-panel', 'aria-label': name + ': ' + n(c.n) + ' alerts. Show the screened profiles' },
+            b);
+          btn.addEventListener('click', () => geoSelect(k));
+          geoBars[k] = btn;
+          box.appendChild(btn);
         }
         cB.appendChild(box);
+        cB.appendChild(el('p', { class: 'wr-note' }, 'Select a country to list its screened profiles below, by verdict.'));
       }
       cols.append(cA, cB);
       host.appendChild(cols);
+      host.appendChild(geoPanel);
+      // A country no longer among the bars of this week's chart closes the panel.
+      if (WR_GEO.sel && !geoBars[WR_GEO.sel]) { WR_GEO.sel = null; WR_GEO.london = false; }
+      // Painted again only when the choice changed (a redraw for the LinkedIn count keeps the list and the focus in it).
+      if (geoPanel._for !== (WR_GEO.sel || '') + '|' + (WR_GEO.london ? 1 : 0) || geoPanel._at !== at) { geoPanel._at = at; paintGeoPanel(geoPanel, geoCount, geoClose); }
     }
     draw();
 
