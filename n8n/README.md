@@ -4,6 +4,18 @@
 workflow "WI 01 v2 — Intake, Split, Extract, Qualify" (id PXfQqCr3fR7H9YQr). Keep it the same
 rule as the console's `rescore()` in `app.js`.
 
+## 23 Dec 2026: Citadel name rule and Intentions headlines: NOT PUBLISHED
+Approved by the user in chat to build and prepare; publishing needs a separate yes (rule 8).
+- "Apply Taranis Hard Criteria" and "Normalize Record Key", `RAISES_CAPITAL`: `citadel` ->
+  `citadel(?! multi-strategy| investment services)` (Citadel Investment Services, a South African fund of hedge funds,
+  is not Citadel LLC). Only the published nodes' private entries differ (see 17 Dec below).
+- "Apply Taranis Hard Criteria", `mgrByHead`: not applied when the item is tagged Intentions (`itag !== 'intentions'`).
+- Same change in the console (`app.js` KNOWN_MANAGERS and managerNewsByLinks); tests in
+  `tests/rules-citadel-intentions.test.mjs`.
+- Previous code: `wi01-apply-hard-criteria.before-2026-12-23.js`, `wi01-normalize-record-key.before-2026-12-23.js`.
+- Live n8n: n8n Cloud stopped all runs on 13 Dec (execution limit); the change goes into the node on the host that runs
+  WI 01 after the move. Published version: not yet.
+
 ## 17 Dec 2026 (v44, public-repository clean-up): NOT PUBLISHED, nothing live changed
 - `wi01b-profile-fill.js` ("Profile wins", WI 01b): the Telegram chat id is no longer written in the code. It is read
   from the n8n variable `TARANIS_TELEGRAM_CHAT_ID` (or a `chat_id` column on "Read Auth"); without one, the token

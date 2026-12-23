@@ -76,7 +76,7 @@ const sameEntity = (a, b) => {
 
 // Public copy (v44): rule entries that name non-public firms are not in this file. The live n8n node keeps them,
 // and the private table console_match_rules lists them (used_by wi01:...). Restore them before pasting this copy into n8n.
-const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus)(\b|$)/i;
+const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel(?! multi-strategy| investment services)|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus)(\b|$)/i;
 
 const ALIAS = {
   'texas teachers': 'Teacher Retirement System of Texas',

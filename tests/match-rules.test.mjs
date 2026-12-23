@@ -159,7 +159,8 @@ test('sample mode uses invented placeholder rules and never reads the table', as
 
 test('no private entry is written in the public rule block: it holds only public firms and invented placeholders', () => {
   // The two public structures keep their v44 shape; anything added to them must be a public institution.
-  assert.match(block, /const KNOWN_MANAGERS = \{ base: \/\(\^\|\\b\)\(bridgewater\|citadel\|two sigma\|/);
+  // 23 Dec 2026: "citadel" gained a lookahead of generic words (not Citadel Multi-Strategy / Investment Services, ZA).
+  assert.match(block, /const KNOWN_MANAGERS = \{ base: \/\(\^\|\\b\)\(bridgewater\|citadel\(\?! multi-strategy\| investment services\)\|two sigma\|/);
   assert.doesNotMatch(src, /localStorage\.setItem\([^)]*MATCH_RULES/);
 });
 

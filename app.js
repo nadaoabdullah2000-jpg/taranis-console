@@ -515,7 +515,7 @@ function legalName(v) {
 // The public part of the manager rule is here; the entries that name non-public firms are added from the private table
 // (MATCH_RULES, below). test() is the same as one regex holding every alternative: an alternation matches when any
 // one alternative does, so "public or private" gives the same answer as the single v43 regex.
-const KNOWN_MANAGERS = { base: /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i, extra: null, test(s) { return this.base.test(s) || (this.extra !== null && this.extra.test(s)); } };
+const KNOWN_MANAGERS = { base: /(^|\b)(bridgewater|citadel(?! multi-strategy| investment services)|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|plettenberg|hippocampus|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i, extra: null, test(s) { return this.base.test(s) || (this.extra !== null && this.extra.test(s)); } };
 
 /* ---- private match rules (v44) ----
    Entries of the rules above that name non-public firms are not in this public file. They live in the private table
@@ -2548,8 +2548,11 @@ function managerNewsByLinks(m) {
   const linkMgr = labels.some(l => /^view (manager|fund)$/i.test(l));
   const linkInv = labels.some(l => /^view investor$/i.test(l)) || /withintelligence\.com\/(explore\/)?investors\//i.test(String(m.view_investor_url || ''));
   const headline = labels.filter(l => l && !/^view /i.test(l)).join(' | ') || String(m.intention_summary || '');
+  // 23 Dec 2026 (research review, approved): an item WI filed under Intentions is an allocator's plan, so a hire/taps/names
+  // word in its headline ("up to two hires possible") does not make it manager news. People items keep the rule.
+  const tag = String(m.investor_tag || '').trim().toLowerCase();
   return (linkMgr && !linkInv && !RE_PLACES_MONEY.test(headline))
-    || (!linkInv && !typ && RE_MGR_EVENT.test(headline) && !RE_PLACES_MONEY.test(headline));
+    || (!linkInv && !typ && tag !== 'intentions' && RE_MGR_EVENT.test(headline) && !RE_PLACES_MONEY.test(headline));
 }
 function isManagerNews(m, t) {
   const tag = String(m.investor_tag || '').trim().toLowerCase();

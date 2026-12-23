@@ -72,7 +72,7 @@ if (/launch|new manager|market trend|service provider|people move|performance|fu
 // ---------- A MANAGER IS NOT AN INVESTOR ----------
 // Public copy (v44): rule entries that name non-public firms are not in this file. The live n8n node keeps them,
 // and the private table console_match_rules lists them (used_by wi01:...). Restore them before pasting this copy into n8n.
-const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i;
+const RAISES_CAPITAL = /(^|\b)(bridgewater|citadel(?! multi-strategy| investment services)|two sigma|renaissance technologies|d\.? ?e\.? shaw|aqr capital|man group|brevan howard|elliott management|baupost|pershing square|third point|tiger global|coatue|marshall wace|capula|winton|bluecrest|balyasny|exodus ?point|schonfeld|\bkkr\b|blackstone|apollo global|carlyle|\btpg\b|ares management|mirabaud|bradesco asset management|\bbram\b)(\b|$)/i;
 if (RAISES_CAPITAL.test(String(m.investor_name || ''))) {
   return { json: { ...m, hard_status: 'fail', us_review: false,
     hard_fail_reasons: JSON.stringify([m.investor_name + ' raises capital rather than placing it, so it is not an investor']),
@@ -126,7 +126,8 @@ const MGR_EVENT = /\b(launch(es|ed|ing)?|unveils?|debuts?|startup|start-up|spins
 // 4 Dec 2026: an allocator "evaluating new HF hires" places money (Sacramento, 2 Dec); "hires" there are manager hires.
 const PLACES_MONEY = /allocat|commit|\bevaluat\w*|\b(hf|hedge fund|manager) hires\b|\blook(s|ing)? for\b|\bsearch(es|ing)?\b|\bseeks?\b|\beyes?\b|\bplans?\b|\bconsider|\binvest(s|ing|ment)?\b|\bwants?\b|\bmandates?\b|\brfp\b|\bseed(s|ed|ing)?\b|\bbacks?\b|\bfavou?rs?\b|\bprefers?\b|\binvestors? (target|seek|eye)\w*/i;
 const mgrByLinks = linkMgr && !linkInv && !PLACES_MONEY.test(headline);   // a seeder "backs startups": kept
-const mgrByHead = !linkInv && !ttype && MGR_EVENT.test(headline) && !PLACES_MONEY.test(headline);
+// 23 Dec 2026: an item WI filed under Intentions is an allocator's plan; its headline words do not make it manager news.
+const mgrByHead = !linkInv && !ttype && itag !== 'intentions' && MGR_EVENT.test(headline) && !PLACES_MONEY.test(headline);
 if (mgrByLinks || mgrByHead) {
   return { json: { ...m, hard_status: 'fail', us_review: false,
     hard_fail_reasons: JSON.stringify(['Not an investor mandate - manager news (' + (mgrByLinks ? 'With Intelligence links only to a manager or fund page' : 'headline is a manager event') + ')']),
