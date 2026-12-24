@@ -38,7 +38,7 @@ jobs:
           #   src-linkedin.png     www.linkedin.com/favicon.ico (64 px frame, 14 Dec 2026)
           #   src-sec.png          www.sec.gov/favicon.ico (16 px, as served, 14 Dec 2026)
           #   src-web.svg, src-doc.svg  drawn in-house (a globe and a page): generic website and document marks, not a platform's
-          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-workspace.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
+          APP_FILES="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-workspace.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js peers-info.js
                      manifest.json manifest.webmanifest
                      apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                      brand-pattern.svg brand-pattern-light.svg taranis-logo.svg
@@ -78,7 +78,8 @@ jobs:
           sed -i "s|<script src=\"./app.js\"></script>|<script src=\"./config.js?v=${BUILD}\"></script><script src=\"./app.js?v=${BUILD}\"></script>|" index.html
           # every Peers script carries the build stamp (release 2026-12: peers-overview, -compare, -workspace changed with peers.js)
           # v44: frame-guard, theme and pwa carry it too, so every script tag in index.html is stamped (21)
-          for f in frame-guard theme pwa peers-core peers-charts peers-stats peers-ytd peers-aum peers-among peers-overview peers-universe peers-compare peers-workspace peers-perf peers-ops peers peers-admin peers-analytics; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
+          # v51: peers-info (Peer's information) too (22)
+          for f in frame-guard theme pwa peers-core peers-charts peers-stats peers-ytd peers-aum peers-among peers-overview peers-universe peers-compare peers-workspace peers-perf peers-ops peers peers-admin peers-analytics peers-info; do sed -i "s|<script src=\"./$f.js\"></script>|<script src=\"./$f.js?v=${BUILD}\"></script>|" index.html; done
           if grep -Eo '<script src="\./[^"]+\.js"' index.html | grep -q .; then echo "::error::A script tag in index.html has no build stamp. Stopping."; grep -Eo '<script src="\./[^"]+\.js"' index.html; exit 1; fi
           echo "Built ${BUILD}"; grep -o 'config.js?v=[a-f0-9]*' index.html
           # CSP connect-src (v44): index.html holds the placeholder __GATEWAY_ORIGIN__, never the gateway host. Only the
@@ -108,7 +109,7 @@ jobs:
       # generated files. Anything else (a data file, a draft) stops the deploy.
       - name: Check what will be published
         run: |
-          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-workspace.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js
+          ALLOWED="index.html app.js enriched.js iconnections.js meeting-time.js pwa.js sw.js frame-guard.js theme.js peers-core.js peers-charts.js peers-stats.js peers-ytd.js peers-aum.js peers-among.js peers-overview.js peers-universe.js peers-compare.js peers-workspace.js peers-perf.js peers-ops.js peers.js peers-admin.js peers-analytics.js peers-info.js
                    manifest.json manifest.webmanifest
                    apple-touch-icon.png icon-192.png icon-512.png icon-maskable.png icon-maskable-512.png
                    brand-pattern.svg brand-pattern-light.svg taranis-logo.svg

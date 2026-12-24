@@ -574,7 +574,7 @@
   }
 
   // ---- filters <-> URL --------------------------------------------------------------------------------------------------
-  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf', 'ovgeo', 'ovstrat', 'ageo', 'astrat'];   // ageo / astrat: Geography and Strategy groups of Analytics and Compare (18 Dec 2026)   // ovgeo / ovstrat: the Overview's Geography and Strategy filters (display groups, Overview filters)   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
+  const MULTI = ['src', 'bucket', 'grp', 'style', 'veh', 'geo', 'status', 'liq', 'badge', 'cmp', 'issue', 'cls', 'an', 'per', 'cper', 'sel', 'ax', 'cview', 'ov', 'strat', 'cb', 'cf', 'ovgeo', 'ovstrat', 'ageo', 'astrat', 'pitype', 'pibeat'];   // pitype / pibeat: Peer's information filters (investor type, against benchmark; 24 Dec 2026)   // ageo / astrat: Geography and Strategy groups of Analytics and Compare (18 Dec 2026)   // ovgeo / ovstrat: the Overview's Geography and Strategy filters (display groups, Overview filters)   // strat: Strategy group (Funds); cb: Compare bucket buttons   // ov: the Overview selection (bucket names, 'n/a', 'fund:<id>'; 16 Dec 2026)   // ax: funds left out of the Analytics universe by the user (16 Dec 2026)   // an: Analytics section; per / cper: periods (Analytics / Compare); sel: selected funds only   // issue: data-quality issue; cls: classification view   // cmp: peers compared with Taranis
   // 20 Dec 2026: the AUM filters ("AUM level", the AUM range) and the "Firm AUM" badge are gone; an older saved or shared
   // address that still carries level=, aum= or badge=Firm AUM opens the page with those ignored.
   const GONE = { badge: ['Firm AUM'] };
@@ -586,6 +586,7 @@
     for (const k of RANGE) { const r = f[k] || {}; if (isNum(r.min) || isNum(r.max)) q.set(k, (isNum(r.min) ? r.min : '') + '..' + (isNum(r.max) ? r.max : '')); }
     for (const k of FLAGS) if (f[k]) q.set(k, '1');
     if (f.q) q.set('q', f.q);
+    if (f.piq) q.set('piq', f.piq);   // Peer's information search (24 Dec 2026)
     if (f.tab) q.set('tab', f.tab);
     return q.toString();
   }
@@ -594,7 +595,7 @@
     for (const k of MULTI) f[k] = q.get(k) ? q.get(k).split(',').filter(v => v && !(GONE[k] || []).includes(v)) : [];
     for (const k of RANGE) { const v = q.get(k); if (v && v.includes('..')) { const [a, b] = v.split('..'); f[k] = { min: isNum(a) ? Number(a) : null, max: isNum(b) ? Number(b) : null }; } else f[k] = { min: null, max: null }; }
     for (const k of FLAGS) f[k] = q.get(k) === '1';
-    f.q = q.get('q') || ''; f.tab = q.get('tab') || '';
+    f.q = q.get('q') || ''; f.piq = q.get('piq') || ''; f.tab = q.get('tab') || '';
     return f;
   }
 

@@ -12,7 +12,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 export const SCRIPTS = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-analytics.js'];
 // the whole Peers page, as index.html loads it (16 Dec 2026: for the Overview tests)
 export const SCRIPTS_FULL = ['peers-core.js', 'peers-charts.js', 'peers-stats.js', 'peers-ytd.js', 'peers-aum.js', 'peers-among.js', 'peers-overview.js', 'peers-universe.js',
-  'peers-compare.js', 'peers-workspace.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-admin.js', 'peers-analytics.js'];
+  'peers-compare.js', 'peers-workspace.js', 'peers-perf.js', 'peers-ops.js', 'peers.js', 'peers-admin.js', 'peers-analytics.js', 'peers-info.js'];
 
 // Taranis's months: invented figures (release 2026-12: no real return is kept in this public repository; the tests only check what is drawn)
 export const TARANIS_MONTHS = { '2026-01': 0.008, '2026-02': -0.024, '2026-03': -0.087, '2026-04': 0.261, '2026-05': 0.152, '2026-06': -0.049,
